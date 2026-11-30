@@ -1,0 +1,6 @@
+# The results dispatcher `0x274018` (R0) with R2 and R1 over a round finished after three real laps and not passed (11th, K8 R8): the lap rows, the ordinal in 3D letters, the list walked down and up, RETRY
+# taken. Scope and helpers as W9.d/results_dispatch.txt.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8
+row results_dispatch 17022 17599

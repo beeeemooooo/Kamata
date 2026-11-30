@@ -1,0 +1,3 @@
+# screen 0x11 in W12: the opening from 1114 to the tick whose step Start leaves it (2700).
+record on
+row new_entry_load 1114 2700

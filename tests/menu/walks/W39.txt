@@ -1,0 +1,5 @@
+# Walk W39 (K8 U6): as W38, with the career's progress at the class played (`1E2D17C:2000100` at 4800 and 5120: progress 0, milestones 2, difficulty 1), so that the class opens its unlocks, takes its chances and moves
+# the progress on. Run k8-u6-h4 (the same as h3, with the chances helper `0x273FA8` logged too), ticks 4900 to 6000; the trace lives in `race-side/` (see W8.txt).
+trace race-side/k8-u6-h4/menu.kmtr
+
+# Every screen's rows are in W39.d/<screen>.txt (rows only).

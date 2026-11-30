@@ -1,0 +1,4 @@
+# Walk W14d ("the carousel's card item, left"): as W14c to the file choice (ticks 900 to 2520), then `2380:1000,2410:80,2425:8`: Triangle on the file choice, Left and Start ("EXIT WITHOUT SAVING?" YES). The
+# step returns 2 at 2430 and the dispatcher's entry goes back to the carousel. Nothing is written (the oracle's card at the end is byte-equal to `mc-w7`). Pad file `k8-w14-4.txt` in the oracle's workloads;
+# `probe/k8-w14-d2` is the same run, byte-equal. Details: docs/status/k8/u3b.md.
+trace k8-w14-d/menu.kmtr

@@ -1,0 +1,5 @@
+# Walk W15b ("the garage's engines, trophies and medals", K8 G1): W15a's start (card `mc-w15`, the same lists), ticks 900 to 3400. Pads: W7's to 2160, Right 2210 and 2235, Start 2260 (the garage at 2261),
+# Down 2330, Cross 2350 (ENGINES: three engine files, the entry 0x2E9, the engine view at 2389), Right 2480 and 2540, Triangle 2600 (the categories at 2631: the cursor is back on CARS), Down 2680 and 2695, Cross 2710
+# (TROPHIES: one model, the entry 0x2EC, the trophy view at 2749), Right 2830 (one trophy: nothing moves), Triangle 2860, Down 2930, 2945 and 2960, Cross 2975 (MEDALS, the medal view at 3014), Triangle 3100, Down
+# 3170, 3185, 3200 and 3215, Cross 3230 (EXIT: the carousel at 3261). Pad file `k8-w15-b.txt`; `probe/k8-w15-b2` is the same run without frames, byte-equal.
+trace k8-w15-b/menu.kmtr

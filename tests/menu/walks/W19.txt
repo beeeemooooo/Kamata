@@ -1,0 +1,5 @@
+# Walk W19 ("records and report, the HISTORY page", K8 U5 slice 2b): W18's start on the card `mc-w19` (mc-w15 with two races in the history: the count at slot 0x24 = 2 and two 12-byte records at slot 0xB4, both of kind 0:
+# one on course 2 with a lap and a time, one on course 9 with the byte 0xE and class 2; made by a script that also sets the byte sum), the stock game, the same switch lists and functions as W17b, ticks 900 to 2850,
+# shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210, 2235, 2260 (the carousel's RECORDS), Cross 2330 (screen 0x18), Down 2440 (HISTORY),
+# Right 2520 (the second race), Left 2600 (the first again), Triangle 2700 (the cancel). Pad file `k8-w19-a.txt`.
+trace k8-w19-a/menu.kmtr

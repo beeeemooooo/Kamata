@@ -1,0 +1,4 @@
+# Walk W24b (K8 U6 phase A): the Time Attack runner through its states (pages, car select, course select), card mc-all2, taps of Cross every 120 ticks from the runner's tick 2399+85 (run k8-u6-d3, ticks 900 to 4200).
+trace k8-u6-d3/menu.kmtr
+
+# Rows are in W24b.d/<screen>.txt.

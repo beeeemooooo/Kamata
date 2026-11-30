@@ -1,0 +1,6 @@
+# screen S-CLASS (U1b runner): class and round, the runner's state 1 (the state 0 tick, 1650, is the runner's own and starts with the layout call `0x250848`, whose argument is the loader's pointer: in no block of the
+# trace, so a row cannot start there). Ticks 1651 to 1919: the fade in, the round list (flag 2 to 3), the course list rolling (flag 4 and 5) and the fade out whose end hands the course, time of day and direction
+# to the runner. Runs on the executable's tables through `MenuKit::exeWord` (the harness backs it with the image), the game's generator state from the trace (block 0x334A80:8), the labels read from the code.
+# The negative control "selection" does not apply to this row: the screen sets the selection word to 0 on its first tick, which is the game's own `0x265850` (the other three controls notice).
+record on
+row select_class_round 1651 1919

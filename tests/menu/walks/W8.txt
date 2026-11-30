@@ -1,0 +1,11 @@
+# Walk W8: the pause menu inside a race (K8 U2a). The owner's recording r4 (a Grand Prix race, `mc-r4-replay`) up to tick 3590, then a scripted pad (host bits, 3 ticks a tap; `k8-w8-2.txt` in the oracle's workloads,
+# made by scripts/menu_walk_make_race.py): Start opens the pause (tick 3600); Down three times and Up three times through the rows (the cursor wraps both ways); the sound page (Cross on SOUND at 3930, Square for
+# its edit mode at 3990, Down, Right, Left over its rows, Cross to save at 4290, Cross to leave at 4350); Up and Cross on CANCEL resume the race (4440); a second pause (Start at 4560) goes Down twice to RETIRE
+# (Cross at 4750: the retire fade, then the RETRY / QUIT GP page from 4910), Down, Up, Down, Cross on QUIT GP (5080): the pause leaves at 5600 for the menus (handler word 0x50001).
+# The trace is the menu trace version 2 (docs/formats/MENU_TRACE.md) of the STOCK game over ticks 3590 to 5800, 2,211 ticks, 17 MB; the race runs inside every tick, so a row names the pause's scope.
+# `k8-w8-c` is the same race with `k8-w8-1.txt` (the earlier pad: RETRY instead of QUIT GP) and W8b's rows.
+# The trace lives in the subfolder `race-side/` of the traces folder: a race-side trace holds the race's own HUD and renderer calls beside the pause's, which are not menu frames, so `menu_layer_unit` (which
+# reads every trace folder directly under KAMATA_MENU_TRACES) must not see it (it found a half-pixel quad edge of the race's own drawing at ticks 4911 to 4922).
+trace race-side/k8-w8-i/menu.kmtr
+
+# Every screen's rows are in W8.d/<screen>.txt (rows only).

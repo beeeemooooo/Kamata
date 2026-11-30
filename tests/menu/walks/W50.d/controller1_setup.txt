@@ -1,0 +1,5 @@
+# screen 6 (the controller page of port 0, `controller1_setup`) in W50: the third type (two variants), the variant page's cancel button (state 4 back to 3), the skipped steering page, the rows as in W48:
+#   1161 to 1503   the set-up, the fade in, the type page (C), the variant page, the cancel button, the variant page again, the throttle's and the brake's pages, the vibration page, the saving, the leaving
+record on
+helpers 2B6678 2B66E8 2B69E8 2B6720 2B6AA0 2B6960 20EBF8
+row controller1_setup 1161 1503

@@ -1,0 +1,4 @@
+# Screen 0x17 (the garage) in W15d, every row with the career record and the turntable's two load steps compared (`garage_demo`): the car view, Start (the model's load, the car turning in, cut by Start, back to
+# the view), the categories, the engines' loads, the engine view, Start (the music's wait, the engine's load, the leaving half run to its end, back to the view) and the leaving to the carousel.
+record on
+row garage_demo 2466 3950

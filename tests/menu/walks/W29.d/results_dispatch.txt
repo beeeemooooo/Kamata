@@ -1,0 +1,6 @@
+# The results dispatcher `0x274018` over a finished Eat It race (mode 5): its handler `0x2730A8` and the page `0x272620` (K8 U6 phase B). A race-side row: the scope is the dispatcher's call to the kick after its last draw
+# state (`0x21FCE8` from `0x274108`). `helpers` are the functions the results draw through `kit::ext::race::helper`.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8
+row results_dispatch 5284 6020

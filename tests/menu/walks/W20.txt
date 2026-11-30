@@ -1,0 +1,6 @@
+# Walk W20 ("records and report, every HISTORY page", K8 U5 slice 2b): W19's start on the card `mc-w20` (mc-w15 with eleven races in the history, the count at slot 0x24 = 11 and eleven 12-byte records at slot 0xB4: two of
+# kind 0, two duels (challenges 2 and 4), two Time Attack records (course 3 with a count, course 8 without), two scores (course 10 above a million, course 1 below), one of kind 4 and two of kind 5; made by
+# `local/k8/u5/make_history_card2.py`, which also sets the byte sum), the stock game, the same switch lists and functions as W17b, ticks 900 to 3100, shared oracle build (`build-product-oraclek8`). Pads
+# (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210, 2235, 2260 (the carousel's RECORDS), Cross 2330 (screen 0x18), Down 2440 (HISTORY), Right every 40 ticks from 2520 to 2880 (the
+# second to the eleventh race), Left 2920 (the tenth), Triangle 2980 (the cancel). Pad file `k8-w20-a.txt`.
+trace k8-w20-a/menu.kmtr

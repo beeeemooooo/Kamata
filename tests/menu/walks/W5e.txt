@@ -1,0 +1,10 @@
+# Walk W5e ("the factory's car page and number editor", K8 pt-select): W5's start on the card `mc-w5e` (`mc-w22` with `points_unlock_done`, file byte 0x94, set to 1 and the checksum made again by
+# `local/k8/u5/make_card_w5e.py`: the main page offers CAR NUMBER, four items), ticks 900 to 5650, on the oracle FORK `kamata/oracle-pt` (`rrv-oracle-pt`: `kamata/oracle-u4b` plus the number editor's three
+# step handlers in force_functions; the shared build cannot run them), W5's lists plus the blocks `3342DC:14` (the car page's words), `3349C8:8` (the editor's step and record pointer), `1DAC350:10` (the editor's
+# record), `1E30B90:B0` (the car page's backups) and the function `22BE78:1:0:0:W` (the paint call; not compared). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt` kept to 2160; host bits: Up 0x10, Right 0x20,
+# Down 0x40, Left 0x80, Cross 0x4000, Triangle 0x1000; the taps in `local/k8/u5/w5e-taps.txt`), each held 3 ticks: the carousel's FACTORY 2210, the factory 2330, Down 2500, Cross 2560 (CAR DESIGN: the car page
+# loads 2591 to 2639, its fade in 2640 to 2670), then the car page's sub-pages from 2700 (the style, the colour edit with its RGB and palette pages, the colour set, the preset, the car with its nine paints'
+# reload, the variant, UNDO, the leave by item 8 at 4410), a second visit (4530: the style changed, the leave by item 7, the cancel that restores the record, 4820), and the number editor (Cross 4950 on CAR NUMBER:
+# the set-up 4981, the fade in, Right 5100, Down 5130 (99 to 89), Left 5160, Cross 5190 accepts, the main page 5222; again 5350: Right 5400, Triangle 5460 cancels, the main page 5492), Triangle 5550 (the
+# carousel 5581). The Right at 5010 fell in the editor's fade in (it ended at 5013); the Ups at 5040 and 5070 had no wheel in focus, which does nothing by design. Pad file `k8-w5e-a.txt`, trace `k8-w5e-a` (frames every 10 ticks from 2600).
+trace k8-w5e-a/menu.kmtr

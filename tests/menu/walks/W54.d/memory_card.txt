@@ -1,0 +1,7 @@
+# screen 0x19, group 3 in W54: as W14c's `memory_card` row on the card with FILE1 at `gp_progress` 5 and the icon flag 0 (docs/behaviour/menus/memory_card.md, "The icon set"). Ticks 2315 to 2494 as W14c; the slot save
+# (2430 on) runs the icon set's rewrite first: step 2 flips the flag, step 3 removes the first icon file, step 4 writes the four icon files (twelve write-wrapper calls), then the data file is written and read back.
+# The record is compared; the card's calls are compared with the trace's wrapper records and the store at the end with the oracle's card (`card-written`: the flag is 1).
+record on
+card mc-w14-g5/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card-written k8-w14-g5/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row memory_card 2315 2494

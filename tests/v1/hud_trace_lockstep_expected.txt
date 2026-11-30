@@ -1,0 +1,12 @@
+# The HUD lockstep's expectations (tests/v1/hud_trace_lockstep.cmake, `v1_hud_trace_lockstep ticks.kotk tree.kotr k6-<tag>-hud/ticks.kotk --expect <this file> --name k6-<tag>`; BASELINES "K6 M4"), measured 2026-11-13 on msvc-release-v0.
+# One line per recording: ticks = the ticks of the race with a HUD (the game mode above 0, not the start flyover: from tick 2,874 to 5,981), exact = every compared fact of every player equal to the oracle's record
+# at the end of the tick (manual, gear, place, shown speed, revs, best lap, total, countdown, the five lap rows, the lap row count, the car count), differing = the rest, first = the first tick and fact that differs.
+# k6-trial99 is run with --ignore lapRowCount: its forced load leaves hub +0x30 (the lap rows) at the owner's 3 where the facts say 5 (the mode screen's setter 0x213C18 is bypassed, k6-modes.md 7).
+# k6-two: the second player's record is read at 0x104900 (the HUD trace's ranges include it); its slot 2 is the loader's 0 (D1112).
+k6-duel ticks=3108 exact=3108 differing=0 first=-
+k6-battle ticks=3108 exact=3108 differing=0 first=-
+k6-ta ticks=3108 exact=3108 differing=0 first=-
+k6-free ticks=3108 exact=3108 differing=0 first=-
+k6-trial99 ticks=3108 exact=3108 differing=0 first=-
+k6-pacman ticks=3108 exact=3108 differing=0 first=-
+k6-two ticks=3108 exact=3108 differing=0 first=-

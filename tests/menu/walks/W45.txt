@@ -1,0 +1,5 @@
+# Walk W45 (K8 results scenes): a won Duel with the class's challenge still available: W42's pads and pokes, and at 5600 the record's challenge states poked to class 0 available, classes 1 to 3 won and the fifth with no rival beaten (`1E2D1B8:3030302;1E2D1BC:500`: the four won after this one add to 12) and the opponent's records above any lap (`1E2F07C:7FFFFFFF;1E2F080:7FFFFFFF`). OK at 5800 records the win with the class won, the chances (`0x273FA8(5)`), the fifth challenge opened (award 0x2A, the open count 5 to 6), the opponent's car (award 0x32), and both records stored; SAVE? and the leave at 5980. A GS and scene capture of fields 5755 to 5760 is in the run's `cap` folder. Run `rs-duelchal-a` (`local/rs/run_rs.ps1` in the worktree, not in git). The trace is the menu trace version 2 over ticks 5600 to
+# 6060 with h6's function list; it lives in `race-side/` (see W8.txt).
+trace race-side/rs-duelchal-a/menu.kmtr
+
+# Every screen's rows are in W45.d/<screen>.txt (rows only).

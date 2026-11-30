@@ -1,0 +1,30 @@
+# The renderer's post passes: the temporal anti-aliasing and the HUD's composition (K3 plan 3.5, R4). Two targets, as beside it: the TAA's plan is pure (no graphics
+# API, built under the simulation's float rules so that V7's hash can hold on both compilers), the passes record to the RHI.
+include(Shaders)
+add_library(kamata_render_post_plan STATIC plan/taa_plan.cpp plan/resolve_inputs.cpp)
+target_include_directories(kamata_render_post_plan PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_render_post_plan PUBLIC kamata_render_frontend kamata_core)
+kamata_sim_target(kamata_render_post_plan)
+kamata_warnings(kamata_render_post_plan)
+kamata_sanitize(kamata_render_post_plan)
+
+add_library(kamata_render_post STATIC anti_aliasing.cpp camera_range.cpp upscaler_pass.cpp taa_pass.cpp fade_pass.cpp grade_pass.cpp dof_pass.cpp compose_pass.cpp overlay_pass.cpp menu_over_pass.cpp hud_target.cpp fullscreen.cpp)
+target_include_directories(kamata_render_post PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_render_post PUBLIC kamata_render_post_plan kamata_render_targets kamata_rhi kamata_core)
+kamata_warnings(kamata_render_post)
+kamata_sanitize(kamata_render_post)
+kamata_shaders(kamata_render_post
+  INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders
+  SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/post_layout.h ${CMAKE_SOURCE_DIR}/src/rhi/shaders/rhi_samplers.hlsli)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fullscreen.hlsl main_vs vs_6_6 g_fullscreen_vs)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/taa.hlsl main_ps ps_6_6 g_taa_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dof.hlsl mask_ps ps_6_6 g_dof_mask_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dof.hlsl down_ps ps_6_6 g_dof_down_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dof.hlsl blur_ps ps_6_6 g_dof_blur_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/dof.hlsl up_ps ps_6_6 g_dof_up_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/fade.hlsl main_ps ps_6_6 g_fade_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grade.hlsl grade_ps ps_6_6 g_grade_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grade.hlsl copy_ps ps_6_6 g_grade_copy_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/compose.hlsl main_ps ps_6_6 g_compose_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/overlay.hlsl main_ps ps_6_6 g_overlay_ps)
+kamata_bake_shader(kamata_render_post ${CMAKE_CURRENT_SOURCE_DIR}/shaders/menu_over.hlsl main_ps ps_6_6 g_menu_over_ps)

@@ -1,0 +1,10 @@
+# screen 0x19, group 3 in W14c: the dispatcher's own case of the card's save step (`0x250244`, docs/behaviour/menus/memory_card.md "Screen 0x19"), entered from the mode carousel's item 4 at 2314.
+#   2315 to 2358   the card UI's loads, the card asked, the listing (2343), the read (2353 to 2358);
+#   2359 to 2384   the file choice, Start on FILE1 (the career loaded by W7) at 2384; 2385 to 2429 "OVERWRITE DATA?", Left at 2414, Start (YES) at 2429;
+#   2430 to 2494   the slot save over FILE1 (2430 to 2450), "SAVE COMPLETE." until the Start at 2494: the step returns 1, the return word `0x1E30870` is 0, so the carousel is entered (prelude 4, cursor 4) with the
+#                  page's layout block (site `0x2502B4`).
+# The record is compared; the card's calls are compared with the trace's wrapper records and the store at the end with the oracle's card (`card-written`).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card-written k8-w14-c/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row memory_card 2315 2494

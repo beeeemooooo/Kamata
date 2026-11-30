@@ -1,0 +1,6 @@
+# Walk W21 ("records and report, 99 TRIAL and PAC-MAN", K8 U5 slice 2b): W17b's start on the card `mc-w21` (mc-w15 with slot 0x45 and 0x46 set so that 99 TRIAL and PAC-MAN join the ring, five 99 TRIAL rows (scores, names,
+# times, counts: an empty name, a ten-hour time, a negative score, a count whose product with 681 wraps) at slot 0x2148 and 0x2198, PAC-MAN's wins byte 7 at 0x3F and its two times at 0x21C4 and 0x21C0; made by
+# `local/k8/u5/make_mode_card.py`, which also sets the byte sum), the stock game, the same switch lists and functions as W17b, ticks 900 to 2900, shared oracle build (`build-product-oraclek8`). Pads
+# (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210, 2235, 2260 (the carousel's RECORDS), Cross 2330 (screen 0x18), Down 2440 (GRAND PRIX), 2500 (TA:STANDARD), 2560 (99 TRIAL),
+# 2620 (PAC-MAN), 2680 (EXIT), Triangle 2760 (the cancel). Pad file `k8-w21-a.txt`.
+trace k8-w21-a/menu.kmtr

@@ -1,0 +1,22 @@
+# The names that must appear nowhere in what Kamata ships: one per line, matched case-insensitively. This file is the one home of the list.
+# Two checks read it: cmake/CheckSourceNames.cmake (the sources, ctest source_name_check) and scripts/check_release_binary.py (the built kamata.exe, ctest release_binary_check).
+# Lines starting with # and empty lines are ignored. Do not add a term that SDL3 or the system libraries legitimately contain; both checks would then fail on a clean tree.
+#
+# PCSX2's name and the names of its GS, VU and GPU-device layers that the audit found in Fukami's GS-X (docs/research/gsx-import-audit.md).
+pcsx2
+gsdx
+tfx.fx
+microvu
+mvu_
+vudouble
+gsrenderer
+gsstate
+gsvector
+gstexture
+gsdevice
+gsutil
+gslocalmemory
+gsclut
+gsdrawscanline
+gsdump
+vertexkick

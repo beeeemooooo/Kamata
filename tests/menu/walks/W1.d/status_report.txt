@@ -1,0 +1,5 @@
+# screen 0x14, group 3 (the status report: the letter of the new entry). W1 reaches it from the name entry at tick 1505 with the state word already 10 (the names screen's exit leaves state 10 in the block), so the whole row is
+# the leaving state: the letter page and its fade (docs/behaviour/menus/status_report.md). The hand-over tick belongs to the previous row: this one starts at the end of tick 1505 and ends with tick 1565, whose step
+# enters screen 0x15. The career record is compared (`record on`).
+record on
+row status_report 1506 1565

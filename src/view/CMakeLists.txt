@@ -1,0 +1,6 @@
+add_library(kamata_view STATIC interpolate.cpp view_hash.cpp menu_calls.cpp effects/spark_age.cpp)
+target_include_directories(kamata_view PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_view PUBLIC kamata_core)
+kamata_sim_target(kamata_view)
+kamata_warnings(kamata_view)
+kamata_sanitize(kamata_view)

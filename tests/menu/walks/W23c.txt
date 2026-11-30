@@ -1,0 +1,4 @@
+# Walk W23c (K8 U6 phase A): the Free Run runner (mode list item 3 with the card mc-all2, screen 0x1F). Hand-scripted pad taps over the owner recording r2b, traced by the oracle menu trace, ticks 900 to 2900 (scripts/menu_walk_make.py, run k8-u6-v3). The mode list (0x1A) is walked by W7/W1; this walk starts at the runner.
+trace k8-u6-v3/menu.kmtr
+
+# Rows are in W23c.d/<screen>.txt.

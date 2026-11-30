@@ -1,0 +1,9 @@
+# AMD FidelityFX Super Resolution 2 (FSR 2.2.1)
+
+- Upstream: https://github.com/GPUOpen-Effects/FidelityFX-FSR2, tag `v2.2.1`. Version 2.2.1.
+- Archive the upstream copy came from: `FidelityFX-FSR2-v2.2.1.zip` (GitHub tag source zip), sha256 `b1f7f5c138a230caa5d40609fa739b239800794604b62a1a667c1e45f2f1e9ad`.
+- Licence: MIT, `LICENSE.txt` (Copyright (c) 2022-2023 Advanced Micro Devices, Inc.), compatible with this project's GPL-3.0; the notice is kept here and in every file. `src/ffx-fsr2-api/dx12/d3dx12.h` is Microsoft's (MIT, its own notice, `dx12/license.txt`).
+- How it got here: **copied from rrv-recomp's vendored copy** (`third_party/fsr2`, last changed in commit `30c8471d36a0f9cc25f31e7595a6e90cfc07796a`, 2026-10-21; checked out at `0512bf73c0429a173b825034da6c78792585907c`), a decision of the lead (K9 AA1, 2026-11-27), not downloaded; every file kept here is byte-identical to Fukami's copy (`cmp`). The name scan of the tree finds nothing of an emulator in it.
+- Contents: `src/ffx-fsr2-api/` host code (`ffx_fsr2.cpp`, `ffx_assert.cpp`, the headers), the Direct3D 12 backend (`dx12/ffx_fsr2_dx12.{h,cpp}`, `dx12/d3dx12.h`, `dx12/shaders/ffx_fsr2_shaders_dx12.h`) and the HLSL sources (`shaders/*.h`, `shaders/*.hlsl`).
+- **Left out** of Fukami's copy: `vk/` (the Vulkan backend: nothing in K9 compiles it), `dx12/shaders/ffx_fsr2_shaders_dx12.cpp` (the SDK's prebuilt shader blobs), the SDK's `CMakeLists.txt` files and the GLSL (`shaders/*.glsl`).
+- Use: `src/rhi/d3d12/fsr` (K9 AA1). `third_party/fsr2/CMakeLists.txt` compiles the host code and the backend as `kamata_fsr2` (warnings off for that target only); `src/rhi/CMakeLists.txt` bakes the nine passes' HLSL with DXC at build time and `src/rhi/d3d12/fsr/fsr2_shaders.cpp` serves them as the SDK's generated function would (their binding tables are made by `scripts/gen_fsr2_bindings.py`). No FXC, no run-time shader compile.

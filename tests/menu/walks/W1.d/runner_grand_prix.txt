@@ -1,0 +1,10 @@
+# screen 0x1B, group 5 (U1b): the Grand Prix runner, 1650 to 2881 by the runner's state word (the handler word becomes 0x20000 at tick 2882, the race's start). The row below runs its states 0 to 4:
+# The split by state (the block's word 0x1E30804 at the tick's end; docs/status/k8/u1b.md has the table):
+#   state 0/1  select_class_round  1650 to 1919   (0x265850 and 0x262298)
+#   state 2    select_car          1920 to 2532   (0x2694D0; the engine viewer from tick 2008)
+#   state 3/4  select_course       2533 to 2638   (0x266490, 0x265CA0)
+#   state 5/6/7 and 8  Now Loading 2639 to 2881   (0x2824B0 itself; waits on the loader; the race start is not in the menu)
+# The car select makes the file polls of the library's loader itself (`polls`), and the record is compared from the first tick (the screens write it).
+record on
+polls 2222F4
+row runner_grand_prix 1650 2638

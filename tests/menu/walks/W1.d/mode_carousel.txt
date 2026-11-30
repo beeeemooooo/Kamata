@@ -1,0 +1,3 @@
+# screen 0x15 (U1b). A row runs from the end of the tick before the screen's first step to its hand-over tick: 1566 to 1597 (tick 1565 is the status report's hand-over; tick 1597 also runs the race mode list's first step, the
+# dispatcher's tail, which stepModeCarousel calls). Enabled by K3 (the profile strip and the picture with the button-hint strip are the kit's).
+row mode_carousel 1566 1597

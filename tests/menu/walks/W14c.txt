@@ -1,0 +1,5 @@
+# Walk W14c ("the carousel's card item"): W7 (Load FILE1 of `mc-w7`, the status report, the mode carousel) continued: the stock game, W13's switch lists, ticks 900 to 2600. Pads
+# (`scripts/menu_walk_make_sorted.py`): W7's pad file `k8-w7-final.txt` to tick 2160, plus taps `2210:20,2235:20,2260:20,2285:20,2310:8` (Right four times to the carousel's item 4, Start: screen 0x19 at 2314) and
+# `2380:8,2410:80,2425:8,2490:8`: Start on FILE1, Left and Start ("OVERWRITE DATA?" YES), Start at "SAVE COMPLETE.". The step returns 1 at 2494 and the dispatcher's entry goes back to the carousel. Pad file
+# `k8-w14-3.txt` in the oracle's workloads; `probe/k8-w14-c2` is the same run, byte-equal. Details: docs/status/k8/u3b.md.
+trace k8-w14-c/menu.kmtr

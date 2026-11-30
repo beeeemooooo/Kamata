@@ -1,0 +1,9 @@
+# Walk W48 (K8 U4d, the controller page of port 0 on a DualShock 2, the whole analog flow): the oracle FORK `kamata/oracle-u4b` (commit 28ca8a21, as W4; docs/status/k8/u4c.md section 2), the card of W7 (`mc-w7`),
+# a hand-scripted pad file `k8-u4d-r1.txt` in the oracle's workloads (not committed; `local/k8/u4d/mk.sh` in the worktree makes it from `r2b.txt` with port 1 connected from tick 1), stock settings explicit.
+# Trace `k8-u4d-r1` (ticks 900 to 1650) and its twin `probe/k8-u4d-r1-b`, byte-equal. The lists are W4's plus the blocks `1E2F338:B8` (the record's saved pad set-up) and `334D40:4` (the pad step's steering bytes) and
+# `20EBF8:3:0:0:W`, `2B6960:1:0:0:V`. The run is docs/status/k8/u4d.md section 2.
+# The walk: Down, Start (the options at 1096), Cross on CONTROLLER 1 at 1160; Right at 1210 (type B), Cross 1230: the variant page (state 4); Right, Right (variant 2), Cross 1290: the steering page (5); R1, R1, L1,
+# Start 1370: the throttle's page (6); Right, Left, Left, Start 1450: the brake's (7); Right, Start 1490: the vibration page (8); Right, Left, Left, Cross 1570: the saving (9), the leaving, the options at 1603.
+trace k8-u4d-r1/menu.kmtr
+
+# Every screen's rows are in W48.d/<screen>.txt (rows only).

@@ -1,0 +1,3 @@
+# screen 0x1A, group 4 (U1b). Its first step is inside the carousel's hand-over tick 1597 (the dispatcher's tail), so its own ticks are 1598 to 1649 (the step that enters the runner, screen 0x1B).
+# Enabled by K3 (the profile strip and the picture with the button-hint strip are the kit's).
+row race_mode_list 1598 1649

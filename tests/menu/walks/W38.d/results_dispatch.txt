@@ -1,0 +1,5 @@
+# The results dispatcher `0x274018` over the last round of class 0, up to the decision that completes the class (the standings' state 0xE, from tick 5591, is not ported). Scope and helpers as W9.d/results_dispatch.txt.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 273FA8
+row results_dispatch 5284 5591

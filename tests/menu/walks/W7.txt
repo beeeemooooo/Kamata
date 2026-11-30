@@ -1,0 +1,5 @@
+# Walk W7 ("Continue", in fact Load): a hand-scripted pad workload from a card that holds a save, traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 2299, on the STOCK game, the
+# switches of k8-w1-v5 plus the loader polls the status report makes (docs/status/k8/k4.md). From the title the main menu's default item is LOAD (Continue is not offered until an entry is in memory), so the walk
+# is: main menu (Load), the load screen (0xC: FILE1, "LOAD COMPLETE"), the status report from its first state (the save's new-car notice is set, so the turntable states run), the mode carousel.
+# The load screen (`load_game`) is a stub: its span (ticks 1080 to 1230) has no row, the rows after it start from the trace at the end of its last tick.
+trace k8-w7-e/menu.kmtr

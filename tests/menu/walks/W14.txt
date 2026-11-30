@@ -1,0 +1,6 @@
+# Walk W14 ("overwrite"): the save question answered YES on a card that holds a career (`mc-w7`: FILE1 used), traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 1900, on the STOCK
+# game (ratio 4:3, car_lod 1, draw_distance 0, race_fov 1 passed explicitly), W13's switch lists. Pads (`scripts/menu_walk_make_sorted.py`): r2b's pad lines to tick 1500 with r2b's Right press at the save question
+# removed (line 148), plus taps `1050:10,1058:10,1066:10` (Up three times: with a career on the card the main menu's cursor starts on Load) and `1580:8,1620:8,1660:8,1720:8,1750:80,1765:8,1830:8`: Start on FILE1,
+# "OVERWRITE DATA?" NO, "EXIT WITHOUT SAVING?" NO (the card is listed and read again), Start on FILE1, Left and Start (YES), Start at "SAVE COMPLETE.". The save step runs 1506 to 1830, the status report is entered at
+# 1830. Pad file `k8-w14-1.txt` in the oracle's workloads; `probe/k8-w14-a2` is the same run, byte-equal. Details: docs/status/k8/u3b.md.
+trace k8-w14-a/menu.kmtr

@@ -1,0 +1,9 @@
+# screen 0x13, group 3 (team name, driver name, team colour, confirm page, the save prompt). The rows start at the end of tick 1239 (the difficulty exit's hand-over tick belongs to the previous row) and end with tick
+# 1505, the tick whose step leaves for the status report. They are the spans of docs/status/k8/k3-part-b.md, cut at the tick that runs the last step of a state (a tick's end word is the next state); the career record
+# is compared (`record on`) and starts from the trace's block at the end of tick 1239, so the builder's work in tick 1239 is not needed here (docs/behaviour/menus/new_entry_names.md). The two keyboard states are one
+# row: the keyboard's cursor (0x3341E4 to 0x3341EC) is the screen's own state and a row that starts inside the keyboard would start with it at zero.
+record on
+row new_entry_names_keyboard 1240 1322
+row new_entry_names_colour 1323 1352
+row new_entry_names_confirm 1353 1418
+row new_entry_names_save 1419 1505

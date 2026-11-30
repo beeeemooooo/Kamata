@@ -1,0 +1,9 @@
+# screen 9 (the options' screen position page, `screen_position`) in W3, with the record compared byte by byte, the page's words mirrored (the step word 0x3349C0, the machine's record 0x1DAC340, the two settings
+# 0x334E0C and 0x334DC0, the arrows' animation entries 4 to 7 of 0x1DABEC0) and the animation helpers compared as helper calls:
+#   1211 to 1542   the set-up and the fade in; Right, Right (x 4), Down (y 2), Left (x 2), Up x3 (y -4), nine Rights from 1370 (x to 16; the last ones at the limit do nothing), Start at 1460 (both 0, cue 5),
+#                  Down, Left (x -2, y 2), Cross at 1510 keeps them (the record's 0x2290, 0x2294), the leaving fade, the options menu at 1542
+#   1581 to 1702   again: Right (x 0), Up (y 0), Triangle at 1670 puts back what it found (x -2, y 2); the options menu at 1702
+record on
+helpers 2B6678 2B66E8 2B69E8 2B6720
+row screen_position 1211 1542
+row screen_position_cancel 1581 1702

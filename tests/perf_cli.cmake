@@ -1,0 +1,56 @@
+# Runs `kamatatool perf` over the two frame logs that frame_log_test --emit writes: a steady 240 Hz run that holds every gate, and the same run with a late flip and
+# a slower scene pass. Usage: cmake -DFRAME_LOG_TESTS=<exe> -DTOOL=<exe> -DWORK=<dir> -P perf_cli.cmake
+foreach(v FRAME_LOG_TESTS TOOL WORK)
+  if(NOT ${v})
+    message(FATAL_ERROR "${v} not set")
+  endif()
+endforeach()
+file(REMOVE_RECURSE ${WORK})
+file(MAKE_DIRECTORY ${WORK})
+execute_process(COMMAND ${FRAME_LOG_TESTS} --emit ${WORK} RESULT_VARIABLE rc)
+if(NOT rc EQUAL 0)
+  message(FATAL_ERROR "frame_log_test --emit failed (${rc})")
+endif()
+
+function(run_tool expect_rc expect_text)
+  execute_process(COMMAND ${TOOL} ${ARGN} RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+  if(NOT rc EQUAL ${expect_rc})
+    message(FATAL_ERROR "kamatatool ${ARGN}: exit ${rc}, expected ${expect_rc}\n${out}${err}")
+  endif()
+  if(NOT "${expect_text}" STREQUAL "")
+    string(FIND "${out}${err}" "${expect_text}" pos)
+    if(pos EQUAL -1)
+      message(FATAL_ERROR "kamatatool ${ARGN}: output lacks '${expect_text}'\n${out}${err}")
+    endif()
+  endif()
+endfunction()
+
+# The steady run: every gate holds (the baseline is itself), the figures are the ones the test computed.
+run_tool(0 "PASS     missed_flips" perf ${WORK}/steady.csv --period-ns 4166667 --baseline ${WORK}/steady.csv --expect frames=1000 --expect dropped=0 --expect missed_flips=0 --expect ticks=250 --expect worst_motion_error_ns=20000)
+run_tool(0 "PASS     regression" perf ${WORK}/steady.csv --period-ns 4166667 --baseline ${WORK}/steady.csv)
+# A log of the older version (the four passes' columns, no K9 columns) reads as the same run: the same figures, and it is a baseline for the newer log and the other way round.
+run_tool(0 "PASS     missed_flips" perf ${WORK}/steady_v1.csv --period-ns 4166667 --baseline ${WORK}/steady.csv --expect frames=1000 --expect dropped=0 --expect ticks=250 --expect worst_motion_error_ns=20000)
+run_tool(0 "PASS     regression" perf ${WORK}/steady.csv --period-ns 4166667 --baseline ${WORK}/steady_v1.csv)
+# Without the display's period the interval gates are skipped and said so.
+run_tool(0 "skipped  pacing" perf ${WORK}/steady.csv)
+# The troubled run fails the flips gate (a drop and a missed interval) and, against the steady one, the regression gate.
+run_tool(1 "FAIL     missed_flips" perf ${WORK}/troubled.csv --period-ns 4166667)
+run_tool(1 "FAIL     regression" perf ${WORK}/troubled.csv --period-ns 4166667 --baseline ${WORK}/steady.csv)
+# A looser limit passes its own gate (the drop still fails the run); an expectation that is not met is a difference; an unknown figure and a bad file are errors.
+run_tool(1 "PASS     cpu_budget" perf ${WORK}/troubled.csv --cpu-budget-ns 2000000 --expect dropped=1)
+run_tool(1 "FAIL     cpu_budget" perf ${WORK}/steady.csv --cpu-budget-ns 900000)
+run_tool(1 "EXPECTATION FAILED" perf ${WORK}/steady.csv --expect frames=999)
+run_tool(2 "no figure called" perf ${WORK}/steady.csv --expect nonsense=1)
+run_tool(2 "cannot open" perf ${WORK}/missing.csv)
+run_tool(2 "usage: kamatatool perf" perf)
+# A log with no frames is not a pass; a run cut off in the middle of a row is read without it (and says so); --strict makes a gate that could not be read a failure.
+run_tool(1 "nothing was measured" perf ${WORK}/none.csv --period-ns 4166667)
+run_tool(0 "ends in an unfinished row" perf ${WORK}/cut.csv --period-ns 4166667 --expect frames=999)
+run_tool(1 "skipped  regression" perf ${WORK}/steady.csv --period-ns 4166667 --strict)
+run_tool(0 "PASS     regression" perf ${WORK}/steady.csv --period-ns 4166667 --baseline ${WORK}/steady.csv --strict)
+file(WRITE ${WORK}/garbage.csv "not,a,frame,log\n")
+run_tool(2 "not the frame log's header" perf ${WORK}/garbage.csv)
+run_tool(2 "wants a whole number" perf ${WORK}/steady.csv --period-ns x)
+run_tool(2 "wants a whole number" perf ${WORK}/steady.csv --period-ns 99999999999999999999)
+run_tool(2 "wants a whole number" perf ${WORK}/steady.csv --regression-percent 5000)
+run_tool(2 "wants a whole number" perf ${WORK}/steady.csv --period-ns -5)

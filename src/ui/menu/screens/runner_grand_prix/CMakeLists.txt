@@ -1,0 +1,1 @@
+target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runner_grand_prix.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../kit/ext/runner_tables.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../kit/ext/runner_support.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../kit/ext/runner_draw.cpp)

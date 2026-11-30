@@ -1,0 +1,3 @@
+# Screen 0x16 in W5g, the record and the screen's words compared: the RGB edit's single-channel bounds and the all-channels lower bound, the style page with three styles, Triangle on the list.
+record on
+row factory_car_bounds 2672 4560

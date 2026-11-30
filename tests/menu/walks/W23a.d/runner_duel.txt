@@ -1,0 +1,3 @@
+# runner_duel, ticks 2355 to 2900 (the screen word 0x1E30810 holds it; first runner state only: the trace ends at tick 2900).
+record on
+row runner_duel 2355 2900

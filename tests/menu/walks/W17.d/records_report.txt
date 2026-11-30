@@ -1,0 +1,4 @@
+# Screen 0x18 (records and report) in W17, every row with the career record compared (U5, docs/status/k8/u5.md): REPORT SUMMARY and the ring, the wrap to EXIT, the leave, the cancel.
+record on
+row records_report 2330 2730
+row records_report_again 2830 2970

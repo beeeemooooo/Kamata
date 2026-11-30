@@ -1,0 +1,4 @@
+# Walk W23b (K8 U6 phase A): the Time Attack runner (item 2, screen 0x1D). Hand-scripted pad taps over the owner recording r2b (card mc-u6, modes unlocked), traced by the oracle menu trace, ticks 900 to 2900 (scripts/menu_walk_make.py, run k8-u6-m2). The mode list (screen 0x1A) is walked by W7/W1; this walk starts at the runner.
+trace k8-u6-v2/menu.kmtr
+
+# Rows are in W23b.d/<screen>.txt.

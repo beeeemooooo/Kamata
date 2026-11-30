@@ -1,0 +1,7 @@
+# Screen 0x16 in W5e, the career record and the screen's words (the car page's words and backups, the number editor's step, record and five animations) compared in every row. `factory_car`: the car page
+# from the factory's entry (its load, fade in, every sub-page, both leaves); `factory_car_list`: the same from the list settled (2672), so that the harness's selection control applies; `factory_number`: the
+# number editor from the main page's decision on CAR NUMBER, the edit accepted (the number written to the record), the main page, the editor again and its cancel.
+record on
+row factory_car 2331 4949
+row factory_car_list 2672 4409
+row factory_number 4950 5530

@@ -1,0 +1,7 @@
+# screen 0x13, group 3 in W55: W14's `new_entry_names_card` row on the card whose icon flag is 1 (docs/behaviour/menus/memory_card.md, "The icon set"). Ticks 1506 to 1830 as W14 (the NO answers included); the last slot
+# save runs the icon set's rewrite first (flag 1 to 0, the first icon file removed, the four icon files written) before the data file. The record is compared, the card's calls with the trace's wrapper records, and the store
+# at the end with the oracle's card.
+record on
+card mc-w14-f1/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card-written k8-w14-f1/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row new_entry_names_card 1506 1830

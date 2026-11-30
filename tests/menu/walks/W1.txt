@@ -1,0 +1,10 @@
+# Walk W1: the owner's recording r2b (the menu path from the title to the course card), traced by the oracle's menu trace version 2 (docs/formats/MENU_TRACE.md), 2,001 ticks, 900 to 2900, on the STOCK game
+# (scripts/oracle_menu_runs.sh passes ratio 4:3, car_lod 1, draw_distance 0, race_fov 1: the widescreen patches off). `k8-w1-a` (version 1, widescreen on) is kept as history only.
+trace k8-w1-v7/menu.kmtr
+
+# screen label, first tick, last tick. The machine starts from the trace's menu block and kit state at the end of the tick before the first.
+record on   # the menus' first tick (1014) resets the record: `resetCareer` (K8 K5 item 2)
+row main_menu 1014 1112
+
+# Every other screen's rows are in W1.d/<screen>.txt, one file per screen (rows only), so two screen writers never edit neighbouring lines of one file. The walk's other screens (docs/status/k8/s1a-trace.md
+# "Screens seen in r2b") have their file there with the row commented: a stub's row is never registered (it would report Unported); the screen's writer uncomments its own.

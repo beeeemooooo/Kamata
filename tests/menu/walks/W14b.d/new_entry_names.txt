@@ -1,0 +1,10 @@
+# screen 0x13, group 3 in W14b: the name entry's state 6, the card's save step `0x2ADFD8` left without saving (docs/behaviour/menus/memory_card.md, "The overwrite question and leaving without saving").
+#   1506 to 1549   the card UI's loads, the card asked, the listing finds the folder, the read;
+#   1550 to 1580   the file choice, cancelled at 1580 (Triangle);
+#   1581 to 1635   state 0x11, "EXIT WITHOUT SAVING?" (text 0x15 while the cursor is on NO), Left at 1620 (text 0x16), Start at 1635: state 0x12 returns 2 at 1636 and the status report is entered.
+# The record is compared; the card's calls are compared with the trace's wrapper records, and the store at the end must still encode to the card the walk started from (`card-written`: the oracle's card at the
+# end, byte-equal to `mc-w7`).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card-written k8-w14-b/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row new_entry_names_leave 1506 1636

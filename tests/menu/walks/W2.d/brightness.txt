@@ -1,0 +1,3 @@
+# screen 0xA (the options' test pattern, `brightness`) in W2: the page fades in from tick 1761, Triangle at 1840 leaves it (the leaving fade), the options menu at 1871.
+record on
+row brightness 1761 1871

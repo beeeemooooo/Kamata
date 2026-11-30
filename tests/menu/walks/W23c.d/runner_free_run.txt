@@ -1,0 +1,3 @@
+# runner_free_run, ticks 2443 to 2900 (screen 0x1F by the screen word 0x1E30810; the first runner states: the trace ends at tick 2900).
+record on
+row runner_free_run 2443 2900

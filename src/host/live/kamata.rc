@@ -1,0 +1,34 @@
+// kamata.exe's resources: the app icon (Explorer, the taskbar, the window's corner and the launch window) and the file's version (host/kamata_version.h).
+#include <winver.h>
+
+#include "kamata_resources.h"
+#include "host/kamata_version.h"
+
+KAMATA_ICON_ID ICON "kamata.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION KAMATA_VERSION_MAJOR, KAMATA_VERSION_MINOR, KAMATA_VERSION_PATCH, 0
+PRODUCTVERSION KAMATA_VERSION_MAJOR, KAMATA_VERSION_MINOR, KAMATA_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "ProductName", "Kamata"
+      VALUE "FileDescription", "Kamata"
+      VALUE "ProductVersion", KAMATA_VERSION_STRING
+      VALUE "FileVersion", KAMATA_VERSION_STRING
+      VALUE "OriginalFilename", "kamata.exe"
+      VALUE "InternalName", "kamata"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

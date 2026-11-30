@@ -1,0 +1,3 @@
+# runner_eat_it, ticks 2531 to 2900 (screen 0x21 by the screen word 0x1E30810; the first runner states: the trace ends at tick 2900).
+record on
+row runner_eat_it 2531 2900

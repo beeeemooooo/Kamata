@@ -1,0 +1,7 @@
+# Walk W37 (K8 U6): the results of a finished Grand Prix round of the EXTRA row (class 2: the records are the course's, `gp_course_best`, not the round's), on the card of W33 (`mc-u6m2`). The path of W34 (Down 2100, Cross 2300,
+# Down 2500 and 2560, Up 2620, Cross 2700, then Cross every 120 ticks to 3920), the throttle held from 4100, the walk set-up pokes at 4800 and 5120 (`1DBFD0C:0` the lap threshold, `1DB2CB4:1` the player's lap word, the place
+# words `1DBFD14` and `1DC09F4` 0: the race ends at the first line crossing with the round passed, the replay ends too), Cross at 5560 (NEXT: the next round, the runner again). Run k8-u6-h1, ticks 4900 to 6000;
+# the trace lives in `race-side/` (see W8.txt).
+trace race-side/k8-u6-h1/menu.kmtr
+
+# Every screen's rows are in W37.d/<screen>.txt (rows only).

@@ -1,0 +1,8 @@
+# Walk W31: the 99 Trial's name entry and table of the best runs (states 0xE and 0xF of the results handler `0x271BE8`), K8 U6 phase B. As W30 (the mode list's fifth item, Cross every 120 ticks to the race, the throttle held
+# from 4100, the walk set-up pokes at 4800 and 5120 that end the race and its replay; the results open at 5283), with one more poke at 5250: `1E2F2A8:FFFFFFF0` makes the first entry of the table of the best runs a run
+# of fewer laps than this one (the race ends with no laps run, so the run counts -1 laps), so the run takes the first place. Cross at 5560 (the list's decision: the page goes to the name entry), Down at 5640, Right at 5680,
+# Down at 5720, Cross at 5760 (the cursor to OK) and at 5800 (the name is taken and the run enters the table, state 0xF), Cross at 5930 (the table's choice: the fade to the confirm, state 0x10, at 5961).
+# The trace is the menu trace version 2 over ticks 4900 to 6600 (run `k8-u6-f13`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-f13/menu.kmtr
+
+# Every screen's rows are in W31.d/<screen>.txt (rows only).

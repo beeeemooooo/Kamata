@@ -1,0 +1,12 @@
+# An example script for `kamatatool sound-render <disc> tools/kamatatool/sound_render_example.txt out.wav` (docs/BASELINES.md "K4 M1"): three samples of bank 913 on
+# three voices, one of them with a pitch that moves, a release, a stop and a level that changes. Ticks are 800 frames (1/60 s).
+ticks 240
+tick 0 master left=0x3fff right=0x3fff
+tick 0 start voice=0 bank=913 sample=0 pitch=0x1000 left=0x3fff right=0x1fff words=0x80ff:0x5fc9
+tick 10 start voice=1 bank=913 sample=1 pitch=0x0c00 left=0x1fff right=0x3fff attack=20 release=9
+tick 20 start voice=2 bank=913 sample=2 pitch=0x1800 left=0x2fff right=0x2fff
+tick 60 change voice=0 pitch=0x1400
+tick 90 change voice=0 pitch=0x0e00 left=0x3fff right=0x3fff
+tick 120 release voice=1
+tick 150 release voice=0
+tick 180 stop voice=2

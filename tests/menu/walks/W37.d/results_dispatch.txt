@@ -1,0 +1,5 @@
+# The results dispatcher `0x274018` over a finished Grand Prix round of class 2 (mode 0): R0, R2 (the list: the records by course) and R1 (the page). A race-side row: scope and helpers as W9.d/results_dispatch.txt.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8
+row results_dispatch 5284 5600

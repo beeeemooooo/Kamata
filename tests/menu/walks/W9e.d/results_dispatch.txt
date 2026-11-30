@@ -1,0 +1,5 @@
+# The results dispatcher `0x274018` (R0) with R2 and R1 over the no-chances walk (D2008): the list for a lost round with no chances, the first item, the award, the history, the leave page. Scope and helpers as W9d.d/results_dispatch.txt.
+record on
+scope 274018 21FCE8 274108
+helpers 21E968 28B990 251240 27FC88 25C7E8 29A370 258CD8
+row results_dispatch 5061 5653

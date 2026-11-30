@@ -1,0 +1,4 @@
+# Walk W7e (D2008): the load screen on an empty card (state 9). Card `mc-empty`, W7's switches (k8-w7-ea): r2b's menus, Down four times to LOAD (1030 to 1078), Start at 1120: the load screen from 1152 finds no save
+# ("NO SAVE DATA FOR RIDGE RACER V FOUND.", state 9), Cross at 1260 on it, then the question (state 10), at 1440 Left (YES), at 1470 Cross: the main menu (screen 4 at the end of tick 1471); stops at 1700.
+# Workload `k8-d2008-e3.txt`, trace `k8-d2008-e3a` (`e3b` byte-equal).
+trace k8-d2008-e3a/menu.kmtr

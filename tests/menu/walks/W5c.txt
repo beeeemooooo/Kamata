@@ -1,0 +1,10 @@
+# Walk W5c ("the factory's name entries", K8 U5 slice 3c): W5's start (the carousel's FACTORY on the card `mc-w15`), the stock game, the same switch lists and functions as W5 (the block `1E30718:4` included),
+# ticks 900 to 4050, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160; host bits: Right 0x20, Down 0x40, Left 0x80, Up 0x10, Start 0x8, Cross 0x4000,
+# Triangle 0x1000), each held 3 ticks:
+#   Right 2210 (the carousel's FACTORY), Cross 2330 (screen 0x16), Cross 2500 (TEAM NAME: the main page fades out, the name page loads 2531 to 2563);
+#   team name: Cross 2650 (a key), Right 2680, Cross 2710, Down 2740, Cross 2770, Triangle 2800 (erases one), Left 2830, Up 2860, Up 2890 (past the top: the last page), Cross 2920, Start 2950 (the cursor to OK), Start 2980 (accepted);
+#   driver name: Cross 3030, Right 3060, Cross 3090, Start 3120, Start 3150 (accepted: the fade out, the main page 3182);
+#   the second visit: Cross 3300 (TEAM NAME), Cross 3420 (a key), Start 3450, Start 3480 (accepted), Cross 3515, Start 3530, Down 3560, Cross 3590, Cross 3620, Start 3650, Down 3680, Cross 3710 (the game takes the driver page's
+#   EXIT at 3710: back to the team page, the driver name restored), Start 3780, Down 3810, Cross 3840 (EXIT on the team page: the fade out, the main page 3872, the team name restored).
+#   Pad file `k8-w5c-a.txt` (made by that script, in the oracle's workloads folder).
+trace k8-w5c-a/menu.kmtr

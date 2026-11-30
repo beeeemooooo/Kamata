@@ -1,0 +1,3 @@
+# The ending's set-up, from its first tick to the handler 0x60004 (see W41.txt). The screen's tick is the handler's call from the main loop; it ends at the loop's closing draw state.
+scope 237D78 258080 21DF9C
+row ending_setup 5731 5735

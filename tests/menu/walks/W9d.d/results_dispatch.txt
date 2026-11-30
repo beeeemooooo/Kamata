@@ -1,0 +1,5 @@
+# The results dispatcher `0x274018` (R0) with R2 and R1 over the REPLAY walk (D2008): the list, REPLAY, the white fade, the answer 3. Scope and helpers as W9.d/results_dispatch.txt (plus the fade `0x21E968`, which the trace logs).
+record on
+scope 274018 21FCE8 274108
+helpers 21E968 28B990 251240 27FC88 25C7E8 29A370 258CD8
+row results_dispatch 5062 5220

@@ -1,0 +1,9 @@
+# screen 6 (the controller page of port 0, `controller1_setup`) in W4, with the record compared byte by byte, the page's words mirrored (`controller_page::kPoolAddresses`: the step word 0x3348B8, the machine
+# 0x334D28, the record 0x1E49A70, the animations 2 to 7 of 0x1DABEC0) and the animation helpers compared as helper calls:
+#   1161 to 1332   the set-up (entry at 1160), the fade in (state 0), the analog type page (state 3 from 1194): Right at 1230 and 1250 (types B, C), Left at 1270 (B), Triangle at 1300: state 25, the
+#                  leaving fade, the options menu at 1332
+#   1381 to 1462   again: the type page, Triangle at 1430
+record on
+helpers 2B6678 2B66E8 2B69E8 2B6720 2B6AA0
+row controller1_setup 1161 1332
+row controller1_setup_again 1381 1462

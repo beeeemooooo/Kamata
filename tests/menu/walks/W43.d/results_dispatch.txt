@@ -1,0 +1,5 @@
+# The Eat It results of a won race (see W43.txt): the list, NEXT, the scene's loads (0xC), the trophy scene (0xD), the confirm (0xF) and the leave (tick 6020). Scope and helpers as W40.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 273FA8
+row results_dispatch 5284 6020

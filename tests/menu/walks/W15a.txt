@@ -1,0 +1,6 @@
+# Walk W15a ("the garage's cars", K8 G1): W7 (Load FILE1, the status report, the mode carousel) continued into the garage, on the card `mc-w15` (`mc-w7` with the cars of rows 0, 1 and 3 won, one trophy and one
+# medal: docs/status/k8/g1.md 2), the stock game, W14c's switch lists plus the garage's blocks and functions (g1.md 2), ticks 900 to 2900, shared oracle build. Pads (`scripts/menu_walk_make_sorted.py`): W7's pad file
+# `k8-w7-final.txt` to tick 2160, then Right 2210 and 2235 (the carousel's GARAGE), Start 2260 (screen 0x17 at 2261), Cross 2330 (CARS), Down 2360 and Up 2380 on the class page, Cross 2420 (STANDARD: the scene's and
+# the two cars' loads, the car view at 2465), Right 2520, Right 2580 (the list's end), Left 2620, Triangle 2700 (back to the categories at 2731), Triangle 2780 (the carousel at 2811). Pad file `k8-w15-a.txt` in the
+# oracle's workloads; `probe/k8-w15-a2` is the same run without frames, byte-equal.
+trace k8-w15-a/menu.kmtr

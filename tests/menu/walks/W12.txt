@@ -1,0 +1,3 @@
+# Walk W12 ("opening, Start late"): as W11 (pad file `k8-w11-b.txt`) with one Start tap at tick 2700 (frame 1554 of the opening: the second picture is on, the dialogue is typing, three timeline records have started),
+# traced by the oracle's menu trace, ticks 1000 to 2780, on the STOCK game. The screen word reads 0x12 from tick 2700. Details: docs/status/k8/u1c.md.
+trace k8-w11-b/menu.kmtr

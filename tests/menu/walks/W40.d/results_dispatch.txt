@@ -1,0 +1,5 @@
+# The results dispatcher over the last round of class 0 with the progress at that class (see W40.txt), through the standings' states 0xE, 0xF and 0x10 to the leave (tick 5831). Scope and helpers as W39.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 273FA8
+row results_dispatch 5284 5831

@@ -1,0 +1,7 @@
+# Walk W52 (K8 U4d, the controller page of port 1, screen 07): the VS probe's connected port 1 (`local/k8/u4d/vs_make.py`: `pad_initial 1` a copy of port 0's and a connected port-1 sample at tick 1; docs/status/k8/u4d.md
+# section 1), both pads DualShock 2. Run `k8-u4d-p1` (pad file `k8-u4d-p1.txt`, twin `probe/k8-u4d-p1-b`, byte-equal, ticks 900 to 1550).
+# The walk: Down, Start (the options at 1096), Down 1130 (CONTROLLER 2), Cross on port 0 at 1160 (the list reads port 0): the page of port 1; every key of the page is port 1's: Cross 1210 (type A), Right 1250 (variant 1),
+# Cross 1290; Triangle on PORT 0 at 1320 (the pages after the type read only their own port's cancel word); Right, Cross at 1330, 1350 (throttle's page: Start); Start 1380, 1420, Cross 1460, 1500: the saving.
+trace k8-u4d-p1/menu.kmtr
+
+# Every screen's rows are in W52.d/<screen>.txt (rows only).

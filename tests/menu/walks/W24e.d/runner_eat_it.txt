@@ -1,0 +1,4 @@
+# runner_eat_it, ticks 2531 to 3607 (the card ends and the runner reaches state 5 at 3607, where the flow's own Now Loading takes over).
+record on
+polls 2222F4
+row runner_eat_it 2531 3607

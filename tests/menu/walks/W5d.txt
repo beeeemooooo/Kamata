@@ -1,0 +1,6 @@
+# Walk W5d ("the factory's car page, its load", K8 U5 slice 4a): W5's start (the carousel's FACTORY) on the card `mc-w22` (`mc-w15` with `emblem_unlock_level` (file byte 0x96) set to 1 and the checksum made again by
+# `make_card22.py`: not committed, a u64 byte sum of file bytes 0x10 to 0x69DF at offset 0), the stock game, the same switch lists and functions as W5 (the block `1E30718:4` included), ticks 900 to 2700, shared oracle build
+# (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160; host bits: Right 0x20, Down 0x40, Cross 0x4000), each held 3 ticks:
+#   Right 2210 (the carousel's FACTORY), Cross 2330 (screen 0x16), Down 2500, Cross 2560 (CAR DESIGN: with the emblem unlocked the main page fades out and the car page opens, 2592; the car scene loads 2592 to 2595,
+#   the nine paints 2596 to 2640). The row ends at 2639: the tick 2640 finishes the paints and goes on to the page proper (the fade in and `0x28E148`), not ported. Pad file `k8-w5d-a.txt`.
+trace k8-w5d-a/menu.kmtr

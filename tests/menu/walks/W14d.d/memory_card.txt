@@ -1,0 +1,7 @@
+# screen 0x19, group 3 in W14d: the dispatcher's case of the save step left without saving (docs/behaviour/menus/memory_card.md "Screen 0x19").
+#   2315 to 2358   the card UI's loads, the card asked, the listing, the read; 2359 to 2384 the file choice, cancelled at 2384 (Triangle);
+#   2385 to 2430   "EXIT WITHOUT SAVING?", Left at 2414, Start (YES) at 2429; state 0x12 at 2430 returns 2: the carousel is entered with the page's layout block (site `0x250318`).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card-written k8-w14-d/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row memory_card 2315 2430

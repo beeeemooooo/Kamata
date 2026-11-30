@@ -1,0 +1,5 @@
+add_library(kamata_core STATIC contract.cpp hash.cpp png_writer.cpp maths_fingerprint.cpp replay.cpp replay_compat.cpp sha256.cpp)
+target_include_directories(kamata_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+kamata_sim_target(kamata_core)
+kamata_warnings(kamata_core)
+kamata_sanitize(kamata_core)

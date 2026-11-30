@@ -1,0 +1,6 @@
+# Walk W27: the pause of a 99 Trial race (mode 4) and its retire (K8 U6 phase B). As W26 on the mode list's fifth item (four Rights, Start at 2426), Cross every 120 ticks from 2540 to 3980, the race handler from about
+# tick 4037, Start 4800, Down 4980 and 5040 (RETIRE), Cross 5100 (the retire fade, then the page), Cross 5560 (the decision: the leaving fade steps to its end and the 99 Trial handler `0x271BE8` ends the pause at 5592).
+# The trace is the menu trace version 2 over ticks 4700 to 6600 (run `k8-u6-r8`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-r8/menu.kmtr
+
+# Every screen's rows are in W27.d/<screen>.txt (rows only).

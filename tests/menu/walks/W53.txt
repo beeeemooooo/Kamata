@@ -1,0 +1,6 @@
+# Walk W53 (K8 U4d, the controller page when the pad is pulled out): as W48 (run `k8-u4d-x1`, pad file `k8-u4d-x1.txt`, twin `probe/k8-u4d-x1-b`, byte-equal, ticks 900 to 1400): a sample that says port 0
+# is no longer connected at tick 1250 (`vs_make.py`'s tap code 10000), plugged in again at 1330. Cross on CONTROLLER 1 at 1160; Right at 1210 (the type page's second type); the pad is gone at 1250: the page puts the
+# set-up it found back, applies its five presets (`0x20EBF8`), sets hint 0 and leaves (state 25, the options at 1282).
+trace k8-u4d-x1/menu.kmtr
+
+# Every screen's rows are in W53.d/<screen>.txt (rows only).

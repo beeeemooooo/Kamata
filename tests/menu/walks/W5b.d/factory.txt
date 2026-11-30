@@ -1,0 +1,4 @@
+# Screen 0x16 in W5b: the main page, the colour page (state 3: the load of the cards, the fade in, three moves of the cursor, the decision that stores the preset), the main page again, the colour page entered a second time and
+# left by the cancel; the career record compared.
+record on
+row factory 2330 3990

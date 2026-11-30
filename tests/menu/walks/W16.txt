@@ -1,0 +1,8 @@
+# Walk W16: the results of a Grand Prix round finished after three real laps (K8 R8, docs/status/k8/r8.md 2 and 4). r4's menus path into its Grand Prix race (`r4.txt` kept to the race's first pad read),
+# then idle pads and the oracle's `RRV_ORACLE_AUTODRIVE=1`: the game's own autopilot drives the player's car three laps to the finish (tick 16,470, 11th of 14, the round not passed). Start ends the
+# analysis replay at 16,900; the results open at tick 17,020 with the three lap rows, RETRY (3 chances), REPLAY and QUIT GP. Taps (`k8-w16-a.txt`, tools/study/k8/make_drive_workload.py --idle --tail
+# `16900:8,17100:40,17140:40,17180:10,17220:10,17280:4000`): Down to REPLAY, Down to QUIT GP, Up, Up, Cross on RETRY: the fade, and the results end with 2 (the race again). Trace: menu trace version 2 over
+# ticks 16,700 to 17,600, frames every tenth tick from 17,020 to 17,400 (`race-side/k8-w16-a`, tools/study/k8/run_r8.sh, oracle `build-product-oraclek8`).
+trace race-side/k8-w16-a/menu.kmtr
+
+# Every screen's rows are in W16.d/<screen>.txt (rows only).

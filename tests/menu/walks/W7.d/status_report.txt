@@ -1,0 +1,10 @@
+# screen 0x14 (the status report) in W7, from its first state: the load screen hands over at tick 1230 with the state word 0; the save's new-car notice is 1, so the states run 0, 1 (the card wait),
+# 2 (the turntable's model and paint loads), 3, 4 (the page, the award walk, two presses), 5, 6 (the voice load, then the car turning on the turntable: presses at 1700 and 2000), 7, 8, 9, and the screen enters
+# the mode carousel at tick 2153. The career record is compared (`record on`) and starts from the trace's block at the end of the entry tick.
+#
+# Rows: states 0 to 5 and the voice load of state 6 (ticks 1231 to 1511), the turntable's own 2D drawing of state 6 (1512 to 2031: the car's name and specification overlay `0x27EB28`, the leaving half's engine
+# overlay `0x27F1A8`; K8 K5 item 3; the 3D car stays a scene request), and states 7 to 9 (2032 to 2153).
+record on
+row status_report 1231 1500
+row status_report_turntable 1501 2031
+row status_report_exit 2032 2153

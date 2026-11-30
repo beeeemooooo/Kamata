@@ -1,0 +1,4 @@
+# Walk W11 ("opening, to its end"): a hand-scripted pad workload (r2b's pad lines to tick 1167, the last before r2b's own Start in the opening, so none is pressed after), traced by the oracle's menu trace
+# (docs/formats/MENU_TRACE.md), ticks 1000 to 7120, on the STOCK game (ratio 4:3, car_lod 1, draw_distance 0, race_fov 1 passed explicitly). The opening of New Entry (screen 0x11) plays its 5880 frames and ends by
+# itself (the timeline's end record): the screen word reads 0x12 from tick 7026. Details: docs/status/k8/u1c.md. Pad file `k8-w11-a.txt` in the oracle's workloads (not committed).
+trace k8-w11-a/menu.kmtr

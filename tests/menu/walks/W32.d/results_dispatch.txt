@@ -1,0 +1,6 @@
+# The results dispatcher `0x274018` over a finished Time Attack race (mode 2): its handler `0x26F6E0` and the page `0x26E0C8` (K8 U6 phase B). A race-side row: the scope is the dispatcher's call to the kick after its last draw
+# state (`0x21FCE8` from `0x274108`). `helpers` are the functions the results draw through `kit::ext::race::helper`.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 290750 273FA8
+row results_dispatch 5284 6390

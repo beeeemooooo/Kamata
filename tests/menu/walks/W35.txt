@@ -1,0 +1,4 @@
+# Walk W35 (K8 U6): the class list's cancel (the button 0x1000, Triangle, tapped at 2200: back to the mode list), on the card of W33 (run k8-u6-c4, ticks 900 to 2600).
+trace k8-u6-c4/menu.kmtr
+
+# Rows are in W35.d/<screen>.txt.

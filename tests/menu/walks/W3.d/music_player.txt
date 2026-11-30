@@ -1,0 +1,9 @@
+# screen 0xB (the options' music player item: the time of day, `music_player`) in W3, with the record compared byte by byte and the race hub's time of day 0x1DBFCFC mirrored. NOT REACHABLE IN THE FIRST VERSION
+# (owner 2026-11-27, D2014: the options' MUSIC PLAYER item shows a coming-soon notice and never enters this screen); the rows run the screen on its own, from the trace's state, and are the post-launch port's
+# spec of the picker:
+#   1776 to 1921   the fade in; Right, Right (evening, night), Left (evening), Triangle at 1890: the leaving fade, the options menu at 1921
+#   1951 to 2051   again: Right (evening), Cross at 2020: the leaving fade; at its end (2051) the hub's time of day is 1 and the state is 1. Tick 2052 on is the game's hand-off to the music player, which is
+#                  not ported (it ran to 2052 until 2026-11-27: the hand-off's state 1).
+record on
+row music_player_cancel 1776 1921
+row music_player 1951 2051

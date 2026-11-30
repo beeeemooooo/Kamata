@@ -1,0 +1,8 @@
+# Walk W2 ("options"): a hand-scripted pad workload from the card of W7 (`mc-w7`: a save on it, so the main menu's default item is Load), traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900
+# to 2050, on the STOCK game (ratio 4:3, car_lod 1, draw_distance 0, race_fov 1 passed explicitly), the switch lists of k8-w7-e plus the options' words and helpers (docs/status/k8/u4.md). Pad file
+# `k8-w2-final.txt` in the oracle's workloads (not committed); traces `k8-w2-c` (with frames) and `k8-w2-d`, byte-equal (the text bank's block is 0x4000 bytes: the options' bank is 0x3108 and more). The walk: main menu Down to Options, the options menu, controller 2 refused (port 1 has no
+# pad), the sound page (music +2, effects -1, voice +1, mono; kept with Cross), the sound page again (music -1, stereo; put back with Triangle), the test pattern (left with Triangle), Exit to the main menu.
+trace k8-w2-c/menu.kmtr
+# screen 4 (the main menu) in W2: Down at tick 1050 (Load to Options), Start at 1065, the leaving fade, the options menu entered at tick 1096 (the Options item's enter call, a site D1267 named unproved).
+# No `record on`: the menus' first tick (1014) rebuilds the record (D1380).
+row main_menu 1014 1096

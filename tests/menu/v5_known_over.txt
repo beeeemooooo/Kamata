@@ -1,0 +1,8 @@
+# K8 menus V5: sampled frames recorded over the bar of 8 through the dump window (docs/status/k8/menus-v5.md, "Over the bar"). The first word of a line is the sample id; the rest is the cause in a few words.
+# The gate (tools/study/k8/menus_v5_gate.py --known) reports these and does not fail on them; a frame not listed here that goes over fails the run.
+new_entry_names_keyboard	text and grid-line edges of the keyboard (the oracle's are crisper; a linear window does not reproduce them) 9.15
+new_entry_names_team	as new_entry_names_keyboard 9.16
+new_entry_names_driver	as new_entry_names_keyboard 9.16
+garage	text edges 8.21
+runner_time_attack	the time-of-day page's course picture: edges and about 2.5 darker than the oracle's 10.29
+runner_free_run	as runner_time_attack 10.29

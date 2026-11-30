@@ -1,0 +1,8 @@
+# Screen 0x17 (the garage) in W15a, every row with the career record compared. The categories from the entry (the fade, the cursor, CARS decided), the class page with the scene's load (`0x280CC8`, `0x280920`,
+# `0x28BED8`), the cars' loads and the car view (Right, Right at the list's end, Left, the cancel), the categories again and the leaving to the carousel. A row after a view starts one tick after the view's leaving
+# (the tick that zeroes the selections ends the row before), so that the selection control can be noticed.
+record on
+row garage 2261 2360
+row garage_class 2361 2454
+row garage_cars 2455 2731
+row garage_exit 2732 2810

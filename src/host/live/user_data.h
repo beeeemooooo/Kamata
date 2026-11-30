@@ -1,0 +1,27 @@
+#pragma once
+// Where the program keeps what it writes for the player (ours, the portable launch: docs/status/k8/portable-launch.md 1): the folder of kamata.exe, else the per-user folder of the versions before it
+// (%APPDATA%\Kamata\Kamata) when the exe's folder cannot be written. The only place that asks the system for its folders; the choice itself is `host::chooseDataRoot` (host/data_root.h).
+#include <filesystem>
+#include <string>
+
+#include "host/data_root.h"
+
+namespace kamata::host::live {
+
+// The per-user folder the versions before the portable launch wrote to (SDL's preference path for Kamata/Kamata: %APPDATA%\Kamata\Kamata on Windows); not made here. Empty when the system has none.
+std::filesystem::path oldUserFolder();
+
+// This run's data root: the exe's folder (SDL_GetBasePath, which is GetModuleFileNameW's folder on Windows) when it can be written, else `oldUserFolder()` (made then).
+DataRoot userDataRoot();
+
+// The path of the run's log: `KAMATA_LOG_FILE` when it is set (a launcher that reads the log itself, as the test `host_console_log_file` does), else `kamata.log` in `root` when `logFile` (kamata.ini
+// `log_file`), else empty (no log file).
+std::string logFilePath(const DataRoot& root, bool logFile);
+
+// The process's code page for the log ("UTF-8" when kamata.exe's manifest took effect: Windows 10 1903 and later), so an older system or a manifest that did not merge shows in the log.
+std::string activeCodePageName();
+
+// Whether `KAMATA_LOG_FILE` names the log: its launcher reads it, so a failure shows no message box.
+bool logFileNamedByLauncher();
+
+}  // namespace kamata::host::live

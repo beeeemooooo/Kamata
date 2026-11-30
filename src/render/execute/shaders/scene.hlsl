@@ -1,0 +1,456 @@
+// The renderer's scene shader: the course, the sky, the cars and their shadows, one vertex and one pixel entry, told apart by the draw's mode
+// (render/execute/execute_layout.h). Everything it reads is reached by index in the descriptor set (the base is a root constant): the material table,
+// the transform pairs, the frame constants and the textures. Written for what each surface does (docs/behaviour/render-frontend.md 2 and 5).
+#include "rhi/shaders/rhi_samplers.hlsli"
+#include "render/execute/execute_layout.h"
+
+struct MaterialGpu {
+    uint texture;
+    uint flags;
+    uint wrapU, wrapV;
+    uint regionU, regionV;   // min | max << 16, in texels
+    uint maxMip;
+    float lodBias;
+    uint passTest;            // the alpha test of the material's pass state (PASS_TEST_*)
+    uint passShade;           // its texture function, texture alpha, colour unit and blend factor (PASS_*)
+    uint cropOrigin;          // the texture cut to the rectangle its draws sample (docs/status/k8/memory.md P1): its corner, x | y << 16, in the whole texture's texels
+    uint fullSize;            // the whole texture's width | height << 16; 0: the texture is whole
+};
+
+struct TransformGpu {
+    row_major float4x4 world;
+    row_major float4x4 previousWorld;
+};
+
+struct LitGpu {
+    float4 row0, row1, row2;   // M610's rows: a surface's normal in the world times them is the reflected direction
+    float4 map;                // x the course's angle, y the fade (0 to 1), z the strips' V offset and w their U offset, in texels
+    uint mode, decal, skyTexture, stripTexture;
+    uint lightCount;
+    uint rtSet, rtOwner, padding;   // K9 RT3: the ray-traced reflection variant reads the ray-tracing set (heap index + 1; 0: no ray) and the draw's owner (rtOwnerOf; 0: none) here; zero elsewhere
+    float4 lightDirection[4];  // towards the light, in the world
+    float4 lightColour[4];
+    float4 ambient;
+};
+
+cbuffer Root : register(b0) {
+    uint gHeapBase;
+    uint gMaterial;
+    uint gTransform;
+    uint gMode;
+    float4 gTint;   // a car's paint (white for the course; black with the shadow's strength as its alpha for a shadow)
+    uint gLit;   // a lit draw's (a car's body or environment pass, a prop's, a scenery part's, a menu model's): the index of the draw's entry in the lit constants table (its light and its environment); the shadows do not read it
+    uint gVariant;   // the part of the material's alpha test the draw takes (PASS_VARIANT_*)
+    float2 gUvShift;   // added to the texture coordinates (the window glass's redraw); zero for every other draw
+};
+
+float4x4 loadMatrix(ByteAddressBuffer fc, uint offset)
+{
+    return float4x4(asfloat(fc.Load4(offset)), asfloat(fc.Load4(offset + 16)), asfloat(fc.Load4(offset + 32)), asfloat(fc.Load4(offset + 48)));
+}
+
+struct VSIn {
+    float3 position : POSITION;
+    float3 normal : NORMAL;
+    float4 colour : COLOR;
+    float2 uv : TEXCOORD0;
+    float3 colourB : COLOR1;   // a billboard corner's second colour (zero elsewhere)
+};
+
+// The opening cinematic's character: a row (a mesh vertex) names the slot of its skinned vertex and the flags of what the table gives in its normal's first two floats (render::setCharacterSlot).
+struct CharacterVertexGpu {
+    float4 world;    // x, y, z in the world
+    float4 colour;   // the lit colour over 128
+    float2 uv;       // the reflection's coordinates over the pass's size
+};
+uint characterSlotOf(float3 rowNormal) { return (uint)rowNormal.x; }
+uint characterFlagsOf(float3 rowNormal) { return (uint)rowNormal.y; }
+
+struct VSOut {
+    float4 pos : SV_Position;
+    float4 colour : COLOR;
+    float2 uv : TEXCOORD0;
+    float3 normal : TEXCOORD1;
+    float4 clipNow : TEXCOORD2;      // unjittered clip position, now and in the last frame: the motion vector
+    float4 clipBefore : TEXCOORD3;
+    float3 carLight : TEXCOORD4;     // a car's draws: the brightness and the reflected direction of the vertex, which the game computes per vertex and the chip interpolates
+    float3 carReflection : TEXCOORD5;
+    float carFarSide : TEXCOORD6;     // an environment surface of types 6 and 7: 1 at a vertex whose reflected direction does not face the map (e.z not below zero), 0 elsewhere
+#ifdef KAMATA_RT_REFLECT
+    float3 worldPosition : TEXCOORD7; // (the look checkpoint's ray-traced reflection variant only: the surface's place in the world)
+#endif
+};
+
+VSOut main_vs(VSIn v)
+{
+    if (gMode == MODE_HALO || gMode == MODE_GLARE) {
+        // A lamp's halo or a glare: the vertex is already in clip space (x, y) with the depth the shader tests (z), and carries what the pixel shader reads (docs/behaviour/course-lamps.md 2 and 3). The normal and the second
+        // colour travel as they are.
+        VSOut o = (VSOut)0;
+        o.pos = float4(v.position, 1.0);
+        o.colour = v.colour;
+        o.uv = v.uv;
+        o.normal = v.normal;
+        o.carLight = v.colourB;
+        return o;
+    }
+    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
+    StructuredBuffer<TransformGpu> transforms = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_TRANSFORMS];
+    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    if (gMode == MODE_CHARACTER) {
+        // Only loads and selects, no arithmetic: the floats the rest of the shader sees are the table's (and the row's) own.
+        StructuredBuffer<CharacterVertexGpu> table = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_CHARACTER];
+        const CharacterVertexGpu entry = table[characterSlotOf(v.normal)];
+        const uint flags = characterFlagsOf(v.normal);
+        v.position = entry.world.xyz;
+        if ((flags & CHARACTER_ROW_COLOUR) != 0) v.colour = entry.colour;
+        if ((flags & CHARACTER_ROW_UV) != 0) v.uv = entry.uv;
+        v.normal = float3(0.0, 0.0, 0.0);
+        v.colourB = float3(0.0, 0.0, 0.0);
+    }
+    float4 p = float4(v.position, 1.0);
+    float4 pBefore = p;   // the same vertex in the last frame (a billboard's corners turn with the camera)
+    VSOut o;
+    o.colour = v.colour;
+    if (gMode == MODE_MENU_FLOOR && v.colourB.x != 0.0) o.colour.a = max(v.colourB.y - gTint.w, 0.0) / 128.0;   // the floor tile's fade (`0x257F00`): the colour entry's alpha byte less the tile's step (the draw's tint alpha), held at 0
+    o.uv = v.uv + gUvShift;
+    if ((materials[gMaterial].flags & MAT_BILLBOARD) != 0) {
+        // A billboard corner (docs/behaviour/course-draw-passes.md 8): the vertex is the quad's anchor and the normal the corner's offset in the quad's own frame. The offset is turned about the vertical axis like the
+        // camera: its x along the camera's right axis in the ground plane, its z along the look direction's, its y as it is (the program 0xC0's own arithmetic, unnormalised). The two colours are blended by the frame's weight.
+        const float4 axes = asfloat(fc.Load4(FC_BILLBOARD_AXES));
+        const float weight = asfloat(fc.Load(FC_BILLBOARD_WEIGHT));
+        const float4 axesBefore = asfloat(fc.Load4(FC_PREVIOUS_BILLBOARD_AXES));
+        p.xyz += float3(axes.x * v.normal.x + axes.z * v.normal.z, v.normal.y, axes.y * v.normal.x + axes.w * v.normal.z);
+        pBefore.xyz += float3(axesBefore.x * v.normal.x + axesBefore.z * v.normal.z, v.normal.y, axesBefore.y * v.normal.x + axesBefore.w * v.normal.z);
+        o.colour.rgb = lerp(v.colour.rgb, v.colourB, weight);
+    }
+    if (gMode == MODE_SKY) {
+#ifdef KAMATA_RT_REFLECT
+        o.worldPosition = float3(0, 0, 0);
+#endif
+        o.pos = mul(p, loadMatrix(fc, FC_SKY));
+        o.pos.z = 0.0;   // the far plane (reversed-Z): the sky is behind everything, and the finite far plane never clips it
+        o.clipNow = mul(p, loadMatrix(fc, FC_UNJITTERED_SKY));
+        o.clipBefore = mul(p, loadMatrix(fc, FC_PREVIOUS_UNJITTERED_SKY));
+        o.normal = float3(0, 0, 0);
+    } else {
+        const TransformGpu t = transforms[gTransform];
+        const float4 world = mul(p, t.world);
+#ifdef KAMATA_RT_REFLECT
+        o.worldPosition = world.xyz;
+#endif
+        o.pos = mul(world, loadMatrix(fc, FC_VIEW_PROJECTION));
+        o.clipNow = mul(world, loadMatrix(fc, FC_UNJITTERED));
+        o.clipBefore = mul(mul(pBefore, t.previousWorld), loadMatrix(fc, FC_PREVIOUS_UNJITTERED));
+        o.normal = (materials[gMaterial].flags & MAT_BILLBOARD) != 0 ? float3(0, 0, 0) : mul(float4(v.normal, 0.0), t.world).xyz;
+        if (gMode == MODE_SWEEP) {
+            // The turntable sweep (VU0 program 0x60, docs/behaviour/menus/status_report.md, "The turntable sweep"): S = clamp((world (M / scalar)).x + 0.5, -10000, 10000), T from y; the program hands the chip (S, T, 1) times Q, so the chip
+            // interpolates them with perspective, as here. Rows 0 and 1 of the draw's constants are the matrix's first two columns. The material clamps the read to the picture's edge.
+            StructuredBuffer<LitGpu> sweepLit = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+            const LitGpu sweep = sweepLit[gLit];
+            o.uv = clamp(float2(dot(world, sweep.row0), dot(world, sweep.row1)) + 0.5, -10000.0, 10000.0);
+        }
+    }
+    o.carLight = float3(1.0, 1.0, 1.0);
+    o.carReflection = float3(0.0, 0.0, -1.0);
+    o.carFarSide = 0.0;
+    if (gMode == MODE_CAR || gMode == MODE_ENV) {
+        // The original's VU0 program lights and reflects each vertex of a car's part (the light as its normal against the car's lights, the direction as the normal as a row times the environment matrix, docs/formats/ENV_MAP.md 6)
+        // and the chip interpolates the results: they are computed here, not per pixel (a per-pixel renormalised normal keeps the direction's length across a large triangle, where the game's shortens).
+        StructuredBuffer<LitGpu> litVertex = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+        const LitGpu c = litVertex[gLit];
+        const float3 n = normalize(o.normal);
+        float3 brightness = c.ambient.xyz;
+        for (uint k = 0; k < min(c.lightCount, 4u); ++k) brightness += max(dot(n, c.lightDirection[k].xyz), 0.0) * c.lightColour[k].xyz;
+        o.carLight = brightness;
+        o.carReflection = n.x * c.row0.xyz + n.y * c.row1.xyz + n.z * c.row2.xyz;
+        o.carFarSide = ((materials[gMaterial].flags & MAT_FRONT_ONLY) != 0 && (asuint(o.carReflection.z) >> 31) == 0u) ? 1.0 : 0.0;   // the game's test is the sign flag: a negative zero counts as facing the map
+    }
+    return o;
+}
+
+// The texel the material's texture gives at `uv`: the game's wrap modes per axis (the region ones in texels), the filter and the level of detail. The
+// level of detail comes from the unwrapped coordinate, whose derivatives do not jump at a seam. Two repeating axes use the hardware's wrap; an axis
+// that repeats beside one that does not wraps by hand and reads through the clamping sampler (a bilinear read at the seam clamps instead of blending
+// across it).
+// A texture cut to the rectangle its draws sample (`fullSize` set; docs/status/k8/memory.md P1): the coordinate, the wraps and the regions are the whole texture's, as before, and the read moves to the
+// rectangle at the end: (texel - corner) / the rectangle's size. The rectangle's size and the whole's are powers of two and its corner whole texels, so the move is exact in float. The level of detail is
+// read on the declared coordinate scaled by the whole's size over the rectangle's (a power of two: exact), with no corner: a derivative ignores a constant offset, and the raw coordinate (on a region
+// clamp's axis, or in a helper lane) may be far from the rectangle, where subtracting the corner would round. Selects, not branches (the Deck's SPIR-V, PLAN K11 "Shaders").
+float4 sampleTexture(MaterialGpu m, float2 uv)
+{
+    Texture2D<float4> t = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + m.texture];
+    uint width, height, levels;
+    t.GetDimensions(0, width, height, levels);
+    const float2 stored = float2(width, height);
+    const bool cropped = m.fullSize != 0u;
+    const float2 size = cropped ? float2(m.fullSize & 0xFFFFu, m.fullSize >> 16) : stored;
+    const float2 corner = float2(m.cropOrigin & 0xFFFFu, m.cropOrigin >> 16);
+    const uint wraps[2] = {m.wrapU, m.wrapV};
+    const uint regions[2] = {m.regionU, m.regionV};
+    const bool allRepeat = m.wrapU == 0 && m.wrapV == 0;
+    float lod = 0.0;
+    if (m.flags & MAT_MIPMAPPED) {
+        const float2 lodUv = cropped ? uv * (size / stored) : uv;
+        lod = clamp(t.CalculateLevelOfDetail(gLinearClamp, lodUv) + m.lodBias, 0.0, float(m.maxMip));
+    }
+    float2 coord = uv;
+    for (uint axis = 0; axis < 2; ++axis) {
+        const uint wrapMode = wraps[axis];
+        const float texel = coord[axis] * size[axis];
+        const float lo = float(regions[axis] & 0xFFFFu);
+        const float hi = float(regions[axis] >> 16);
+        if (wrapMode == 0 && !allRepeat) {
+            coord[axis] = frac(coord[axis]);
+        } else if (wrapMode == 2) {         // region clamp: between the region's texels
+            coord[axis] = clamp(texel, lo + 0.5, hi + 0.5) / size[axis];
+        } else if (wrapMode == 3) {         // region repeat: the game's (u & min) | max on the texel number (two's complement for a negative one)
+            const uint whole = (uint(int(floor(texel))) & uint(lo)) | uint(hi);
+            coord[axis] = (float(whole) + frac(texel)) / size[axis];
+        }
+    }
+    coord = cropped ? (coord * size - corner) / stored : coord;
+    const bool linearFilter = (m.flags & MAT_MAG_LINEAR) != 0 || (m.flags & MAT_MIN_LINEAR) != 0;
+    if (linearFilter) {
+        return allRepeat ? t.SampleLevel(gLinearWrap, coord, lod) : t.SampleLevel(gLinearClamp, coord, lod);
+    }
+    return allRepeat ? t.SampleLevel(gPointWrap, coord, lod) : t.SampleLevel(gPointClamp, coord, lod);
+}
+
+// The cars' reflection map read at the map pixel of a reflected direction (docs/formats/ENV_MAP.md; docs/status/k3b-cars.md 8). The game draws the map into a 256 x 256 picture: mode 2
+// stretches the sky over all of it, and the strips (the panorama wrapped on an orthographic sphere of radius 126 about (128, 128), the sphere's grid turned by minus the course's angle)
+// go over it by source-over; mode 1 has the strips alone. Here the sphere is inverted for the pixel: the latitude and the longitude of the point give the panorama's texel, read with
+// the picture's own repeat in U and clamp in V.
+float3 environmentMap(LitGpu e, float2 xy)
+{
+    const float2 p = (xy + 1.0) * 128.0;
+    const float2 d = p - 128.0;
+    const float c = cos(e.map.x), s = sin(e.map.x);
+    const float2 q = float2(d.x * c - d.y * s, d.x * s + d.y * c);   // undo the turn of the grid by minus the angle
+    const float fade = e.map.y;
+    float3 colour = float3(0, 0, 0);
+    if (e.mode == ENV_MODE_OPEN || e.mode == ENV_MODE_SKY_ONLY) {
+        Texture2D<float4> sky = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + e.skyTexture];
+        colour = sky.SampleLevel(gLinearClamp, p / 256.0, 0).rgb * fade;
+        // The scenery objects read the sky picture as it is (docs/behaviour/scenery-objects.md 6: the game's environment list for them is the picture at block 0x1180 itself, not a car's map).
+        if (e.mode == ENV_MODE_SKY_ONLY) return colour;
+    }
+    const float cosLat = q.y / 126.0;
+    if (dot(q, q) <= 126.0 * 126.0) {
+        const float sinLat = sqrt(max(1.0 - cosLat * cosLat, 1e-6));
+        const float cosLon = clamp(-q.x / 126.0 / sinLat, -1.0, 1.0);
+        const float lat = acos(clamp(cosLat, -1.0, 1.0)), lon = acos(cosLon);
+        Texture2D<float4> strips = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + e.stripTexture];
+        uint width, height, levels;
+        strips.GetDimensions(0, width, height, levels);
+        const float u = 128.0 * lon / 3.14159265 + e.map.w;
+        const float v = clamp(128.0 * lat / 3.14159265 + (e.map.z - 128.0), 0.5, float(height) - 0.5);
+        const float4 strip = strips.SampleLevel(gLinearWrap, float2(u / float(width), v / float(height)), 0);
+        // The strips go over by source-over (ALPHA 0x44): their texels are black and the picture's alpha mask (its lower rows, docs/formats/ENV_MAP.md 5) decides how much of the sky they cover.
+        colour = lerp(colour, strip.rgb * fade, strip.a);
+    }
+    return colour;
+}
+
+struct PSOut {
+    float4 colour : SV_Target0;
+    float2 motion : SV_Target1;
+    float reactive : SV_Target2;
+#ifdef KAMATA_STENCIL_REF
+    uint stencil : SV_StencilRef;   // the stencil mark of the pixel (K10 draw steps): the bit the picture's alpha carries, which the pipeline's Replace writes
+#endif
+};
+
+// The game's alpha test on a pixel's alpha: the alpha as the byte (0x80 is one) against the reference, by the stated compare (the order of `render::Compare`).
+// Branch-free on purpose: written as an early return plus a switch of returns, DXC merged the "disabled" and ALWAYS returns and vkd3d-proton's dxil-spirv then
+// left the switch by an unstructured branch; Mesa's SPIR-V reader (the Steam Deck's RADV) refuses that SPIR-V and the pipeline's creation crashed.
+bool alphaTestPasses(uint test, float alpha)
+{
+    const uint a = uint(saturate(alpha) * 128.0 + 0.5);
+    const uint reference = (test >> PASS_TEST_REF_SHIFT) & 0xFFu;
+    const uint compare = (test >> PASS_TEST_COMPARE_SHIFT) & 7u;
+    // One bit per compare (bit n = the PASS_COMPARE_* value n) that this alpha passes.
+    const uint passing = (1u << PASS_COMPARE_ALWAYS)
+                       | (a < reference ? (1u << PASS_COMPARE_LESS) : 0u)
+                       | (a <= reference ? (1u << PASS_COMPARE_LESS_EQUAL) : 0u)
+                       | (a == reference ? (1u << PASS_COMPARE_EQUAL) : 0u)
+                       | (a >= reference ? (1u << PASS_COMPARE_GREATER_EQUAL) : 0u)
+                       | (a > reference ? (1u << PASS_COMPARE_GREATER) : 0u)
+                       | (a != reference ? (1u << PASS_COMPARE_NOT_EQUAL) : 0u);
+    return ((~test & PASS_TEST_ENABLED) | ((passing >> compare) & 1u)) != 0u;   // not enabled, or the compare passes
+}
+
+// ---- the course's lamps (docs/behaviour/course-lamps.md) ----------------------------------------------------------------------------------------------------------------------------------------
+
+// The game draws a lamp's glow twice: a coloured disc into a buffer (a fan of twelve triangles whose alpha falls from the centre to the rim, drawn only where it is nearer than the scene), then the halo's fans, which sample that
+// buffer bilinearly along the spokes of their own shape. The buffer is not made here: each halo pixel reads the four texels the bilinear read would and evaluates the disc at each, the disc being a twelve-sided ring (a regular
+// one, scaled in y: the picture's lines are half the columns' height) with alpha 1 - r / apothem, and the scene's depth at the texel.
+// The disc's alpha at an offset from its centre in the game's columns and field lines, for a ring of radius `radius` columns (the ring's first point at angle -pi, then each 30 degrees on), centre alpha `centre`. Zero outside.
+float discAlphaAt(float2 offset, float radius, float centre)
+{
+    const float2 q = float2(offset.x, offset.y / LAMP_RING_Y_SCALE) / radius;
+    const float length2 = dot(q, q);
+    if (length2 < 1e-12) return centre;
+    const float angle = atan2(q.y, q.x);
+    const float sector = min(floor((angle - LAMP_RING_START) / LAMP_RING_STEP), LAMP_RING_POINTS - 1.0);
+    const float middle = (sector + 0.5) * LAMP_RING_STEP + LAMP_RING_START;
+    const float ring = sqrt(length2) * cos(angle - middle) / cos(0.5 * LAMP_RING_STEP);   // 1 on the ring's edge
+    return ring < 1.0 ? centre * (1.0 - ring) : 0.0;
+}
+
+PSOut overlayOut(float3 rgb)
+{
+    PSOut o;
+    o.colour = float4(rgb, 0.0);
+    o.motion = float2(0.0, 0.0);
+    o.reactive = 0.0;
+#ifdef KAMATA_STENCIL_REF
+    o.stencil = 0;   // (no pipeline with this shader draws a halo or a glare)
+#endif
+    return o;
+}
+
+PSOut haloPixel(VSOut i)
+{
+    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
+    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_DEPTH];
+    const uint2 size = uint2(fc.Load(FC_RENDER_WIDTH), fc.Load(FC_RENDER_WIDTH + 4));
+    const float2 centreGame = i.normal.xy;     // the lamp's centre in the picture's columns and field lines
+    const float radius = i.normal.z;           // the disc's radius in columns
+    const float2 centreOut = i.carLight.xy;    // and in output pixels
+    const float discAlpha = i.carLight.z;
+    const float2 outputPerGame = float2(float(size.y) * REFERENCE_ASPECT / REFERENCE_COLUMNS, float(size.y) * 2.0 / REFERENCE_ROWS);   // output pixels per column and per field line
+    // The bilinear read at this pixel's place on the disc: the buffer's texels are one column wide and one line high, with their centres half way.
+    const float2 at = centreGame + i.uv - 0.5;
+    const float2 first = floor(at);
+    const float2 fraction = at - first;
+    float3 texel = float3(0.0, 0.0, 0.0);
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        const float2 step = float2(k & 1, k >> 1);
+        const float2 tap = first + step + 0.5;
+        const float weight = (step.x > 0.5 ? fraction.x : 1.0 - fraction.x) * (step.y > 0.5 ? fraction.y : 1.0 - fraction.y);
+        const float alpha = discAlphaAt(tap - centreGame, radius, discAlpha);
+        if (alpha <= 0.0) continue;
+        const int2 pixel = int2(floor(centreOut + (tap - centreGame) * outputPerGame));
+        if (any(pixel < 0) || any(pixel >= int2(size))) continue;
+        if (i.pos.z >= depth.Load(int3(pixel, 0))) texel += weight * min(alpha, 1.0) * i.colour.rgb;   // the disc is drawn where it is at least as near as the scene; the buffer holds no more than one (a car's disc can ask for nearly two)
+    }
+    return overlayOut(texel * i.colour.a);
+}
+
+PSOut glarePixel(VSOut i)
+{
+    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_DEPTH];
+    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    const float4 texel = sampleTexture(materials[gMaterial], i.uv);
+    if (i.pos.z < depth.Load(int3(int2(i.pos.xy), 0))) discard;
+    // Modulated by a vertex colour of 255 (the texel twice, held at one), its alpha the texel's times the glare's blink alpha, added to the picture.
+    return overlayOut(saturate(texel.rgb * (255.0 / 128.0)) * saturate(texel.a * i.colour.a));
+}
+
+#ifdef KAMATA_RT_REFLECT
+#include "render/raytrace/shaders/rt_reflect.hlsli"
+#endif
+
+PSOut main_ps(VSOut i)
+{
+    if (gMode == MODE_HALO) return haloPixel(i);
+    if (gMode == MODE_GLARE) return glarePixel(i);
+    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
+    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    const MaterialGpu m = materials[gMaterial];
+
+    const bool isCar = gMode == MODE_CAR || gMode == MODE_ENV;
+    StructuredBuffer<LitGpu> lits = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+    const LitGpu lit = lits[isCar ? gLit : 0];
+    const bool textured = (m.flags & MAT_TEXTURED) != 0;
+    float4 base = i.colour;
+    // An untextured surface's vertex colour (a car's part, the course, the sky) is drawn as it is, the byte over 255; a textured one is modulated, the byte over 128 (docs/behaviour/car-draw-passes.md 2,
+    // docs/behaviour/course-draw-passes.md 2). The lifted colour is the byte over 128 in both.
+    if (!textured && (m.passShade & PASS_COLOUR_OVER_255) != 0) base.rgb *= 128.0 / 255.0;
+    if (isCar) {
+        // The draw's tint colours a car: the blocks that take their colour from the car's table take it as their colour, the lit blocks multiply by it. The
+        // frontend sends white for a car (its paint is in the textures).
+        if ((m.flags & MAT_PAINT) != 0) base = gTint;   // the table colour: its alpha is the vertex alpha of these blocks
+        else if ((m.flags & MAT_LIT) != 0) base.rgb *= gTint.rgb;
+    }
+    if (isCar && (m.flags & MAT_LIT) != 0) {
+        // Each car is lit with its own light (the game lights a car by where it is on the course), per vertex.
+        base.rgb *= i.carLight;
+    }
+
+    // MODE_SWEEP (the turntable sweep) takes the world path below: its material is decal with the texel's alpha and unlit, so the colour is the picture's black and the alpha its alpha, which the pipeline's
+    // source-over lays over the picture. Its material is not fogged (the run's vertices carry fog 255: none), its reactive mask is 0 (MODE_WORLD only), and its motion vector is the surface's under it: the frame gives the
+    // sweep's draws the car's own last-frame matrices (`addTurntableSweepDraws`).
+    float3 rgb;
+    float alpha;
+    bool rtHit = false;   // (the reflection variant: this pixel's mirror ray hit something; the reactive mask)
+    if (gMode == MODE_ENV) {
+        // The environment pass: the reflection map read by the car's matrix applied to the normal, modulating the lit colour (or replacing it). Its alpha is one.
+        // The reflected direction is the normal as a row times the matrix, per vertex (the original's VU0 program does it so: verified per vertex against the capture's S/Q and T/Q, docs/formats/ENV_MAP.md 6), and
+        // interpolated as it is.
+        const float3 direction = i.carReflection;
+        // Types 6 and 7: the game sets a vertex's map coordinate to (e + 1) / 2 when it faces the map and to e x 20480 (far outside the map) when it does not, and the chip interpolates it, so every pixel of a
+        // triangle with a vertex facing away reads outside the map: its corner (black on this course) over the whole triangle. The pixel is still drawn, so it writes its alpha and mark like any other
+        // (docs/formats/ENV_MAP.md, docs/behaviour/car-draw-passes.md 2.3; D148).
+        const float2 mapPoint = i.carFarSide > 0.0 ? float2(-1.0, -1.0) : direction.xy;   // the flag is set only on a front-only material's far-side vertices
+#ifdef KAMATA_RT_REFLECT
+        const float3 reflection = rtReflection(i.worldPosition, i.normal, lit, environmentMap(lit, mapPoint), i.carFarSide > 0.0, rtHit);   // (RT3: a mirror ray first)
+#else
+        const float3 reflection = environmentMap(lit, mapPoint);
+#endif
+        rgb = lit.decal != 0 ? saturate(reflection) : saturate(reflection * base.rgb);
+        alpha = 1.0;
+    } else {
+        // The texture function and the alpha the pixel carries (As): decal takes the texel's colour, modulate multiplies it by the vertex's (the chip's modulate: 0x80 is one and the result is held at one);
+        // the texel's alpha counts where the texture has one. The same for a car's part, the course and the sky.
+        if (textured) {
+            const float4 texel = sampleTexture(m, i.uv);
+            const bool decal = (m.passShade & PASS_DECAL) != 0;
+            const bool hasTextureAlpha = (m.passShade & PASS_TEXTURE_ALPHA) != 0;
+            rgb = decal ? texel.rgb : saturate(texel.rgb * base.rgb);
+            alpha = hasTextureAlpha ? (decal ? texel.a : saturate(texel.a * base.a)) : saturate(base.a);
+        } else {
+            rgb = saturate(base.rgb);
+            alpha = saturate(base.a);
+        }
+    }
+
+    // The alpha test and what a failing pixel still writes: the pipelines of the two variants say which writes; the shader takes the pixels that pass or the ones that fail.
+    const bool passes = alphaTestPasses(m.passTest, alpha);
+    const uint side = gVariant & 3u;
+    if (side == PASS_VARIANT_PASSING && !passes) discard;
+    if (side == PASS_VARIANT_FAILING && passes) discard;
+    // The stencil mark mirrors the top bit of the alpha written (0x80 is one): where that depends on the pixel the draw is made once for each side of one, the pipeline's reference being constant.
+    const bool high = alpha >= 127.5 / 128.0;
+    if ((gVariant & PASS_VARIANT_BAND_HIGH) != 0 && !high) discard;
+    if ((gVariant & PASS_VARIANT_BAND_LOW) != 0 && high) discard;
+    if ((m.passShade & PASS_FACTOR_FIXED) != 0) rgb *= float((m.passShade >> PASS_FIXED_SHIFT) & 0xFFu) / 128.0;   // the blend's fixed factor: the pipeline then adds (Cs x factor + Cd)
+
+    if (gMode == MODE_SHADOW) {
+        // The game's shadow darkens with flat black of alpha 0x40 under the blend (Cs - Cd) As/128 + Cd (docs/behaviour/car-draw-passes.md 4): the draw's tint alpha is that strength, and the
+        // pipeline's blend is source over on the colour.
+        rgb = float3(0, 0, 0);
+        alpha = gTint.a;
+    }
+
+    const float4 fog = asfloat(fc.Load4(FC_FOG));
+    if (fog.z > 0.5 && (m.flags & MAT_FOGGED) != 0) {
+        const float amount = saturate((fog.y - i.pos.w) / max(fog.y - fog.x, 1e-3));
+        rgb = lerp(asfloat(fc.Load3(FC_FOG_COLOUR)), rgb, amount);
+    }
+
+    PSOut o;
+    o.colour = float4(rgb, alpha);
+    // The motion vector in texture units (x right, y down), from the surface now to where it was in the last frame (the temporal upscalers' convention).
+    const float2 now = i.clipNow.xy / i.clipNow.w;
+    const float2 before = i.clipBefore.xy / i.clipBefore.w;
+    o.motion = (before - now) * float2(0.5, -0.5);
+    // The reactive mask (the temporal resolve reads it): where the world blends translucent texels over the picture.
+    if (rtHit) o.reactive = RT_REFLECTION_REACTIVE;   // a hit moves against the picture as fast as the paint it is in: the temporal resolve must not smear it, but 1 would drop all history
+    else o.reactive = ((gMode == MODE_WORLD || gMode == MODE_CHARACTER || gMode == MODE_MENU_FLOOR) &&(m.flags & MAT_BLENDED) != 0 && alpha < ALPHA_ONE) ? 1.0 : 0.0;
+#ifdef KAMATA_STENCIL_REF
+    o.stencil = high ? MARK_STENCIL_BIT : 0;   // the band pair's two references, by the pixel (the draws that name this shader take neither band)
+#endif
+    return o;
+}

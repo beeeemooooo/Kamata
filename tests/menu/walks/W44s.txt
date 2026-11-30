@@ -1,0 +1,5 @@
+# Walk W44s (K8 results scenes): W44's trace from inside the 99 Trial trophy scene (state 0xD), so that the scene control (`--scene-control`: the scene's counter `0x1E30818` raised by one at the entry) has a row
+# whose entry the scene reads at once. See W44.txt for the run.
+trace race-side/rs-trial-a/menu.kmtr
+
+# Every screen's rows are in W44s.d/<screen>.txt (rows only).

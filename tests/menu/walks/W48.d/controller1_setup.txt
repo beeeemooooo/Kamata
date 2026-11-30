@@ -1,0 +1,6 @@
+# screen 6 (the controller page of port 0, `controller1_setup`) in W48: states 0, 3, 4, 5, 6, 7, 8, 9 and 25, with the record compared byte by byte (its pad set-up copy included), the page's words mirrored
+# (`controller_page::kPoolAddresses`), the animation helpers and the pad set-up's presets (`0x20EBF8`) compared as helper calls and the live set-up (0x1DBFAF0) compared byte by byte every tick:
+#   1161 to 1603   the set-up (entry at 1160), the fade in, the type page (Right once: type B), the variant page, the steering page, the throttle's, the brake's, the vibration page, the saving and the leaving
+record on
+helpers 2B6678 2B66E8 2B69E8 2B6720 2B6AA0 2B6960 20EBF8
+row controller1_setup 1161 1603

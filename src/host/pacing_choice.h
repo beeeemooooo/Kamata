@@ -1,0 +1,69 @@
+#pragma once
+// The pacing of a windowed run (docs/behaviour/host-race.md 4): the rate asked for (`--rate`: the program's own clock), else the compositor's refresh, else, when the compositor
+// gives none, 60 a second on the program's own clock. With `--vrr` the clock is always the program's own and the rate (or the compositor's period) is the top of the panel's range.
+// A pure function of its values, so it is tested with no window. It also says how the pictures are presented, so the one description is the whole of the pacing.
+#include <cstdint>
+#include <string>
+
+#include "core/clock.h"
+#include "core/outcome.h"
+#include "host/rate_choice.h"
+#include "render/present/plan/pacer.h"
+
+namespace kamata::host {
+
+// How a picture is handed over: the display's own flips pace it (a present that waits for the vertical blank), or the program's clock paces it and the present does not wait,
+// with or without the tearing flag a variable-refresh panel needs.
+enum class Presentation : std::uint8_t { DisplaySync, OwnClock, OwnClockTearing };
+
+struct PacingChoice {
+  render::Pacing pacing;
+  Presentation presentation = Presentation::DisplaySync;
+  std::string description;   // one phrase for the run's report
+  bool unpaced = false;      // fast-forward: the presenter's timeline is a count of periods that is never waited for (`SwapchainPresenterConfig::unpaced`)
+
+  // The display times are the program's own (a rate asked for, no timing from the compositor, or a variable-refresh panel): the presenter paces on its clock.
+  bool ownClock() const { return presentation != Presentation::DisplaySync; }
+};
+
+// What the command line asks of the pacing: `--rate` (the display's, a fixed rate, or uncapped: as fast as the machine draws) and `--vrr`. The simulation is 60 ticks a second in every choice: a display rate that is not
+// a multiple of 60 (90, 144, 165) is Accumulated (0 or 1 tick a picture, the picture interpolated to its own time), a multiple is Fixed (a tick before every n-th picture), uncapped is Accumulated on the clock.
+struct PacingRequest {
+  RateChoice rate;
+  bool variableRefresh = false;
+  bool fastForward = false;   // `--fast-forward`: a developer's run that steps a tick a picture as fast as the machine goes (not paced by any clock or display)
+  // Whether the system allows tearing presents (`rhi::Swapchain::tearingAvailable`), false until the swap chain says so. An uncapped rate needs it: without it the pacing is the display's, with a note
+  // in the description.
+  bool tearingAvailable = false;
+  // The program runs under Wine or Proton (`host::live::runningUnderWine`). Its compositor timing is then a synthetic grid with no relation to the real flips, and (measured at a frame latency of 1; the Wine default is now 2, host/frame_latency_choice.h, with the same pacing)
+  // the display-timed path misses flips once the CPU and the GPU time of a picture sum to nearly a period (docs/status/k10/deck-pacing.md 3): a display whose rate is not a multiple of 60 is paced on the program's own clock.
+  bool underWine = false;
+};
+
+// The tearing rule, in one place: whether the swap chain must be made with the tearing flag for this request (a variable-refresh panel, fast-forward, uncapped), and what is refused when the system
+// then has none (`--vrr` and `--fast-forward` cannot run without it; uncapped falls back to the display's pacing in `choosePacingFor`). Empty: nothing is refused.
+bool wantsTearing(const PacingRequest& request);
+std::string tearingRefusal(const PacingRequest& request);
+
+// What the compositor says of the display (`rhi::DisplayTiming`): whether it said anything, and the refresh period.
+struct CompositorTiming {
+  bool valid = false;
+  core::Nanoseconds period = 0;
+};
+
+// How a pacing's pictures meet the 60 ticks a second, for the run's report: "N pictures to a tick" (Fixed), or "0 or 1 tick a picture, each picture interpolated" (Accumulated; uncapped says so). The line
+// that read "1 pictures to a tick" for a 90 Hz display was `framesPerTick`'s default, which Accumulated pacing does not use.
+std::string describePictures(const render::Pacing& pacing);
+
+// Fails for a rate or period `choosePacing` cannot pace, except a display the compositor says refreshes below 60 Hz (not with `--vrr`): that gets `fallbackPacing`, since the simulation
+// must keep 60 ticks to the second on a display that cannot show 60 (owner, 2026-11-25).
+core::Outcome<PacingChoice> choosePacingFor(const PacingRequest& request, const CompositorTiming& compositor);
+
+// Catch-up (`Pacing::catchUp`) is set for an own-clock pacing at 60 a second (`--rate 60`, with or without `--vrr`), for `fallbackPacing`, and (owner, 2026-11-29) for the own clock on Accumulated pacing (`--rate 90`; the
+// display's own 90 Hz under Wine or Proton), nowhere else.
+// What a windowed run falls back to when the display cannot be paced as it reports: 60 pictures a second on the program's own clock, presented without waiting for the vertical blank
+// (`Presentation::OwnClock`), and with `Pacing::catchUp`, so that the ticks of the pictures the display could not show are still stepped (render-present.md 5b). Catch-up is decided by one rule, `catchesUp` in pacing_choice.cpp, applied to every pacing made there. Used for
+// a display below 60 Hz and for a compositor whose reported period the pictures do not bear out (`render::RefreshFallback`).
+PacingChoice fallbackPacing();
+
+}  // namespace kamata::host

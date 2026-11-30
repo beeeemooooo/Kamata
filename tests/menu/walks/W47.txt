@@ -1,0 +1,8 @@
+# Walk W47 (K8 results scenes, the owner's item 4a): a won Duel against the fifth opponent: W42's pads and pokes, and at 5600 the opponent word `0x1DBFCEC` poked to 4 and the duel class `0x1E2D14A` held at 4 (every 100 ticks from 2000, so that the race's loader loads the fifth class's medal, award model 7), the record's
+# challenge states poked to classes 0 to 3 won and the fifth available with the open count 5 (`1E2D1B8:3030303;1E2D1BC:502`), the sixth mode locked (`1E2D1A5:0`) and the fifth opponent's records above any lap
+# (`1E2F09C:7FFFFFFF;1E2F0A0:7FFFFFFF`). OK at 5830 records the win: the history entry `0x28B990(1, 4, 0, ..)`, the award 0x1A, the class won and the chances (`0x273FA8(5)`), the fifth opponent's chances (`0x273FA8(0xF)`) and
+# the sixth mode opened (award 0x2B), both records stored. Run `rs-duelfifth7-a` (`local/rs/run_rs.ps1 -Which duelfifth7` in the worktree, not in git; `rs-duelfifth-a`, with the class poked at 5600 only, after the loader, also passes but draws medal 3). The trace is the menu trace version 2 over ticks 5600 to 6060 with h6's
+# function list; it lives in `race-side/` (see W8.txt).
+trace race-side/rs-duelfifth7-a/menu.kmtr
+
+# Every screen's rows are in W47.d/<screen>.txt (rows only).

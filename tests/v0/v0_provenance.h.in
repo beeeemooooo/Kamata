@@ -1,0 +1,8 @@
+// Generated at configure time. What the V0 reference was built from.
+#pragma once
+namespace kamata::v0 {
+inline constexpr char kProvenance[] =
+    "V0 reference: Fukami generated code @KAMATA_FUKAMI_REV@ (rrv-recomp), @KAMATA_TREE_COUNT@ files of the update tree and @KAMATA_SETUP_COUNT@ of the set-up\n"
+    "  combined sha256 of the files and their two headers: @KAMATA_TREE_SHA@\n"
+    "  execution layer: Kamata's tests/v0/ee\n";
+}  // namespace kamata::v0

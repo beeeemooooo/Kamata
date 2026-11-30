@@ -1,0 +1,4 @@
+# The Grand Prix runner (screen 0x1B) from its state 1 (the state 0 tick, 2031, is the runner's own and starts with the layout call `0x250848`, whose argument is not in the trace) to the car select's end.
+record on
+polls 2222F4
+row runner_grand_prix 2032 3790

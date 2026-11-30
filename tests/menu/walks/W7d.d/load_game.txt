@@ -1,0 +1,4 @@
+# screen 0x0C (the load screen) in W7d: as W7c up to the question, then YES (state 0xB) and the return to the main menu (the end word shows screen 4 at tick 1301).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row load_game_cancel_yes 1080 1301

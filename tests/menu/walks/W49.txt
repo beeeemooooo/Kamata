@@ -1,0 +1,7 @@
+# Walk W49 (K8 U4d, the controller page of port 0 on a DualShock 2, the first type, a variant that skips two pages, and the vibration page's cancel button): as W48 (run `k8-u4d-r2`, pad file `k8-u4d-r2.txt`, twin
+# `probe/k8-u4d-r2-b`, byte-equal, ticks 900 to 1650; docs/status/k8/u4d.md section 2).
+# The walk: Cross on CONTROLLER 1 at 1160, Cross 1210 (type A): the variant page; Right x6 (variant 6), Cross 1370: the steering and the pressure pages are skipped (the type is A and the variant is 6) and the
+# vibration page (8) opens; Triangle 1410 goes back to the variant page (state 4); Left (variant 5), Cross 1460: the throttle's page (6); Start 1500: the brake's (7); Start 1540: the vibration page; Cross 1580: the saving.
+trace k8-u4d-r2/menu.kmtr
+
+# Every screen's rows are in W49.d/<screen>.txt (rows only).

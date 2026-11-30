@@ -1,0 +1,8 @@
+# Walk W44 (K8 results scenes): a 99 Trial run of a hundred laps (mode 4) through its trophy scene. Run `rs-trial-a` (`local/rs/run_rs.ps1 -Which trial` in the worktree, not in git): W30's card `mc-all2`
+# and pads (`k8-u6-f11`: Cross at 5560 and 5760) with the lap word poked to 100 (`1DBFD0C:0;1DB2CB4:64;1DBFD14:0;1DC09F4:0` at 4800 and again in the replay at 5120), so the run counts a hundred laps
+# (`modeSub` 0x64). The results run from 5284: the list (0xB) with NEXT and REPLAY, NEXT at 5560 (the run's place, the done flag, `0x273FA8(0x14)`, the award 0x17 and the history), the scene's loads (0xC, 5560
+# to 5575: the trophy 0x290, the map 0x2EC, the voice bank), the scene (0xD) from 5576, NEXT at 5760: the name entry (0xE) to the trace's end. Frames t-5550 to t-6000 in the run's `png` folder. The trace is
+# the menu trace version 2 over ticks 5250 to 6100 with h6's function list; it lives in `race-side/` (see W8.txt).
+trace race-side/rs-trial-a/menu.kmtr
+
+# Every screen's rows are in W44.d/<screen>.txt (rows only).

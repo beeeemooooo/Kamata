@@ -1,0 +1,5 @@
+# Walk W5b ("the factory's colour page", K8 U5 slice 3b): W5's start (the carousel's FACTORY on the card `mc-w15`: `points_unlock_done` 0, `emblem_unlock_level` 0, so CAR DESIGN opens the colour page), the stock game, the same switch
+# lists and functions as W5 (the block `1E30718:4` included), ticks 900 to 4000, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210 (the carousel's
+# FACTORY), Cross 2330 (screen 0x16), Down 2500, Cross 2560 (CAR DESIGN: the colour page loads, 2591 to 2623), Right 2900 and 2960, Left 3020 (the cards slide), Cross 3100 (the decision: back to the main page 3131),
+# Down 3360, Cross 3420 (the colour page again), Left 3760, Triangle 3830 (the cancel: the main page 3861). Pad file `k8-w5b-a.txt`.
+trace k8-w5b-a/menu.kmtr

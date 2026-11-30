@@ -1,0 +1,6 @@
+# Walk W8b: the pause menu inside a race, RETRY chosen (K8 U2b). The same race as W8 (r4, `mc-r4-replay`, ticks 3590 on) with the pad file `k8-w8-1.txt`: the pause opens at 3601, the sound page (3930 to 4050), a second
+# pause (4131), RETIRE at 4320, the retire fade and the RETRY / QUIT GP page from 4480, Down and Up (4560, 4580), a decision with RETRY chosen: the pause ends at 4720 (result 2, the handler word 0x20000 for one tick).
+# The trace is `k8-w8-j` (3590 to 4800, 1,211 ticks), made like W8's with the race words the retire page reads (docs/status/k8/u2b.md); it lives in `race-side/` (see W8.txt).
+trace race-side/k8-w8-j/menu.kmtr
+
+# Every screen's rows are in W8b.d/<screen>.txt (rows only).

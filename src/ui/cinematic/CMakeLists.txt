@@ -1,0 +1,10 @@
+# The opening cinematic (D824): its state machine (the game's 0x23DF50, 0x23E3C8, 0x233240, 0x235F00), the camera's pose and the picture's facts as pure logic over core and the view's plain data. Same rules as `ui`.
+add_library(kamata_ui_cinematic STATIC cinematic_machine.cpp cinematic_camera.cpp cinematic_screen.cpp cinematic_effects.cpp character_rig.cpp character_skin.cpp)
+target_sources(kamata_ui_cinematic PRIVATE character_shot.cpp character_shadow.cpp)
+target_sources(kamata_ui_cinematic PRIVATE car_rig.cpp cinematic_particles.cpp cinematic_flare.cpp)
+target_include_directories(kamata_ui_cinematic PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_ui_cinematic PUBLIC kamata_core kamata_view)
+target_sources(kamata_ui_cinematic PRIVATE cinematic_cards.cpp cinematic_card_draw.cpp cinematic_projection.cpp menu_figure.cpp)
+kamata_sim_target(kamata_ui_cinematic)
+kamata_warnings(kamata_ui_cinematic)
+kamata_sanitize(kamata_ui_cinematic)

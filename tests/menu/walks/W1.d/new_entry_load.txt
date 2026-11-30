@@ -1,0 +1,2 @@
+# screen 0x11, group 3. The row starts at the end of tick 1113 (the main menu's row ends in 1113, where it enters this screen) and ends with tick 1169, the tick whose step leaves it (Start pressed).
+row new_entry_load 1114 1169

@@ -1,0 +1,7 @@
+# Walk W30: the results of a finished 99 Trial race (mode 4), K8 U6 phase B. As W29 on the mode list's fifth item (four Rights, Start at 2426), Cross every 120 ticks from 2540 to 3980, the throttle held from 4100; at 4800 and
+# again at 5120 (the replay) the walk set-up pokes put the race at its end (`1DBFD0C:0`, the player's lap word `1DB2CB4:1`, the place words 0): the race ends at 5041, the replay runs from 5042 and the results open at 5283
+# (handler word 0x20002). The row stops at 5559: Cross at 5560 takes the page to state 0xF (the best-runs table: not ported, the row would end there), Cross at 5760 ends the pause at 5791 with result 2.
+# The trace is the menu trace version 2 over ticks 4900 to 7000 (run `k8-u6-f11`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-f11/menu.kmtr
+
+# Every screen's rows are in W30.d/<screen>.txt (rows only).

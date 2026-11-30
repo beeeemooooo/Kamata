@@ -1,0 +1,4 @@
+# screen 4 (the main menu) in W7d after the load screen's cancel (YES): the dispatcher's return (`0x24F2EC` to `0x24F330`) enters it at tick 1302. No entry is in memory (nothing was loaded), so the cursor is on NEW ENTRY.
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row main_menu_after_cancel 1302 1700

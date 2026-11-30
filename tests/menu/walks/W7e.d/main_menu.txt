@@ -1,0 +1,3 @@
+# screen 4 (the main menu) in W7e after the empty card's question (YES): the return enters it at tick 1472 (empty card, cursor on NEW ENTRY).
+record on
+row main_menu_after_cancel 1472 1700

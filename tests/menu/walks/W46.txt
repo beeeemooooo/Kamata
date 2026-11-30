@@ -1,0 +1,5 @@
+# Walk W46 (K8 results scenes): a lost Duel played to its end: W42's pads, the place words poked to 1 (`1DBFD14:1;1DC09F4:1` with the lap words of f12, at 5200 and 5520), the opponent's records above any lap (`1E2F07C:7FFFFFFF;1E2F080:7FFFFFFF` at 5600). The results open on the choice (state 0xD) at 5684: the fade in pushes the history entry (result 1) and stores the records (the lap's store call made), the award 0xC; Cross at 5800 on EXIT (the fade's selection), the confirm (0xE), YES at 5950, the leave at 5980. Run `rs-duellost-a` (`local/rs/run_rs.ps1` in the worktree, not in git). The trace is the menu trace version 2 over ticks 5600 to
+# 6060 with h6's function list; it lives in `race-side/` (see W8.txt).
+trace race-side/rs-duellost-a/menu.kmtr
+
+# Every screen's rows are in W46.d/<screen>.txt (rows only).

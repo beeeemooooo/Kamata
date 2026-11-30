@@ -1,0 +1,5 @@
+# Walk W36 (K8 U6): the Grand Prix runner's MAXIMUM row, on the card of W33 (`mc-u6m2`). Down at 2100 and 2160 (the class list's cursor to MAXIMUM), Cross at 2300 (the decision), Cross every 120 ticks from 2840
+# (the round is taken: the course roll, the car select, the course select; run k8-u6-c5, ticks 900 to 4600).
+trace k8-u6-c5/menu.kmtr
+
+# Rows are in W36.d/<screen>.txt.

@@ -1,0 +1,4 @@
+# runner_99_trial, ticks 2487 to 3683 (the card ends and the runner reaches state 5 at 3683, where the flow's own Now Loading takes over; the game's loading states 5 to 8 follow in the trace).
+record on
+polls 2222F4
+row runner_99_trial 2487 3683

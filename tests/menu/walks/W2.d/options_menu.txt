@@ -1,0 +1,12 @@
+# screen 5 (the options menu, `options_menu`) in W2, with the record compared byte by byte and the screen's word 0x334300 mirrored (docs/status/k8/u4.md); items by number (0 and 1 the controllers, 2 sound,
+# 3 screen position, 4 the test pattern, 5 the music player, 6 exit):
+#   1097 to 1127   states 0 and 1: the resources (entries 799 to 807) and the fade in; the list from 1128 (the labels slide in)
+#   1128 to 1220   state 2: Down at 1160 (item 1), Cross at 1180 (refused: cue 0x235), Down at 1200, Cross at 1220 on item 2 (screen 8)
+#   1452 to 1480   back from the sound page with the cursor on item 2; Cross at 1480 opens it again
+#   1682 to 1760   back from it again; Down, Down, Cross at 1760 on item 4 (screen 0xA)
+#   1872 to 1971   back from the pattern; Down, Down to item 6, Cross at 1940: the leaving fade, the main menu at 1971 (the return flag is 2)
+record on
+row options_menu 1097 1220
+row options_menu_back 1452 1480
+row options_menu_pattern 1682 1760
+row options_menu_exit 1872 1971

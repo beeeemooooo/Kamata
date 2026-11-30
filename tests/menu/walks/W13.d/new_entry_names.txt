@@ -1,0 +1,11 @@
+# screen 0x13, group 3 in W13: the save question answered YES and the card's save step `0x2ADFD8` that state 6 runs (docs/behaviour/menus/memory_card.md). The record is compared (`record on`).
+#   1419 to 1505   state 5, "SAVE GAME DATA?": no Right press, the Start at 1474 takes YES, state 6 from the end of 1505;
+#   1506 to 1720   state 6, the save step: the card UI's loads (1506 to 1514), the card asked (to 1524), the listing finds no folder (1534), "CREATE NEW DATA AREA" YES (Left at 1550, Start at 1565), the folder and
+#                  the empty data file written (1574 to 1607), the listing (1617) and the read (1627 to 1632), the file choice (Start on FILE1 at 1640), the slot save (1641 to 1654), "SAVE COMPLETE." until the Start at
+#                  1720, when the status report is entered.
+# The card is empty (`card empty`: no folder, no file), its calls are compared with the trace's wrapper records, and the file the store holds at the end is compared with the oracle's card (`card-written`).
+record on
+row new_entry_names_yes 1419 1505
+card empty
+card-written k8-w13-a/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row new_entry_names_card 1506 1720

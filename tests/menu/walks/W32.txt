@@ -1,0 +1,7 @@
+# Walk W32: the Time Attack's results (states 0xB list, 0xC name entry, 0xD choice, 0xF confirm of the handler `0x26F6E0`), K8 U6 phase B. As W31 (the mode list, Cross every 120 ticks to the race, the throttle held from 4100), with the
+# Time Attack's lap word (`1DB2CB4:4`, the threshold stays 3 so the race counts a finished run: the lap word `0x1DC09FC` is 4) poked at 4800 and 5120 with the walk set-up pokes that end the race and its replay.
+# The pad is the Time Attack's own: Cross at 5560 (the list's decision: the run is a new record, the name entry), Down 5640, Right 5680, Down 5720, Cross 5760 and 5800 (the name is taken, the choice, state 0xD),
+# Right at 5850 (the second table), Cross at 5930 (EXIT: the confirm, state 0xF). The trace is the menu trace version 2 over ticks 4900 to 6400 (run `k8-u6-g6`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-g6/menu.kmtr
+
+# Every screen's rows are in W32.d/<screen>.txt (rows only).

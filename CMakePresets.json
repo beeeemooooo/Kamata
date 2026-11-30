@@ -1,0 +1,64 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/local/build/${presetName}"
+    },
+    {
+      "name": "msvc-debug",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
+    },
+    {
+      "name": "msvc-release",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
+    },
+    {
+      "name": "clangcl-release",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_COMPILER": "clang-cl", "CMAKE_CXX_COMPILER": "clang-cl" }
+    },
+    {
+      "name": "msvc-profile",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KAMATA_TRACY": "ON", "KAMATA_PIX": "ON" }
+    },
+    {
+      "name": "msvc-release-v0",
+      "inherits": "msvc-release",
+      "cacheVariables": { "KAMATA_FUKAMI_DIR": "$env{KAMATA_FUKAMI_DIR}", "KAMATA_ORACLE_DIR": "$env{KAMATA_ORACLE_ROOT}" }
+    },
+    {
+      "name": "clangcl-release-v0",
+      "inherits": "clangcl-release",
+      "cacheVariables": { "KAMATA_FUKAMI_DIR": "$env{KAMATA_FUKAMI_DIR}", "KAMATA_ORACLE_DIR": "$env{KAMATA_ORACLE_ROOT}" }
+    },
+    {
+      "name": "msvc-asan",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KAMATA_SANITIZE": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "msvc-debug", "configurePreset": "msvc-debug" },
+    { "name": "msvc-release", "configurePreset": "msvc-release" },
+    { "name": "clangcl-release", "configurePreset": "clangcl-release" },
+    { "name": "msvc-profile", "configurePreset": "msvc-profile" },
+    { "name": "msvc-release-v0", "configurePreset": "msvc-release-v0" },
+    { "name": "clangcl-release-v0", "configurePreset": "clangcl-release-v0" },
+    { "name": "msvc-asan", "configurePreset": "msvc-asan" }
+  ],
+  "testPresets": [
+    { "name": "msvc-debug", "configurePreset": "msvc-debug", "output": { "outputOnFailure": true } },
+    { "name": "msvc-release", "configurePreset": "msvc-release", "output": { "outputOnFailure": true } },
+    { "name": "clangcl-release", "configurePreset": "clangcl-release", "output": { "outputOnFailure": true } },
+    { "name": "msvc-profile", "configurePreset": "msvc-profile", "output": { "outputOnFailure": true } },
+    { "name": "msvc-release-v0", "configurePreset": "msvc-release-v0", "output": { "outputOnFailure": true } },
+    { "name": "clangcl-release-v0", "configurePreset": "clangcl-release-v0", "output": { "outputOnFailure": true } },
+    { "name": "msvc-asan", "configurePreset": "msvc-asan", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "timing" } } }
+  ]
+}

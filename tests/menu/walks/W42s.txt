@@ -1,0 +1,5 @@
+# Walk W42s (K8 results scenes): W42's trace from inside the Duel winner page (state 0xC, sub 1, the fade in done), so that the scene control (`--scene-control`: the scene's counter `0x1E30818` raised by one at the entry) has a row
+# whose entry the scene reads at once. See W42.txt for the run.
+trace race-side/rs-duel-a/menu.kmtr
+
+# Every screen's rows are in W42s.d/<screen>.txt (rows only).

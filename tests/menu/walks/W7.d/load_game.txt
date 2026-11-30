@@ -1,0 +1,14 @@
+# screen 0x0C (the load screen) in W7, the card menu in its load mode: the main menu hands over at tick 1079 (screen word 0xC, state 0). The span by the machine's states (`docs/behaviour/menus/load_game.md`):
+#   1080 to 1088   state 0: the card UI's two resource loads (1080 to 1085), the section reader's wait, the set-up at 1088 (layout block, text 0x3E, hint set 0), then state 1;
+#   1089 to 1123   state 1 (the card's four equal answers, 1088 to 1097), state 2 (the listing at 1108), state 3 (the read in six calls, 1118 to 1123);
+#   1124 to 1160   state 4: the file choice (the list, its cursor and details, the save slots' scene), the press at 1160 copies the file's slot into the record;
+#   1161 to 1230   state 0xC: "LOAD COMPLETE." and its sweeping line, the decision at 1230 enters the status report (screen 0x14).
+# A row starts from the trace's state at the tick before its first tick with the screen's own globals at zero, so every row starts at 1080 and the later ones repeat the earlier ticks (they cost 0.02 s). The save is
+# the card's data file of the workload (`card`, under KAMATA_MENU_CARDS: the oracle's `local/workloads`, read only, never committed): the screen loads its slot 0 through the store, the record is compared byte by byte
+# (`record on`) and the kit's card calls (the info, the listing, the read and the scene) with the trace's wrapper records.
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row load_game_setup 1080 1088
+row load_game_card 1080 1123
+row load_game_choose 1080 1160
+row load_game 1080 1230

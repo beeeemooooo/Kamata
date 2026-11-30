@@ -1,0 +1,4 @@
+# The Grand Prix runner from its state 1 to the course select, on the MAXIMUM row (see W36.txt).
+record on
+polls 2222F4
+row runner_grand_prix 2032 4600

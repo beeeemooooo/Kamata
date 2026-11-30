@@ -1,0 +1,7 @@
+# Walk W29: the results of a finished Eat It race (mode 5), K8 U6 phase B. The oracle on card `mc-all2`, scripted pads (the mode list's Eat It item, Cross every 120 ticks to the race, the throttle held from 4100), the race
+# starts at tick 4755; at 4800 the walk set-up pokes put the race at its end as W9's do (`1DBFD0C:0` the lap threshold, the player's lap word `1DB2CB4:1`, the place words `1DBFD14` and `1DC09F4` 0): the race ends at 5041 (handler word
+# 0x20003), the results handler `0x20004` runs from 5042 (a replay of the race, `0x216620`), the results at 5283 (handler word 0x20002; the walk set-up pokes are repeated at 5120 so that the replay ends too) (`0x212DA8` calls the dispatcher `0x274018`). Cross at 5560 (the list: the answer through the fade to the retire page, state 0xE), 5760 (its choice: the confirm, 0xF) and 5990 (the confirm: the pause ends at 6021 for the menus, handler word 0x50001).
+# The trace is the menu trace version 2 over ticks 4900 to 7000 (run `k8-u6-f9`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-f9/menu.kmtr
+
+# Every screen's rows are in W29.d/<screen>.txt (rows only).

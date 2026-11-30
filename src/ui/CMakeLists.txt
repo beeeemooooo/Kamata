@@ -1,0 +1,11 @@
+# The screen producers (D484): pure logic over core and the view's plain data, built under the simulation's float rules. Tests link it; the host will.
+add_library(kamata_ui STATIC logo/dot_cloud.cpp logo/parts.cpp logo/logo_screen.cpp)
+target_include_directories(kamata_ui PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_ui PUBLIC kamata_core kamata_view)
+kamata_sim_target(kamata_ui)
+kamata_warnings(kamata_ui)
+kamata_sanitize(kamata_ui)
+add_subdirectory(title)
+add_subdirectory(loading)
+add_subdirectory(cinematic)
+add_subdirectory(menu)

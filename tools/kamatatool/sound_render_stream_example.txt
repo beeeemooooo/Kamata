@@ -1,0 +1,10 @@
+# An example script for `kamatatool sound-render <disc> tools/kamatatool/sound_render_stream_example.txt out.wav` (docs/BASELINES.md "K4 M2"): a stream of the disc (entry 5, two
+# channels) at the game's stream pitch, a sample of bank 913 sent to a reverb, the second half's reverb for the stream, a level change and a stop. Ticks are 800 frames (1/60 s).
+ticks 360
+tick 0 reverb preset=3 left=0x1000 right=0x1000 half=0
+tick 0 reverb preset=5 left=0x1800 right=0x1800 half=1
+tick 0 stream slot=0 entry=5 channels=2 pitch=0xeb3 left=0x2000 right=0x2000 reverb=1
+tick 30 start voice=0 bank=913 sample=0 pitch=0x1000 left=0x2000 right=0x1800 reverb=1 words=0x80ff:0x5fc9
+tick 150 streamlevel slot=0 left=0x1000 right=0x1000
+tick 200 start voice=1 bank=913 sample=1 pitch=0x0c00 left=0x1000 right=0x2000 reverb=1
+tick 300 streamstop slot=0

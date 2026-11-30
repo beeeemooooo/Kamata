@@ -1,0 +1,6 @@
+# Walk W55 (K8 gate close, D1756's second half: a lower career saved over a store whose icon flag is 1): W14's path (the save question on `r2b`'s new career, Start on FILE1, "OVERWRITE DATA?" YES: run `k8-w14-f1`, pad
+# file `k8-w14-1.txt`, the stock game, W13's switch lists, ticks 900 to 1900) on the card `mc-w14-f1`: `mc-w7` with the icon flag (0x69D0) set to 1 and the checksum remade. The career saved has `gp_progress` 0: the
+# slot save's state 2 flips the flag back to 0 and rewrites the folder's icon set (the first set again: the icon files equal the card's) before the data file. The oracle's card at the end holds flag 0.
+trace k8-w14-f1/menu.kmtr
+
+# Every screen's rows are in W55.d/<screen>.txt (rows only).

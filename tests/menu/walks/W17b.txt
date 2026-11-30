@@ -1,0 +1,6 @@
+# Walk W17b ("records and report, the GRAND PRIX page", K8 U5 slice 2): W17's start (W7's Load FILE1, the status report, the mode carousel, the carousel's RECORDS) on the card `mc-w15`, the stock game, the same switch lists and
+# functions as W17 plus the block `1E30720:4`, ticks 900 to 3340, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`): Right 2210, 2235, 2260 (the carousel's RECORDS),
+# Cross 2330 (screen 0x18: REPORT SUMMARY), Down (the ring's GRAND PRIX, on screen from tick 2440), Down (TA:STANDARD, from 2500), Down (EXIT), Up, Up (back to GRAND PRIX, about 2710), Up (REPORT), then the leave.
+# The trace lives under `probe/` because TA:STANDARD (id 4, pad branch 0x2A0440) is not ported: `menu_layer_unit` reads every folder of the trace root and a screen that returns `Unported` draws nothing there.
+# The card has no record in any table (the GRAND PRIX page shows its first class and no more): the populated branches are not walked (docs/status/k8/u5.md).
+trace probe/k8-w17-b-gp-ta/menu.kmtr

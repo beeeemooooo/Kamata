@@ -1,0 +1,4 @@
+# Walk W23d (K8 U6 phase A): the 99 Trial runner (mode list item 4 with the card mc-all2, screen 0x20). Hand-scripted pad taps over the owner recording r2b, traced by the oracle menu trace, ticks 900 to 2900 (run k8-u6-v4). The mode list (0x1A) is walked by W7/W1; this walk starts at the runner.
+trace k8-u6-v4/menu.kmtr
+
+# Rows are in W23d.d/<screen>.txt.

@@ -1,0 +1,5 @@
+# Walk W9b: the results of a Grand Prix round, QUIT GP (K8 U2b). The same race and pokes as W9 with the pad file `k8-w9-b.txt`: Down, Down (5100, 5130: REPLAY, QUIT GP), Cross (5160: the question YES / NO, state 0xC),
+# Cross on NO (5260: back to the list), Down, Down, Cross again (5360 to 5420), Up to YES (5520), Cross (5550: the leave, state 0xD, 460 ticks): the pause ends at 6043 with result 4 (the menus).
+trace race-side/k8-w9-b/menu.kmtr
+
+# Every screen's rows are in W9b.d/<screen>.txt (rows only).

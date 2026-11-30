@@ -1,0 +1,18 @@
+# The career layer's tests (K8 C1a): disc-free, no GPU. `career_real_saves` reads the owner's saves from KAMATA_SAVE_SAMPLES and is skipped, never passed, without it.
+kamata_add_test(career_codec_unit kamata_career_codec_tests SOURCES codec_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_record_unit kamata_career_record_tests SOURCES record_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_host_unit kamata_career_host_tests SOURCES host_career_test.cpp LIBS kamata_core kamata_career kamata_host_career)
+kamata_add_test(career_rules_unit kamata_career_rules_tests SOURCES rules_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_trial_rank_unit kamata_career_trial_rank_tests SOURCES trial_rank_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_time_attack_rank_unit kamata_career_time_attack_rank_tests SOURCES time_attack_rank_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_gp_class_clear_unit kamata_career_gp_class_clear_tests SOURCES gp_class_clear_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_rival_courses_unit kamata_career_rival_courses_tests SOURCES rival_courses_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_challenge_win_unit kamata_career_challenge_win_tests SOURCES challenge_win_test.cpp LIBS kamata_core kamata_career)
+kamata_add_test(career_record_initialiser_unit kamata_career_record_initialiser_tests SOURCES record_initialiser_test.cpp LIBS kamata_core kamata_career)
+# The production new-record initialiser against the interpreter of the game's own function (the menus' test module's `exe_image.cpp`) over the user's executable (K8 C3): skipped (77), never passed, without KAMATA_DISC_FOLDER or KAMATA_MENU_EXE.
+kamata_add_test(career_record_initialiser_disc kamata_career_record_initialiser_disc_tests SOURCES record_initialiser_disc_test.cpp ${CMAKE_SOURCE_DIR}/tests/menu/exe_image.cpp LIBS kamata_core kamata_career kamata_host_career kamata_assets kamata_view kamata_ui_menus)
+target_compile_definitions(kamata_career_record_initialiser_disc_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+set_tests_properties(career_record_initialiser_disc PROPERTIES SKIP_RETURN_CODE 77 LABELS disc)
+kamata_add_test(career_real_saves kamata_career_real_saves_tests SOURCES real_saves_test.cpp LIBS kamata_core kamata_career)
+target_compile_definitions(kamata_career_real_saves_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+set_tests_properties(career_real_saves PROPERTIES SKIP_RETURN_CODE 77)

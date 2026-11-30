@@ -1,0 +1,3 @@
+# Screen 0x16 in W5c: the main page, the team name and the driver name typed on the keyboard (keys, erase, the paging, OK by Start), the main page again, and both Back paths; the career record compared.
+record on
+row factory 2330 4040

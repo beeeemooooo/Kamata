@@ -1,0 +1,4 @@
+# Walk W7c (D2008): the load screen's cancel, answered NO. W7's card (a save on it) and its switches (k8-w7-ea), a hand-scripted pad workload from r2b's menus (docs/status/k8/gate-small-branches.md):
+# Start on LOAD at 1048 (the load screen from 1079), at 1160 (the file choice, FILE1 under the cursor) Triangle, the cancel button: state 10 "EXIT WITHOUT LOADING?" (NO under the cursor), at 1260 Cross on NO:
+# the card is listed again (state 2) and the file choice comes back (state 4); the trace stops at 1500 with the choice waiting. Workload `k8-d2008-c2.txt`, trace `k8-d2008-c2a` (`c2b` byte-equal).
+trace k8-d2008-c2a/menu.kmtr

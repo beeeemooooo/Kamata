@@ -1,0 +1,8 @@
+# The replay overlay `0x25F870` (RP, K8 RP) over the analysis replay of W16's race: the replay handler `0x216620` calls it once a tick from 16,711 (the bars and the panel slide in over the first 0x18 ticks, then
+# the lap line, the typed exit line, the rank and the camera line) to 17,019, the tick whose fade-out ends the replay (Start at 16,900). A race-side row: the scope is the overlay from its entry to its packet kick
+# (`0x21FCE8` from `0x25FFB4`); the race's own calls of the tick lie outside it. `helpers` are the functions it draws through `kit::ext::race::helper`.
+record on
+scope 25F870 21FCE8 25FFB4
+helpers 258220 25B028
+race-around on   # the race runs in the same tick (the replay handler steps it before the overlay) and draws from the game's generator
+row replay_offer 16711 17019

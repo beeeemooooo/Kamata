@@ -1,0 +1,7 @@
+# Walk W38 (K8 U6): the last round of a Grand Prix class passed (class 0, round 3), the career's progress further on (5): the win, its award, the car of a first win and the standings' loading state, on the card of W33
+# (`mc-u6m2`). The path of W33 (Cross every 120 ticks from 2440 to 3880: STANDARD, the rounds, the car, the course), the throttle held from 4100, the walk set-up pokes at 4800 and 5120 (`1E2D14C:30000` the round 3,
+# `1E2D150:0` and `1E2D154:0` the places of the first rounds, `1DBFD0C:0` the lap threshold, `1DB2CB4:1` the lap word, `1DBFD14:0` and `1DC09F4:0` the places), Cross at 5560 (NEXT: the last round's decision; state 0xE at 5591).
+# Run k8-u6-h2, ticks 4900 to 6000; the trace lives in `race-side/` (see W8.txt).
+trace race-side/k8-u6-h2/menu.kmtr
+
+# Every screen's rows are in W38.d/<screen>.txt (rows only).

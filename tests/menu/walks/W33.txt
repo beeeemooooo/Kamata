@@ -1,0 +1,6 @@
+# Walk W33 (K8 U6): the Grand Prix runner on a card that has beaten two classes (`gp_milestones` 2: the game's save of the `all` preset of `kamatatool save-presets`, as the folder card `mc-u6m2`), so the class list
+# (STANDARD, EXTRA, MAXIMUM) shows. The recording's own path leads to the mode list's first item (Grand Prix); Cross every 120 ticks from 2440 to 4000 (run k8-u6-c2, ticks 900 to 4600): the class list's fade in (2032 to
+# 2440), the decision on STANDARD, the round list, the course roll, the car select, the course select (to 3790).
+trace k8-u6-c2/menu.kmtr
+
+# Rows are in W33.d/<screen>.txt.

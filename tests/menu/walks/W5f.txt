@@ -1,0 +1,8 @@
+# Walk W5f ("the factory's other branches", K8 pt-select): W5e's set-up on the card `mc-w5f` (`mc-w5e` with `emblem_unlock_level`, file byte 0x96, set to 2: three styles and the colour set's choice; made by
+# `local/k8/u5/make_card_w5e.py mc-w5e mc-w5f 96=2`), ticks 900 to 4900, the oracle fork `kamata/oracle-pt` (commit c427d797), W5e's lists. Pads (`walk_make.py` on `k8-w15-a.txt` kept to 2160, taps in
+# `local/k8/u5/w5f-taps.txt`; host bits as W5e's): the car page (2560), the colour set chosen at level 2 (Down, Down: set 2, the paint call each time; Cross), the colours' RGB edit (Left held 300 ticks: red
+# from 0xBE to 0x29; the all-channels part with Left, then Right held 400 ticks: green and blue to 0xC8, the upper bound, where the edit stops), Cross, Triangle, Triangle; the car (another car, its nine
+# paints reloaded with the loader's busy answers, Triangle); Triangle on the list (the leave with cursor 0: nothing restored, the main page at 4242); then the number editor (4350): Right (the tens), Up on the
+# tens at 9 (the number becomes its ones, 9), Up (19), Right (the ones), Up (the ones' wrap: 10), Down (the wrap back: 19), Down (18), Cross on a wheel (the focus back to none), Cross (accepted: 18 written),
+# Triangle 4800 (the carousel 4831). Pad file `k8-w5f-a.txt`, trace `k8-w5f-a` (frames every 10 ticks from 2600).
+trace k8-w5f-a/menu.kmtr

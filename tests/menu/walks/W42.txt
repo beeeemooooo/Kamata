@@ -1,0 +1,8 @@
+# Walk W42 (K8 results scenes): a won Duel (mode 1) through the winner's scene. Run `rs-duel-a` (`local/rs/run_rs.ps1 -Which duel` in the worktree, not in git): W28's card `mc-all2` and the pads of
+# `k8-u6-f12` (the mode list's Duel item, Cross every 120 ticks to the race, the throttle held), the race put at its end by the pokes of f12 (`1DBFD0C:0;1DB2CB4:1;1DBFD14:0;1DC09F4:0` at 5200 and again in the
+# replay at 5520), then the pad released at 5700 and Cross at 5800 (OK on the winner's page) and 5950 (YES on SAVE?). The results run from 5684: state 0xB loads the voice bank (`0x2A00D8` polls) to 5692, the
+# winner's page and medal (state 0xC) from 5693, OK fades out at 5831 (the win's history, awards and chances), SAVE? (0xE) to the leave at 5980 (handler word 0x50001 from 5981). Frames t-5680 to t-6000 are
+# in the run's `png` folder. The trace is the menu trace version 2 over ticks 5600 to 6060 with h6's function list (the bank poll and `0x273FA8` logged); it lives in `race-side/` (see W8.txt).
+trace race-side/rs-duel-a/menu.kmtr
+
+# Every screen's rows are in W42.d/<screen>.txt (rows only).

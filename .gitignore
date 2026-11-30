@@ -1,0 +1,26 @@
+build/
+out/
+local/
+*.iso
+*.chd
+*.bin
+*.cue
+*.elf
+*.gsr
+*.gs
+.vs/
+.vscode/
+__pycache__/
+*.obj
+*.exe
+*.pdb
+
+# Each worker's own status notes (CLAUDE.md, Worker Orchestration): local to its worktree, never committed.
+WORKER_STATUS.md
+
+# NVIDIA's Streamline and DLSS DLLs, fetched at run time by the player's own yes (src/host/live/dlss_addon.cpp) into the `dlss` folder of the player's files: never committed or shipped.
+# Anchored: a bare `dlss/` would also hide src/rhi/d3d12/dlss/ (the code).
+/dlss/
+/third_party/**/*.dll
+/src/**/*.dll
+/tools/**/*.dll

@@ -1,0 +1,9 @@
+# screen 0x13, group 3 in W10: the name entry with typing. Rows start at the end of the tick the previous state ended (a tick's end word is the next state) and end with the tick whose step leaves the state; the
+# career record is compared (`record on`) and starts from the trace's block at the end of tick 1239 (the difficulty exit builds the record). The team name (state 1: ticks 1241 to 1454: the cursor moves right,
+# down and left, the BS key, up, down across the page edge) and the driver name (state 2: 1455 to 1608) are rows of their own: each begins with the cursor at zero, as the accept leaves it.
+record on
+row new_entry_names_team 1240 1454
+row new_entry_names_driver 1455 1608
+row new_entry_names_colour 1609 1680
+row new_entry_names_confirm 1681 1791
+row new_entry_names_save 1792 1891

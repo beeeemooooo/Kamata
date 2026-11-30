@@ -1,0 +1,3 @@
+# runner_time_attack, ticks 2399 to 2900 (the screen word 0x1E30810 holds it; first runner state only: the trace ends at tick 2900).
+record on
+row runner_time_attack 2399 2900

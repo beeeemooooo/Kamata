@@ -1,0 +1,6 @@
+# Walk W15d ("the garage's demo", K8 pt-select): W15a's start (card `mc-w15`, the same lists, plus the block `334138:8`: the turntable's two load steps), ticks 900 to 4000, shared oracle build. Pads
+# (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt` kept to 2430; host bits: Start 0x8, Down 0x40, Cross 0x4000, Triangle 0x1000), each held 3 ticks: W15a's to the car view (2465), Start 2500 (the car's demo:
+# state 0x14 the model's load 2500 to 2507, 0x15 the car turning 2508 to 2649), Start 2650 (the intro cut: 0x16, back to the car view at 2651), Triangle 2720 (the categories at 2751), Down 2790, Cross 2810
+# (ENGINES: the engine view at 2849), Start 2900 (the engine's demo: 0x18 the music's wait 2900, 0x19 the engine's load 2901 to 2909, 0x1A the leaving half 2910 to 3809, run to its end: 900 frames less 0x20,
+# then the fade out), 0x1B at 3810 (the engine view at 3811), Triangle 3850, Triangle 3920 (the carousel at 3951). Pad file `k8-w15d-a.txt`, trace `k8-w15d-a` (frames every 10 ticks from 2400).
+trace k8-w15d-a/menu.kmtr

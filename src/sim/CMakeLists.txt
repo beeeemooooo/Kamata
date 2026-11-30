@@ -1,0 +1,6 @@
+add_library(kamata_sim STATIC car_draw_frames.cpp bound_tree.cpp bound_tree_root.cpp bound_tree_car.cpp bound_tree_driver.cpp bound_tree_effects.cpp bound_tree_body.cpp bound_tree_course.cpp bound_tree_player.cpp bound_tree_sound.cpp step.cpp race_step.cpp replay_step.cpp replay_run.cpp particle_step.cpp hud_driver.cpp race_run.cpp demo_run.cpp silent_listener.cpp sound_flush_step.cpp car_sound_step.cpp sound_stream_step.cpp camera_step.cpp camera_modes.cpp intro_camera_step.cpp demo_camera_step.cpp start_signal.cpp draw_select_step.cpp light_trails.cpp scenery.cpp scenery_lamps.cpp setup.cpp sound_state_open.cpp demo_selector.cpp dev_win.cpp)
+target_include_directories(kamata_sim PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_sim PUBLIC kamata_core)
+kamata_sim_target(kamata_sim)
+kamata_warnings(kamata_sim)
+kamata_sanitize(kamata_sim)

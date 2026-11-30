@@ -1,0 +1,4 @@
+# Walk W15c ("an empty garage", K8 G1): W15a's start on the card `mc-w7` (no car won, no trophy, no medal), the same lists, ticks 900 to 2650. Pads: W7's to 2160, Right 2210 and 2235, Start 2260 (the garage at
+# 2261), Cross 2330 (CARS: sound 0x235, "This garage is currently empty."), Down 2360, Cross 2380 (ENGINES: the same), Down 2410, Cross 2425 (TROPHIES), Down 2450, Cross 2470 (MEDALS), Triangle 2520 (the carousel at
+# 2551). Pad file `k8-w15-c.txt`; `probe/k8-w15-c2` is the same run without frames, byte-equal.
+trace k8-w15-c/menu.kmtr

@@ -1,0 +1,8 @@
+# Walk W9c: the results of a Grand Prix round finished at the player's own place (K8 H4, docs/status/k8/h4.md 4). The owner's race r4xlong up to tick 4900 with K6's finish poke only (`3150:1DBFD0C:0`: the lap word 0,
+# so the game's own rules end the race at the first line crossing); **no place poke**: the player finishes 10th of 14 (W9 and W9b poked the place and the car count to 0). Then a scripted pad (`k8-w9c.txt`, made by
+# scripts/menu_walk_make_race.py with the taps `5100:0,5160:4000`: the release of the race's held Cross, then Cross): the results open at tick 5061 with RETRY (the round not passed, 3 chances), Cross takes it, the fade,
+# and the results end with 2 (the race again from its set-up). Trace: menu trace version 2 over ticks 5000 to 5600, frames every tenth tick (`race-side/k8-w9c-d`, made by the lane's run_w9c.sh: W9's switches, the tick
+# trace and `-Draw`).
+trace race-side/k8-w9c-d/menu.kmtr
+
+# Every screen's rows are in W9c.d/<screen>.txt (rows only).

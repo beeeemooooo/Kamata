@@ -1,0 +1,4 @@
+# runner_duel, ticks 2355 to 4000 (screen 0x1C by the screen word 0x1E30810).
+record on
+polls 2222F4
+row runner_duel 2355 4000

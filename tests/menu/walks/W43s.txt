@@ -1,0 +1,5 @@
+# Walk W43s (K8 results scenes): W43's trace from inside the Eat It trophy scene (state 0xD, sub 1), so that the scene control (`--scene-control`: the scene's counter `0x1E30818` raised by one at the entry) has a row
+# whose entry the scene reads at once. See W43.txt for the run.
+trace race-side/rs-eat-a/menu.kmtr
+
+# Every screen's rows are in W43s.d/<screen>.txt (rows only).

@@ -1,0 +1,5 @@
+# Walk W18 ("records and report, the DUEL page", K8 U5 slice 2b): W17b's start (W7's Load FILE1, the status report, the mode carousel, the carousel's RECORDS) on the card `mc-w18` (mc-w15 with two duel challenges: class bytes
+# 0x58..0x5C = 2, 0, 2, 0, 0, the count at 0x5D = 2, wins 3 and 7, the times 91234/83456 ms and 70001/65432 ms; made by a script that also sets the byte sum), the stock game, the same switch lists and functions as W17b,
+# ticks 900 to 2950, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210, 2235, 2260 (the carousel's RECORDS), Cross 2330 (screen 0x18),
+# Down 2440 (GRAND PRIX), Down 2520 (DUEL), Right 2600 (the second challenge), Left 2680 (the first again), Triangle 2780 (the cancel). Pad file `k8-w18-a.txt`.
+trace k8-w18-a/menu.kmtr

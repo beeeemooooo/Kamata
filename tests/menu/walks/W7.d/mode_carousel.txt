@@ -1,0 +1,3 @@
+# screen 0x15 (the game mode carousel) in W7: entered from the status report at tick 2153, waits for the pad; the trace ends at tick 2299 (the next press, at 2300, is not in the walk).
+record on
+row mode_carousel 2154 2299

@@ -1,0 +1,6 @@
+# The results of class 4's only round (see W41.txt): the class is passed with the career's progress at it (4), so the progress becomes 5 and the ending's flag 0x1E30850 is set; the standings (0xE, 0xF) then
+# leave at once (no SAVE? page) at tick 5729. Scope and helpers as W40.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 273FA8
+row results_dispatch 5284 5729

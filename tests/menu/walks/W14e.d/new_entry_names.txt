@@ -1,0 +1,9 @@
+# screen 0x13, group 3 in W14e: the name entry's state 6, the card's save step `0x2ADFD8` on an empty card, the create question answered NO (docs/behaviour/menus/memory_card.md).
+#   1506 to 1534   the card UI's loads, the card asked, the listing finds no folder;
+#   1535 to 1565   "CREATE NEW DATA AREA", Start at 1565 on NO;
+#   1566 to 1603   state 0x10, the request for another card (text 0x1F, the card asked every tick), the decision at 1600 is taken when the card answers (1603);
+#   1604 to 1655   state 0x11, "EXIT WITHOUT SAVING?", Left at 1640, Start (YES) at 1655; state 0x12 returns 2 at 1656 and the status report is entered.
+# The card is empty (`card empty`); its calls are compared with the trace's wrapper records. The record is compared.
+record on
+card empty
+row new_entry_names_another 1506 1656

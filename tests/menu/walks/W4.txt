@@ -1,0 +1,8 @@
+# Walk W4 ("controller page"): a hand-scripted pad workload from the card of W7 (`mc-w7`), traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 1500, on the STOCK game (ratio 4:3,
+# car_lod 1, draw_distance 0, race_fov 1 passed explicitly) built from the oracle FORK `kamata/oracle-u4b` (commit 28ca8a21: force_functions for the controller pages' step handlers, which the shared oracle
+# cannot dispatch; docs/status/k8/u4b.md section 2), W3's lists plus the blocks `1E49A70:F0` (the page's record), `334D28:8` (its machine), `3348B8:8`, `335078:4` and the functions `20EBF8:3:0:0:W` (the pad
+# set-up), `2B6AA0:1:0:0:V` (an animation's position). Pad file `k8-w4-final.txt` in the oracle's workloads (not committed); traces `k8-w4-a` (with frames) and `k8-w4-b` (no frames, under probe\), byte-equal.
+# The walk: main menu Down to Options, Cross on CONTROLLER 1 (port 0: a DualShock 2, type 2): the analog type page; Right, Right, Left; Triangle back to the options; again, Triangle at once.
+trace k8-w4-a/menu.kmtr
+# screen 4 (the main menu) as in W2 and W3: Down at 1050, Start at 1065, the options menu entered at tick 1096. No `record on`: the menus' first tick (1014) rebuilds the record (D1380).
+row main_menu 1014 1096

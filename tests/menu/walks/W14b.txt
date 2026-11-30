@@ -1,0 +1,4 @@
+# Walk W14b ("leave without saving"): as W14 (card `mc-w7`, the stock game, W13's switch lists, ticks 900 to 1750), but the file choice is cancelled: taps `1050:10,1058:10,1066:10` (Up three times) and
+# `1580:1000,1620:80,1635:8`: Triangle on the file choice ("EXIT WITHOUT SAVING?"), Left (YES lit), Start (YES). The save step runs 1506 to 1636 and returns 2; the status report is entered at 1636. Nothing is
+# written: the oracle's card at the end is byte-equal to `mc-w7`. Pad file `k8-w14-2.txt` in the oracle's workloads; `probe/k8-w14-b2` is the same run, byte-equal. Details: docs/status/k8/u3b.md.
+trace k8-w14-b/menu.kmtr

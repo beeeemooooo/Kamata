@@ -1,0 +1,3 @@
+# screen 0x14, group 3 in W13: the status report entered from the save step at tick 1720 (state 10, the letter page, as after W1's NO), to the trace's end. The career record is compared (`record on`).
+record on
+row status_report 1721 1800

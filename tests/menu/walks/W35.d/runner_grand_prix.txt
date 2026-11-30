@@ -1,0 +1,4 @@
+# The Grand Prix runner from its state 1 to the cancel (the runner's last tick is 2199; the mode list takes over at 2200).
+record on
+polls 2222F4
+row runner_grand_prix 2032 2199

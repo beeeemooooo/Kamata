@@ -1,0 +1,8 @@
+# Walk W41 (K8, the ending): the Grand Prix's class 4 (the class list's EXTRA row, fourth class, one round) won on the card mc-end4 (the "ending" career preset: progress 4, `kamatatool save-presets`),
+# the race finished by the h-runs' pokes (lap and place words at 4800 and again in the replay at 5120), NEXT and the standings; the results leave at once with the ending's flag 0x1E30850 set, the Grand Prix
+# runner's state 0x11 writes the handler 0x60003 at 5730: the set-up 0x237D78 runs 5731 to 5735, the staff roll 0x237ED8 5736 to 20410 (its table's end record at its tick 14674), then the menus (0x50001)
+# and the status report. Run k8-end-c (`local/ending/run_end.sh` in the worktree, not in git; stock settings; k8-end-a and -b, the same pads with another function list, are byte-equal). Details:
+# docs/status/k8/ending.md.
+trace k8-end-c/menu.kmtr
+
+# Every screen's rows are in W41.d/<screen>.txt (rows only).

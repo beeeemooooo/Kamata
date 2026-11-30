@@ -1,0 +1,5 @@
+# screen 0x0C (the load screen) in W7c: the load screen from tick 1080 (as W7), the cancel button at 1160 (state 10, the question), NO at 1260 (the card listed again, state 2, then the file choice, state 4).
+# The save is the card's data file of the workload (as W7).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row load_game_cancel_no 1080 1500

@@ -1,0 +1,3 @@
+# screen 0x0C (the load screen) in W7e: an empty card. The walk has no `card` line (the store holds no entry; the oracle's card is empty).
+record on
+row load_game_empty_card 1152 1471

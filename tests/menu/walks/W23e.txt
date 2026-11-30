@@ -1,0 +1,4 @@
+# Walk W23e (K8 U6 phase A): the Eat It runner (mode list item 5 with the card mc-all2, screen 0x21). Hand-scripted pad taps over the owner recording r2b, traced by the oracle menu trace, ticks 900 to 2900 (run k8-u6-v5). The mode list (0x1A) is walked by W7/W1; this walk starts at the runner.
+trace k8-u6-v5/menu.kmtr
+
+# Rows are in W23e.d/<screen>.txt.

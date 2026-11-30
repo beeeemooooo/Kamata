@@ -1,0 +1,15 @@
+# The Grand Prix runner's state 0x11 on the menus' first tick after the results (see W41.txt): the flag 0x1E30850 is 1, so it clears it and writes the attract list's handler 0x60003 (the menus' Exit to the
+# ending).
+record on
+row runner_grand_prix 5730 5730
+# The return: the menus again after the staff roll (20411 to 20503). The runner's state 0x11 polls the menus' loader 0x24C838(0) from 0x282924 each tick (entry 900 overwrote the menus' heap): 93 polls,
+# the last answering done on 20503, where it takes the music to track 4 and enters the status report (screen 0x14); the done poll applies the loader's resets (`MenuKit::loaderResets`: the information line restarted, the hint strip's shown and last wanted sets and row cleared, the models' word set) and 20504, the report's first tick, is compared whole. On 20505, its first tick in state 1, the report calls the card-ready query 0x297FE0 from 0x24F988 (the state word goes 1 to 2: ready); k8-end-c does not log
+# that function, so the row declares it (`unlogged-poll`) and the harness leaves that one kit call out of the poll compare and counts it. The row ends on 20516: on 20517 state 3 loads the intro page's layout block, whose
+# address the game keeps at 0x1E30710 (`outside_word::kLayoutIntro`), and k8-end-c holds no block there (the kit's argument is 0, the oracle's 0x9FBFB0): a trace with that block would carry the row on.
+# The kit's loader poll answers busy while the next tick polls the same site.
+record off
+# The oracle's loader, inside its busy polls: it stores the round models' table 0x1E30880 on 20421, resets the information line on 20488 and its card query writes the card status 0x1E30830 on 20501 (3 on
+# 20501 and 20502, 0 again on 20503); the hint strip it clears on the done tick 20503 itself. The kit does all of it on the done poll; the row skips each word only in the busy polls from its tick on.
+menus-reload 20421 20488 20501
+unlogged-poll 0x297FE0@0x24F988
+row runner_grand_prix_return 20411 20516

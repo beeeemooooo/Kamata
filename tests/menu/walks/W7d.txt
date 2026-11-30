@@ -1,0 +1,3 @@
+# Walk W7d (D2008): the load screen's cancel, answered YES. W7's card (a save on it) and its switches (k8-w7-ea): Start on LOAD at 1048, Triangle at 1160 (state 10), Left at 1260 (YES), Cross at 1300: state 0xB
+# answers 2 and the dispatcher returns to the main menu (screen 4 at the end of tick 1301); the trace stops at 1700. Workload `k8-d2008-c3.txt`, trace `k8-d2008-c3a` (`c3b` byte-equal).
+trace k8-d2008-c3a/menu.kmtr

@@ -1,0 +1,8 @@
+# Walk W50 (K8 U4d, the controller page of port 0 on a DualShock 2, the third type): as W48 (run `k8-u4d-r3`, pad file `k8-u4d-r3.txt`, twin `probe/k8-u4d-r3-b`, byte-equal, ticks 900 to 1550;
+# docs/status/k8/u4d.md section 2).
+# The walk: Cross on CONTROLLER 1 at 1160; Right, Right (type C), Cross 1250: the variant page (two variants only); Right (variant 1), Triangle 1290: back to the type page (state 3); Cross 1320 again: the variant
+# page; Right wraps to 0 at 1340 (the type's last variant is 1), Cross 1360: the steering page is skipped (the type is not B); the throttle's page (6): Left, Start 1400: the brake's (7): Left, Start 1440: the vibration
+# page (8): Cross 1470: the saving.
+trace k8-u4d-r3/menu.kmtr
+
+# Every screen's rows are in W50.d/<screen>.txt (rows only).

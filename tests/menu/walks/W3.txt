@@ -1,0 +1,8 @@
+# Walk W3 ("options 2"): a hand-scripted pad workload from the card of W7 (`mc-w7`), traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 2300, on the STOCK game (ratio 4:3, car_lod 1,
+# draw_distance 0, race_fov 1 passed explicitly) built from the oracle FORK `kamata/oracle-u4b` (force_functions for the options' controller and screen position pages: Fukami could not run their step handlers,
+# docs/status/k8/u4b.md), W2's switch lists plus the blocks `1DAC340:10` (the screen position page's machine record) and `1DBFCE0:20` (the race hub's words). Pad file `k8-w3-final.txt` in the oracle's
+# workloads (not committed); traces `k8-w3-a` (with frames) and `k8-w3-b` (no frames, under probe\), byte-equal. The walk: main menu Down to Options, the screen position page (moves, nine Rights to the limit,
+# Start, kept with Cross), again (moved and put back with Triangle), the music player's time of day (Right, Right, Left, left with Triangle), again (Right, Cross: the hand-off to the music player at 2255).
+trace k8-w3-a/menu.kmtr
+# screen 4 (the main menu) as in W2: Down at 1050, Start at 1065, the options menu entered at tick 1096. No `record on`: the menus' first tick (1014) rebuilds the record (D1380).
+row main_menu 1014 1096

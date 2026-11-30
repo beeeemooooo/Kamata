@@ -1,0 +1,13 @@
+# screen S-CAR (U1b car select), the runner's state 2, flag word 0x1E30808 (the screen's own machine).
+# Span 1: the fade in (flag 0), ticks 1920 to 1950. Tick 1951 makes the layout call `0x250848(*0x1E3070C)` whose argument is the loader's pointer: in no block of the trace (docs/status/k8/requests/u1b-select-car-harness.md).
+record on
+row select_car_fadein 1920 1950
+# Span 2, the loads (flags 1 to 6), ticks 1952 to 2007: written, first difference at tick 1954 (loader heap pointer 0x1E30888, request 1 of the file above). Not registered:
+polls 2222F4
+row select_car_loads 1951 2007
+row select_car_list 2008 2292
+# The rows of the choices start at the first tick whose end word shows their flag (8, 9, 10). The screen's own words that the older trace did not hold (the camera's eased place, the pulse and the selections) are in
+# the blocks of k8-w1-v7 and seed a row that starts inside the screen (`kSeedInputs` in tests/menu/walk_run.cpp).
+row select_car_colour 2292 2326
+row select_car_gearbox 2326 2378
+row select_car_engine 2378 2531

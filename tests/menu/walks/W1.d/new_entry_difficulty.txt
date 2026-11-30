@@ -1,0 +1,6 @@
+# screen 0x12, group 3. The row starts at the end of tick 1169 and ends with tick 1239, the tick whose step leaves the screen.
+row new_entry_difficulty 1170 1239
+# The same screen with the career record compared (`record on`), through the exit: tick 1239 writes the difficulty and builds the new record (`0x27A3E8`, then the award list's clear `0x251620`), which the
+# defaults read from the executable (`readRecordDefaults`, the test module's interpreter of the initialiser) and `career::fresh_record` reproduce byte for byte.
+record on
+row new_entry_difficulty_record 1170 1239

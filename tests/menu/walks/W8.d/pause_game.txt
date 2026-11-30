@@ -1,0 +1,7 @@
+# The pause menu `0x25CCC0` (K8 U2a, U2b). A race-side row: the screen runs inside the race's tick, so the scope is the pause's function from its entry to its epilog's packet kick (`0x21FCE8` from `0x25F7DC`), and the
+# epilog's result helper (`0x2C2FF8`, from `0x25F820`) after it. `helpers` are the functions the pause draws through `kit::ext::race::helper` (they write their GS packet inline: the trace holds their arguments).
+# Ticks 3601 to 4910: the opening, the list, the sound page, resume, the second pause, the retire fade (U2a). Ticks 4911 to 5600: the retire page, QUIT GP and the leave (U2b).
+record on
+scope 25CCC0 21FCE8 25F7DC 25F820
+helpers 258220 2581B8 25FFF0 25B868 25B960 25B028 258CD8 2583A0 21E968 2C2FF8 25B2F8 25B588 25B730 2A5E20 2A5E90 2A5FB8 2A5F90 211AA0 2993E0 2993C8 2C2B58 2B6678 2B6720 2B69E8 2B6AA0 2B6AC0 28B990 251240 25C7E8 29A370
+row pause_game 3601 5600

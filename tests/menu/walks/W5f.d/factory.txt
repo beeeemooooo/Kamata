@@ -1,0 +1,5 @@
+# Screen 0x16 in W5f, the record and the screen's words compared in every row: the car page's level-2 colour set, the RGB edit to its upper bound, the car reload and Triangle on the list (`factory_car_more`,
+# from the list settled), and the number editor's wheels (`factory_number_wheels`: Up on a wheel, the ones wheel's two wraps, Cross on a wheel, the accept).
+record on
+row factory_car_more 2672 4349
+row factory_number_wheels 4350 4790

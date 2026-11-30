@@ -1,0 +1,4 @@
+# Walk W5 ("the factory", K8 U5 slice 3): the carousel's FACTORY (item 1) from W15's start on the card `mc-w15` (3 cars, one Time Attack class; `points_unlock_done` 0 so the page offers TEAM NAME, CAR DESIGN and EXIT), the
+# stock game, the same switch lists and functions as W17b plus the block `1E30718:4` (the factory's layout pointer), ticks 900 to 2800, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on
+# `k8-w15-a.txt`, kept to tick 2160): Right 2210 (the carousel's FACTORY), Cross 2330 (screen 0x16), Down 2500, Down 2560, Up 2620, Triangle 2700 (the cancel). Pad file `k8-w5-a.txt`.
+trace k8-w5-a/menu.kmtr

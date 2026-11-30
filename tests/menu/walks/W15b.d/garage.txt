@@ -1,0 +1,8 @@
+# Screen 0x17 in W15b, every row with the career record compared: the categories to ENGINES, the engines' file reads (`0x222258`, polled from the screen) and the engine view, the trophies' load and view, the medals'
+# load and view, and EXIT to the carousel. A row after a view starts one tick after the view's leaving (that tick zeroes the selections), so that the selection control can be noticed.
+record on
+row garage 2261 2380
+row garage_engines 2381 2631
+row garage_trophies 2632 2891
+row garage_medals 2892 3131
+row garage_exit 3132 3260

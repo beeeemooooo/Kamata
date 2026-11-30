@@ -1,0 +1,6 @@
+# screen 4 (the main menu) in W7: the default item is Load (3); the walk presses Start on it at tick 1048, the screen leaves for the load screen (0xC) at tick 1079 (docs/behaviour/menus/main_menu.md).
+# `record on`: the menus' first tick (1014) resets the record and the options (`0x24D668`, K8 K5 item 2: the machine's `resetCareer`), and the record is compared byte by byte every tick.
+record on
+# The card of the walk (the oracle's, a save on it) feeds the store: the first tick takes Load from it (`cardHoldsSave`), as the trace's entry state already has it.
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row main_menu 1014 1079

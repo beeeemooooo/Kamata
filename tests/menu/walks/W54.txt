@@ -1,0 +1,7 @@
+# Walk W54 (K8 gate close, D1756 / D1645 / D1250: the slot save of a career at class 5): W14c's path (Load FILE1, the status report, the mode carousel's item 4, the card's save step over FILE1: run `k8-w14-g5`, pad file
+# `k8-w14-3.txt`, the stock game, W13's switch lists, ticks 900 to 2600) on the card `mc-w14-g5`: `mc-w7` with FILE1's `gp_progress` set to 5 and the icon flag (0x69D0) 0, the checksum remade (a card made by hand
+# for this walk, `mc-w7` unchanged otherwise). The career the carousel's card item saves has `gp_progress` 5, the file's flag is 0: the slot save's state 2 flips the flag and rewrites the icon set (states 3 and 4: the
+# first icon file removed, the four icon files written, `0x2A9030` three calls each) before the data file. The oracle's card at the end holds flag 1 and all four icon files changed (the second set).
+trace k8-w14-g5/menu.kmtr
+
+# Every screen's rows are in W54.d/<screen>.txt (rows only).

@@ -1,0 +1,15 @@
+# screen 0x13, group 3 in W14: the name entry's state 6, the card's save step `0x2ADFD8` on a card with a career in FILE1 (docs/behaviour/menus/memory_card.md, "The overwrite question"). The record is compared.
+#   1506 to 1549   the card UI's loads, the card asked, the listing finds the folder (1534), the read (1544 to 1549);
+#   1550 to 1580   the file choice (Start on FILE1 at 1580: a used file);
+#   1581 to 1620   state 6, "OVERWRITE DATA?", NO at 1620;
+#   1621 to 1660   state 0x11, "EXIT WITHOUT SAVING?", NO at 1660: state 3, the listing (1669) and the read (1679 to 1684) again;
+#   1685 to 1720   the file choice again (Start on FILE1 at 1720); 1721 to 1765 "OVERWRITE DATA?", Left at 1750 (YES lit), Start at 1765;
+#   1766 to 1830   the slot save over FILE1 (the old data file deleted at 1774, written and read back 1776 to 1780), "SAVE COMPLETE." until the Start at 1830, when the status report is entered.
+# Every row starts at 1506 (the step's globals start at zero there). The card is the workload's (`card`, read only under KAMATA_MENU_CARDS); its calls are compared with the trace's wrapper records, and the last
+# row compares the file the store holds at the end with the oracle's card (`card-written`).
+record on
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row new_entry_names_overwrite 1506 1620
+row new_entry_names_exit_no 1506 1660
+card-written k8-w14-a/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row new_entry_names_card 1506 1830

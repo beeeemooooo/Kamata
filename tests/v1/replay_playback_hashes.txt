@@ -1,0 +1,9 @@
+# tag hash [views=<a,b,c,...>]: the V3 hash `v1_replay_playback` reaches on the replay file v1_replay_from_trace makes from the oracle recording k6-<tag> (BASELINES "K6 M3a", D1110): the file's race, the results'
+# REPLAY choice in the first tick after the race has left, and the playback to its end, every tick's state hash and events hash chained (msvc-release-v0). Only recordings whose race ends by the game's
+# own rule are listed: the k6-replay* recordings end theirs by a poke no replay file carries (their V1 is the lockstep's group "replay").
+# A line with a third field `views=<a,b,c,...>` is the same recording played with `--view-presses a,b,c,...`: the view button is down on those playback ticks (0-based from the first playing tick) and the
+# camera steps 0 -> 1 -> 2 -> 3 -> 0. It protects D1115: the view button in a replay reaches the free views 2 and 3 and back, with no refusal, and the tool itself checks that each of the views 1, 2 and 3 ran
+# 100 playback ticks or more. The pad is idle otherwise, so the free views' pad branches are not exercised here: they are V0's.
+ta-reverse bbcf13004db4467e
+trial99-end f554449cb63ebbae
+ta-reverse 32216434c559e63b views=100,400,700,1000

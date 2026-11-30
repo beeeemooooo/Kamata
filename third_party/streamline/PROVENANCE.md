@@ -1,0 +1,9 @@
+# NVIDIA Streamline headers (Streamline SDK 2.14.16)
+
+- Upstream: https://github.com/NVIDIA-RTX/Streamline, release `v2.14.16` (2026-10-16).
+- Archive the upstream headers came from: `streamline-sdk-v2.14.16.zip` (release asset, 276,016,170 bytes), sha256 `32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b`.
+- Licence: MIT, `LICENSE.txt` (the MIT part of the archive's `license.txt`, Copyright (c) 2023 NVIDIA CORPORATION), compatible with this project's GPL-3.0; every header keeps its own notice.
+- How it got here: **copied from rrv-recomp's vendored copy** (`third_party/streamline`, last changed in commit `6e7256dcf8a782c36f7c12bba6ec9a482d626435`), a decision of the lead (K9 AA2, 2026-11-27), not downloaded; identical to Fukami's copy but for the line endings git normalises. The name scan of the tree finds nothing of an emulator in it.
+- Contents: only the headers `src/rhi/d3d12/dlss` needs, from the archive's `include/`, unchanged: `sl.h` and what it includes (`sl_struct.h`, `sl_consts.h`, `sl_version.h`, `sl_result.h`, `sl_appidentity.h`, `sl_device_wrappers.h`, `sl_core_api.h`, `sl_core_types.h`), `sl_dlss.h` and `sl_security.h`. Not included: `sl_nvperf.h` (Nsight Perf SDK licence), every other header, and every binary.
+- **No NVIDIA library is in the repository, linked or shipped.** The DLLs (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss.dll`, `nvngx_dlss.dll`) are NVIDIA's, under their own licence (https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt), not compatible with GPL-3.0 distribution: with DLAA chosen and the files missing, the game asks the player and, on yes, downloads them from this same release (`src/host/live/dlss_addon.cpp`: size, sha256 and NVIDIA's signature checked) into the `dlss` folder of the player's files, which is git-ignored.
+- Use: `src/rhi/d3d12/dlss` (K9 AA2): the DLSS upscaler, DLAA mode only.

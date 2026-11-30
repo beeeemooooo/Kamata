@@ -1,0 +1,5 @@
+# Walk W14e ("no folder made"): W13's path on the empty card `mc-r2b` (the stock game, W13's switch lists, ticks 900 to 1720) with the create question answered NO: r2b's pad lines to tick 1500 without the Right
+# press at the save question (line 148), then taps `1565:8,1600:8,1640:80,1655:8`: Start at "CREATE NEW DATA AREA" (NO, the default), Start on the request for another card, Left and Start at "EXIT WITHOUT
+# SAVING?" (YES). The save step returns 2 at 1656 and the status report is entered. Nothing is written (the oracle's card at the end has no folder). Pad file `k8-w14-5.txt` in the oracle's workloads;
+# `probe/k8-w14-e2` is the same run, byte-equal. Details: docs/status/k8/u3b.md.
+trace k8-w14-e/menu.kmtr

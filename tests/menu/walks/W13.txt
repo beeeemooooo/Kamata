@@ -1,0 +1,5 @@
+# Walk W13 ("save"): the owner's path with the save question answered YES, from an empty card, traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 1800, on the STOCK game (ratio 4:3,
+# car_lod 1, draw_distance 0, race_fov 1 passed explicitly), the switch lists of `k8-w7-e`. Pads: r2b's pad lines to tick 1500 with r2b's Right press at the save question removed (so its Start at 1474 takes YES),
+# then four taps (`1550:80,1565:8,1640:8,1720:8`): Left and Start at "CREATE NEW DATA AREA" (YES), Start on FILE1, Start at "SAVE COMPLETE.". The card step (`0x2ADFD8`) runs 1506 to 1720 and the status report is
+# entered at 1720. Pad file `k8-w13-1.txt` in the oracle's workloads, card `mc-r2b` (no save folder); `k8-w13-b` is the same run without drawing. Details: docs/status/k8/u3a.md.
+trace k8-w13-a/menu.kmtr

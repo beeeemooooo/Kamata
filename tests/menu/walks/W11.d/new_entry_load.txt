@@ -1,0 +1,4 @@
+# screen 0x11 in W11: the whole opening, 1114 (the end of the tick the main menu entered it) to 7026 (the tick whose step leaves it: the timeline's end record, frame 5880; frame 0 is tick 1146). The career record
+# is compared (`record on`): slot 2 of the effect timeline lives in the words below it.
+record on
+row new_entry_load 1114 7026

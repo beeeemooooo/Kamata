@@ -1,0 +1,8 @@
+# screen 5 (the options menu, `options_menu`) in W4, with the record compared byte by byte and the screen's word 0x334300 mirrored:
+#   1097 to 1160   states 0 and 1, then the list: Cross at 1160 on CONTROLLER 1 (port 0's pad is connected and identified 0x6E: screen 6)
+#   1333 to 1380   back from the controller page with the cursor on item 0; Cross at 1380 opens it again
+#   1463 to 1500   back again (the trace ends at 1500)
+record on
+row options_menu 1097 1160
+row options_menu_back 1333 1380
+row options_menu_back_again 1463 1500

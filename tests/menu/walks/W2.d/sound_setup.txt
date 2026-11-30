@@ -1,0 +1,9 @@
+# screen 8 (the options' sound page, `sound_setup`) in W2, with the record compared byte by byte, the saved levels (0x334BE8) mirrored, the level bars (0x25B730) compared as helper calls and the sound driver's
+# option calls (0x2993E0 the level of a ramp, 0x2993C8 the stereo word, kind V in the trace) compared as sound calls.
+#   1221 to 1451   the page fades in (the levels found are saved at 1221); Right, Right (music 12 to 14), Down, Left (effects 12 to 11, its sample 0x2BE), Down, Right (voice 12 to 13, its sample 0x2BD), Down,
+#                  Right (mono); Cross at 1420 keeps them: the leaving fade, the options menu at 1451
+#   1481 to 1681   again: Left (music 14 to 13), Down x3, Right (stereo), Triangle at 1650: the levels found are put back (music 14, mono) and handed to the driver, the options menu at 1681
+record on
+helpers 25B730
+row sound_setup 1221 1451
+row sound_setup_cancel 1481 1681

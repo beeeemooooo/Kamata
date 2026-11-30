@@ -1,0 +1,4 @@
+# Walk W24a (K8 U6 phase A): the Duel runner through its states (the pairing, the course kind, the car select, the course select), card mc-all2, taps of Cross every 120 ticks from tick 2440 (run k8-u6-d2, ticks 900 to 4000).
+trace k8-u6-d2/menu.kmtr
+
+# Rows are in W24a.d/<screen>.txt.

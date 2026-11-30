@@ -1,0 +1,4 @@
+# runner_free_run, ticks 2443 to 4200 (the runner's screen word).
+record on
+polls 2222F4
+row runner_free_run 2443 4200

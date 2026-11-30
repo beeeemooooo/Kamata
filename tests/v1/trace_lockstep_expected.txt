@@ -1,0 +1,56 @@
+# The tick-trace lockstep's expectations (tests/v1/trace_lockstep.cmake, `v1_trace_lockstep ticks.kotk tree.kotr --expect <this file> --name k6-<tag>`; BASELINES "K6 M1").
+# One line per recording of the oracle's K6 set (<oracle>/local/oracle-out/k6-<tag>), measured 2026-11-13 on msvc-release-v0 after the designed flush (D144, arithmetic.md 6.12):
+#   k6-<tag> ticks=N exact=N flush=N tiny=N within=N beyond=N refused=N unloadable=0 beyond-ticks=<tick>:<reason>,...   (beyond-ticks=- when none)
+# ticks: the ticks compared from the oracle's state; exact: no byte differs;
+# flush: every difference is a zero or denormal on both sides, of one sign: the denormal the plain float keeps where the PS2's unit flushes it (arithmetic.md 3.6, 3.7, 6.12);
+# tiny: every difference has both values below 1e-30 in magnitude and some is not a flush; THE CAUSE IS NOT ESTABLISHED (arithmetic.md 6.12, D1084). Example gp 3247, car 1 pull.0 ours 0x0455B9D8 theirs
+#       0x04D5B9D8 (theirs is twice ours), slip ours 0x806ABC46 theirs 0x80D5788C. The bound 1e-30 is the first version's threshold, kept only as this class's bound: nothing was widened (every tick that
+#       passed with it passes in flush or tiny, and the counts of each are pinned here);
+# within: floats only and at most 13 bytes differ (arithmetic.md 6.7, D1082); beyond: any other tick, each named with its reason below; refused: ticks the sim refuses by design.
+# A recording that finishes (`*-finish`) is refused from the tick the race has left (race_end.h: the oracle's next tick is already its replay), which is by design, not a gap.
+# The reasons of the beyond ticks:
+#   row-3.6-flush: the one-ulp velocity ticks two 4578 and two-cw 5662 (K6 M2: car 1; the same site 0xa521aa in the oracle's census, 14 events in the tree) and, in the lines above them, the three ticks gp 5674 (the same tick in evening and night, which share the race), ta 4571 and ta 5645. One `cop1.mul` event of the oracle's call at
+#                  func_20FFA8 + 0x3095 (the steering-rate follow: a denormal product the PS2's unit flushes and the plain float keeps), 22 to 28 bytes in the velocity, the local velocity and what is built
+#                  from them, 1 to 2 ulps. arithmetic.md row 3.6, decided as plain float (D28); D1083.
+#   forced-limit-poke: the one tick of the K6 M1b recordings (`*-auto`) at which the oracle's run poked the time limit (RRV_ORACLE_POKE 3300:1DC0A14:1733: the tick after the poke, 3301, whose entry state
+#                  carries the poked word); the port, run from the oracle's state, has the limit of the tick before. A forced state, not a difference of the rules. The other beyond ticks of these two
+#                  recordings are row-3.6-flush: the oracle's census of each holds exactly as many in-tree `func_20FFA8` `cop1.mul` events (a denormal product the PS2 flushes) as there are such ticks
+#                  (oval-auto 2 events, ticks 8979 and 9228; trial99-auto 1 event, tick 11654), each a 1 to 2 ulp velocity tick as the others of the row.
+# refused-from=<tick>:<reason>: the first refused tick and why (`-` when none is refused); the count is `refused`.
+# The reasons of the refused ticks (the lists below are the only ids the file may use; the tool maps each message to one):
+#   race-left: the finish recordings after the race has left (race_end.h: the oracle's next tick is already its replay), by design.
+#   forced-limit-poke also: the replay recordings (k6-replay, k6-replay-cam, k6-replay-gp; run with --replay, K6 M3a) poke the time limit to 0 at tick 4200 (RRV_ORACLE_POKE 4200:1DC0A14:0) to end the race
+#                  by time: tick 4201 enters with the poked word, the same case as the K6 M1b recordings' one tick. Their other ticks, the restore tick (4262) and the 1087 playback ticks (the tape, the restore and
+#                  the replay handler) are exact.
+# reasons beyond: row-3.6-flush forced-limit-poke
+# reasons refused: race-left
+# An unlisted beyond tick, a listed tick that is not beyond, a reason outside its list, and any other value differing from its line fail the recording.
+k6-gp ticks=3468 exact=3312 flush=0 tiny=154 within=1 beyond=1 refused=0 unloadable=0 beyond-ticks=5674:row-3.6-flush refused-from=-
+k6-evening ticks=3468 exact=3312 flush=0 tiny=154 within=1 beyond=1 refused=0 unloadable=0 beyond-ticks=5674:row-3.6-flush refused-from=-
+k6-night ticks=3468 exact=3312 flush=0 tiny=154 within=1 beyond=1 refused=0 unloadable=0 beyond-ticks=5674:row-3.6-flush refused-from=-
+k6-reverse ticks=3468 exact=3468 flush=0 tiny=0 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-duel ticks=3538 exact=3536 flush=1 tiny=0 within=1 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-battle ticks=3507 exact=3362 flush=1 tiny=144 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-trial99 ticks=3471 exact=3114 flush=2 tiny=355 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-oval ticks=3472 exact=3181 flush=2 tiny=289 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-gp-finish ticks=2547 exact=1494 flush=0 tiny=140 within=0 beyond=0 refused=913 unloadable=0 beyond-ticks=- refused-from=4148:race-left
+k6-ta-finish ticks=2633 exact=1720 flush=0 tiny=0 within=0 beyond=0 refused=913 unloadable=0 beyond-ticks=- refused-from=4148:race-left
+k6-duel-finish ticks=2617 exact=1704 flush=0 tiny=0 within=0 beyond=0 refused=913 unloadable=0 beyond-ticks=- refused-from=4148:race-left
+k6-battle-finish ticks=2292 exact=1383 flush=0 tiny=143 within=0 beyond=0 refused=766 unloadable=0 beyond-ticks=- refused-from=4001:race-left
+k6-oval-finish ticks=2233 exact=1197 flush=0 tiny=282 within=0 beyond=0 refused=754 unloadable=0 beyond-ticks=- refused-from=3989:race-left
+k6-pacman-finish ticks=2608 exact=1694 flush=0 tiny=0 within=0 beyond=0 refused=914 unloadable=0 beyond-ticks=- refused-from=4149:race-left
+k6-free-finish ticks=2774 exact=2773 flush=0 tiny=0 within=1 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-reverse-finish ticks=2687 exact=2687 flush=0 tiny=0 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-two-finish ticks=2552 exact=1673 flush=0 tiny=0 within=0 beyond=0 refused=879 unloadable=0 beyond-ticks=- refused-from=4114:race-left
+k6-ta ticks=3554 exact=3551 flush=0 tiny=1 within=0 beyond=2 refused=0 unloadable=0 beyond-ticks=4571:row-3.6-flush,5645:row-3.6-flush refused-from=-
+k6-ta-reverse ticks=2634 exact=2634 flush=0 tiny=0 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-free ticks=3555 exact=3552 flush=0 tiny=1 within=2 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-trial99-end ticks=4444 exact=3986 flush=2 tiny=456 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-pacman ticks=3527 exact=3527 flush=0 tiny=0 within=0 beyond=0 refused=0 unloadable=0 beyond-ticks=- refused-from=-
+k6-two ticks=3541 exact=3540 flush=0 tiny=0 within=0 beyond=1 refused=0 unloadable=0 beyond-ticks=4578:row-3.6-flush refused-from=-
+k6-two-cw ticks=3504 exact=3500 flush=1 tiny=1 within=1 beyond=1 refused=0 unloadable=0 beyond-ticks=5662:row-3.6-flush refused-from=-
+k6-oval-auto ticks=9991 exact=9696 flush=2 tiny=290 within=0 beyond=3 refused=0 unloadable=0 beyond-ticks=3301:forced-limit-poke,8979:row-3.6-flush,9228:row-3.6-flush refused-from=-
+k6-trial99-auto ticks=9990 exact=9630 flush=3 tiny=355 within=0 beyond=2 refused=0 unloadable=0 beyond-ticks=3301:forced-limit-poke,11654:row-3.6-flush refused-from=-
+k6-replay ticks=3373 exact=3372 flush=0 tiny=0 within=0 beyond=1 refused=0 unloadable=0 beyond-ticks=4201:forced-limit-poke refused-from=-
+k6-replay-cam ticks=3373 exact=3372 flush=0 tiny=0 within=0 beyond=1 refused=0 unloadable=0 beyond-ticks=4201:forced-limit-poke refused-from=-
+k6-replay-gp ticks=3287 exact=2984 flush=0 tiny=302 within=0 beyond=1 refused=0 unloadable=0 beyond-ticks=4201:forced-limit-poke refused-from=-

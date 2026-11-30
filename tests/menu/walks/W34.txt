@@ -1,0 +1,6 @@
+# Walk W34 (K8 U6): the Grand Prix runner's EXTRA row, on the card of W33 (`mc-u6m2`: `gp_milestones` 2, `gp_progress` 5). Down at 2100 (the class list's cursor to EXTRA), Cross at 2300 (the decision: the title fades, the
+# round list of the EXTRA row), Down at 2500 and 2560 and Up at 2620 (the four rounds scroll), Cross at 2700 (the round is taken: the course roll), then Cross every 120 ticks to the course select's end (run k8-u6-c3,
+# ticks 900 to 4600).
+trace k8-u6-c3/menu.kmtr
+
+# Rows are in W34.d/<screen>.txt.

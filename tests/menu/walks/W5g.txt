@@ -1,0 +1,6 @@
+# Walk W5g ("the factory's RGB bounds and the three styles", K8 pt-select): W5f's set-up (card `mc-w5f`, `emblem_unlock_level` 2), ticks 900 to 4700, the oracle fork `kamata/oracle-pt` (commit c427d797),
+# W5e's lists; no frames. Pads (`walk_make.py` on `k8-w15-a.txt` kept to 2160, taps in `local/k8/u5/w5g-taps.txt`): the car page (2560), COLOURS, RGB, the first swatch's red: Left held 420 ticks (down to 0x14,
+# the lower bound, where it stays), Right held 420 ticks (up to 0xC8, the upper bound), the all-channels part (Down three times) with Left held 420 ticks (until a channel is at 0x14: the lower bound of the
+# all-channels edit), Cross, Triangle, Triangle; the style page with three styles (Down, Down, Down: the wrap), Cross; Triangle on the list (the main page at 4532), Triangle 4600 (the carousel 4631).
+# Pad file `k8-w5g-a.txt`, trace `k8-w5g-a`.
+trace k8-w5g-a/menu.kmtr

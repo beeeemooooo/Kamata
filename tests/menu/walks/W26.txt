@@ -1,0 +1,7 @@
+# Walk W26: the pause of an Eat It race (mode 5) and its retire (K8 U6 phase B). The oracle on card `mc-all2`, scripted pads over the owner's recording `r2b`: the mode list's Eat It item (five Rights, Start at 2500), Cross every
+# 120 ticks from 2616 to 3936 (the runner's pages, the car and course select), the race handler from about tick 4037, Start at 4800 (the pause), Down at 4980 and 5040 (RETIRE), Cross at 5100 (the retire fade, 5105 to
+# about 5260, then the page), Cross at 5560 (the page's decision: the counter goes to 1000, the leaving fade steps to its end and the mode's results handler `0x2730A8` runs and ends the pause at tick 5592).
+# The trace is the menu trace version 2 over ticks 4700 to 6600 (run `k8-u6-r7`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-r7/menu.kmtr
+
+# Every screen's rows are in W26.d/<screen>.txt (rows only).

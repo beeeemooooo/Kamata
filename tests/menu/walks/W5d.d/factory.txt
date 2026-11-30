@@ -1,0 +1,4 @@
+# Screen 0x16 in W5d: the main page, the decision CAR DESIGN on a card with the emblem unlocked (the library's reset `0x22C298`, the car page's words), the car page's load (the scene's two entries, the nine paints) and its
+# header, the career record compared. Ends before the page proper.
+record on
+row factory 2330 2639

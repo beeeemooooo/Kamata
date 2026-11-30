@@ -1,0 +1,7 @@
+# Walk W25: the pause of a Free Run race and the retire into its results (K8 U6 phase B). The oracle on card `mc-all2`, scripted pads over the owner's recording `r2b`: the mode list's Free Run item, the course card through
+# Cross taps every 120 ticks to 3968, the race handler from tick 4037, Start at 4800 (the pause opens), Down at 4980 and 5040 (the cursor to the last item, EXIT in mode 3), Cross at 5100 (the retire: the pause
+# runs the Free Run results handler `0x270910` in its state 2, results states 0xB at tick 5101 and 0xC from 5132). The pause ignores input for about 100 ticks after Start.
+# The trace is the menu trace version 2 over ticks 4700 to 5700 (run `k8-u6-r6`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-r6/menu.kmtr
+
+# Every screen's rows are in W25.d/<screen>.txt (rows only).

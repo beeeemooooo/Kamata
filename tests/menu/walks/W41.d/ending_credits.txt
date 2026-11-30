@@ -1,0 +1,7 @@
+# The staff roll from its first tick to its end record (see W41.txt). Compared: every text call of the roll, the sound and stream calls, the twelve words of the slots, records and counters each tick, and the
+# helpers below by their arguments (the bars, the title cards' dispatch and the cards started by tick, the roll and its beams, and the three picture draws with their alpha, texture word, size and zoom). The
+# helpers whose first argument is an address of the game (the cards' fades and letters, the glow, the picture's expansion and send) are made and logged but not compared (most are not drawn yet:
+# docs/status/k8/ending.md 5).
+scope 237ED8 258080 21DF9C
+helpers 238E48 2389A0 247100 246C88 246E70 246F08 246FF0 247690 247560 2471D8 238578 299438
+row ending_credits 5736 20410

@@ -1,0 +1,6 @@
+# Walk W17 ("records and report", K8 U5): W15a's start (W7: Load FILE1, the status report, the mode carousel) on the card `mc-w15`, the stock game, W15a's switch lists and functions plus the block `1E30720:4` (the
+# records' layout pointer), ticks 900 to 3100, shared oracle build (`build-product-oraclek8`). Pads (`local/k8/u4b/walk_make.py` on `k8-w15-a.txt`, kept to tick 2160): Right 2210, 2235, 2260 (the carousel's
+# RECORDS), Cross 2330 (screen 0x18 at 2330: REPORT SUMMARY), Up 2440 (the ring wraps to EXIT), Down 2520 (REPORT), Up 2600 (EXIT), Cross 2700 (on EXIT: the leave, the carousel at 2731), Cross 2830 (the page
+# again), Triangle 2940 (the cancel from REPORT SUMMARY, the carousel at 2971). Pad file `k8-w17-c.txt`; `probe/k8-w17-c2` is the same run without frames, byte-equal.
+# The ring never reaches GRAND PRIX or TA:STANDARD here: their pages are W17b's (docs/status/k8/u5.md). The card has no record in any table: the populated branches are not walked.
+trace k8-w17-c/menu.kmtr

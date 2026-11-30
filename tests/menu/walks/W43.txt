@@ -1,0 +1,8 @@
+# Walk W43 (K8 results scenes): a won Eat It race (mode 5) through its trophy scene. Run `rs-eat-a` (`local/rs/run_rs.ps1 -Which eat` in the worktree, not in git): W29's card `mc-all2` and pads
+# (`k8-u6-f9`: Cross at 5560, 5760 and 5990) with the lap word poked to 4 instead of 1 (`1DBFD0C:0;1DB2CB4:4;1DBFD14:0;1DC09F4:0` at 4800 and again in the replay at 5120), so the race counts its three laps
+# (`modeSub` 4) and the place is the first. The results run from 5284: the list (0xB), NEXT at 5560 (the mode's records), the scene's loads (0xC, 5591 to 5606: the trophy 0x292, the map 0x2EC, the voice bank),
+# the scene (0xD) from 5607 with the win's history and awards, OK at 5760 (the confirm 0xF), YES at 5990, the leave at 6020. Frames t-5550 to t-6000 in the run's `png` folder. The trace is the menu trace
+# version 2 over ticks 5250 to 6100 with h6's function list; it lives in `race-side/` (see W8.txt).
+trace race-side/rs-eat-a/menu.kmtr
+
+# Every screen's rows are in W43.d/<screen>.txt (rows only).

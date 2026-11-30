@@ -1,0 +1,4 @@
+# Walk W10 ("typing"): a hand-scripted pad workload from an empty card, traced by the oracle's menu trace (docs/formats/MENU_TRACE.md), ticks 900 to 1900, on the STOCK game, the switches of k8-w1-v5. It is r2b to the
+# name entry (tick 1238), then taps: the team name typed with the cursor moved in both axes, a character erased with the BS key, the keyboard's page changed; the driver name typed and erased the same way; a team
+# colour other than the default; the confirm page; the save question answered NO (the YES path, the card step `0x2ADFD8`, is not ported). Details: docs/status/k8/k4.md.
+trace k8-w10-d/menu.kmtr

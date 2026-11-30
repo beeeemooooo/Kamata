@@ -1,0 +1,4 @@
+# screen S-COURSE (U1b runner): the course card, the runner's states 3 and 4, ticks 2533 (state 3 falls into state 4) to 2638 (the card's fade ends and the runner's state word becomes 5).
+# Runs on the executable's tables through `MenuKit::exeWord`, the game's generator state from the trace (block 0x334A80:8) and the labels read from the code.
+record on
+row select_course 2533 2638

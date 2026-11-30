@@ -1,0 +1,7 @@
+# Walk W28: the pause of a Duel race (mode 1) and its retire (K8 U6 phase B). As W26 on the mode list's second item (one Right, Start at 2324), Cross every 120 ticks from 2440 to 4240 (the runner's pairing and car
+# pages, the course card), the race handler from the tick the loads end, Start 5000, Down 5180 and 5240 (RETIRE), Cross 5300 (the retire fade, then the page), Cross 5760 (the decision: the leaving fade steps to its
+# end and the Duel handler `0x26D890` ends the pause at 5792, the menu block's state 0xD: the winner's scene).
+# The trace is the menu trace version 2 over ticks 4800 to 6800 (run `k8-u6-r9`; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-r9/menu.kmtr
+
+# Every screen's rows are in W28.d/<screen>.txt (rows only).

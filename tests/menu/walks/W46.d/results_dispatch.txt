@@ -1,0 +1,5 @@
+# The Duel's results of a lost Duel (the records path) (see W46.txt), 5684 to the leave at 5980. Scope and helpers as W42.
+record on
+scope 274018 21FCE8 274108
+helpers 28B990 251240 27FC88 25C7E8 29A370 258CD8 273FA8
+row results_dispatch 5684 5980

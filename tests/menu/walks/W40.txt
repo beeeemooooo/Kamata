@@ -1,0 +1,6 @@
+# Walk W40 (K8 U6): as W39 (the last round of class 0 passed with the career's progress at that class), on through the standings: the loads and the voice bank (state 0xE), the points page with the trophy (0xF), SAVE?
+# (0x10) and the leave to the save (YES). Run k8-u6-h6 = h5's pads and pokes (Cross at 5700, 5800, 5900, 5990) with the bank load `0x2A00D8` logged too (`XF="273FA8:1:0:0:V;2A00D8:3:0:0:W"`); the trace lives in
+# `race-side/` (see W8.txt).
+trace race-side/k8-u6-h6/menu.kmtr
+
+# Every screen's rows are in W40.d/<screen>.txt (rows only).
