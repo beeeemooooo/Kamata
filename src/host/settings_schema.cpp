@@ -67,7 +67,7 @@ const std::vector<Key>& keys() {
       {"display", "vrr", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "vrr is true or false"; return readBool(v, s.vrr); },
        "; true for a variable-refresh (G-Sync, FreeSync) display: pictures are presented on Kamata's own clock (--vrr and --no-vrr win over it).", "false"},
       {"display", "adapter", [](const std::string& v, PlayerSettings& s, std::string&) { s.adapter = v; return true; },
-       "; The graphics adapter, by its number or part of its name; empty: the system's default (--adapter wins over it; --adapter \"\" is the system's).", ""},
+       "; The graphics adapter, by its number or part of its name; empty: the best graphics card that can run Kamata, as Windows ranks them; `adapter = Intel` (or its number) picks a specific card, for example the integrated one to save battery (--adapter wins over it; --adapter \"\" is the empty value).", ""},
       {"display", "frame_latency",
        [](const std::string& v, PlayerSettings& s, std::string& why) {
          why = "frame_latency is auto, 1 or 2";

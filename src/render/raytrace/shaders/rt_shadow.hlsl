@@ -5,6 +5,7 @@
 //
 // The surface's normal comes from the depth around the pixel (there is no normal target), and only where the three pixels of each axis lie on one plane (the relative second difference of their world positions is
 // small: independent of the resolution and the slant); at a silhouette, a crease or the picture's border the pixel is left alone (no shadow) rather than risk a ray that starts inside a body or leaks.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rt_layout.h"
 
 cbuffer Root : register(b0)
@@ -57,8 +58,8 @@ Out untouched()
 
 Out main_ps(float4 position : SV_Position)
 {
-    Texture2D<float> depth = ResourceDescriptorHeap[depthIndex];
-    RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[heapBase + RT_SLOT_TLAS];
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, depthIndex);
+    RaytracingAccelerationStructure tlas = KAMATA_HEAP(Tlas, heapBase + RT_SLOT_TLAS);
     const int2 pixel = int2(position.xy);
     float d0, dx0, dx1, dy0, dy1;
     const float3 p = worldAt(depth, pixel, d0);
@@ -102,7 +103,7 @@ Out main_ps(float4 position : SV_Position)
     Out o = untouched();
     if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
     {
-        StructuredBuffer<uint4> info = ResourceDescriptorHeap[heapBase + RT_SLOT_INFO];
+        StructuredBuffer<uint4> info = KAMATA_HEAP(StructUint4, heapBase + RT_SLOT_INFO);
         const uint kind = info[q.CommittedInstanceIndex()].x;   // RtKind: course 0, car 1, prop 2, scenery 3
         if (kind != 0u)
         {

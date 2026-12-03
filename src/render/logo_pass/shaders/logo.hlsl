@@ -2,6 +2,7 @@
 // The logo is drawn in the game's field of 640 x 224 pixels; the picture it is drawn into is the 640 x 448 screen times a whole number k (each field pixel is k columns and 2k rows), so
 // the root constants carry the factors that take a field place to the picture's pixels. The pixel shader gives the straight colour and alpha the game's draw would; the blend state is the
 // game's (added by the alpha, or over by it) and the alpha channel is replaced by the source's, as the chip writes it.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/logo_pass/logo_layout.h"
 
@@ -61,7 +62,7 @@ float4 main_ps(VsOut i) : SV_Target0
 {
     float4 colour = i.colour;
     if (i.image != LOGO_NO_IMAGE) {
-        Texture2D<float4> picture = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + i.image)];
+        Texture2D<float4> picture = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + i.image));
         const float4 texel = picture.SampleLevel(gPointClamp, i.uv, 0);
         colour *= texel;   // the texture function is a modulate of the colour and of the alpha
     }

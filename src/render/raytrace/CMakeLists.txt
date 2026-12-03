@@ -9,12 +9,12 @@ kamata_sanitize(kamata_render_raytrace)
 kamata_shaders(kamata_render_raytrace
   INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders ${CMAKE_CURRENT_SOURCE_DIR}
   SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/rt_layout.h)
-kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_debug.hlsl main_cs cs_6_6 g_rt_debug_cs)
+kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_debug.hlsl main_cs cs_6_5 g_rt_debug_cs)
 # The look checkpoint's shadow test (K9, docs/status/k9/look-check.md).
 target_sources(kamata_render_raytrace PRIVATE rt_shadow_pass.cpp)
-kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_shadow.hlsl main_vs vs_6_6 g_rt_shadow_vs)
-kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_shadow.hlsl main_ps ps_6_6 g_rt_shadow_ps)
+kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_shadow.hlsl main_vs vs_6_5 g_rt_shadow_vs)
+kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_shadow.hlsl main_ps ps_6_5 g_rt_shadow_ps)
 # The local lights (K9 RT2 part 2; Kamata's addition).
 target_sources(kamata_render_raytrace PRIVATE rt_light_pass.cpp)
-kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_lights.hlsl main_vs vs_6_6 g_rt_lights_vs)
-kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_lights.hlsl main_ps ps_6_6 g_rt_lights_ps)
+kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_lights.hlsl main_vs vs_6_5 g_rt_lights_vs)
+kamata_bake_shader(kamata_render_raytrace ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rt_lights.hlsl main_ps ps_6_5 g_rt_lights_ps)

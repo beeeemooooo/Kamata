@@ -1,7 +1,8 @@
 // Bindless draw: the per-draw data and the texture both come out of the
-// descriptor heap by index (Shader Model 6.6 dynamic resources). The per-draw input
+// descriptor heap by index (the heap arrays of rhi_heap.hlsli). The per-draw input
 // is the draw id, set by a root constant (or by ExecuteIndirect); the other root
 // constant is the heap index where the descriptor set starts.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "caps_layout.h"
 
 struct DrawData {
@@ -9,6 +10,7 @@ struct DrawData {
     uint tex;
     uint pad0, pad1, pad2;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(DrawData);
 
 cbuffer Root : register(b0) { uint drawId; uint heapBase; };
 
@@ -20,7 +22,7 @@ struct VSOut {
 
 VSOut main_vs(uint vid : SV_VertexID)
 {
-    StructuredBuffer<DrawData> dd = ResourceDescriptorHeap[heapBase + CAPS_DRAWDATA_INDEX];
+    StructuredBuffer<DrawData> dd = KAMATA_HEAP(DrawData, heapBase + CAPS_DRAWDATA_INDEX);
     DrawData d = dd[drawId];
     float2 c = float2(vid & 1u, vid >> 1);  // corner 0..1 from the index value
     VSOut o;
@@ -32,7 +34,7 @@ VSOut main_vs(uint vid : SV_VertexID)
 
 float4 main_ps(VSOut i) : SV_Target
 {
-    Texture2D<float4> t = ResourceDescriptorHeap[NonUniformResourceIndex(heapBase + i.tex)];
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(heapBase + i.tex));
     int2 p = min(int2(i.uv * CAPS_IND_TEX_SIZE), int2(CAPS_IND_TEX_SIZE - 1, CAPS_IND_TEX_SIZE - 1));
     return t.Load(int3(p, 0));
 }

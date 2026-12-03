@@ -1,6 +1,7 @@
 // The capability smoke test's renderer-shaped draw: instanced quads into two colour targets with a depth test, a texture reached
 // by heap index and sampled through the static sampler set at a chosen mip. The root constants say where the descriptor set
 // starts in the heap, which instance data and texture to read, and the mip to sample.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "caps_layout.h"
 
@@ -10,6 +11,7 @@ struct InstanceData {
     uint tex;           // texture entry of the set
     uint pad0, pad1;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(InstanceData);
 
 cbuffer Root : register(b0) {
     uint heapBase;
@@ -26,7 +28,7 @@ struct VSOut {
 // `tint` is a per-instance vertex attribute (four bytes as unorm): the colour is multiplied by it.
 VSOut main_vs(uint vid : SV_VertexID, uint inst : SV_InstanceID, float4 tint : COLOR)
 {
-    StructuredBuffer<InstanceData> data = ResourceDescriptorHeap[heapBase + CAPS_INSTANCE_INDEX];
+    StructuredBuffer<InstanceData> data = KAMATA_HEAP(InstanceData, heapBase + CAPS_INSTANCE_INDEX);
     InstanceData d = data[inst];
     float2 c = float2(vid & 1u, vid >> 1);  // corner 0..1 from the index value
     VSOut o;
@@ -44,7 +46,7 @@ struct PSOut {
 
 PSOut main_ps(VSOut i)
 {
-    Texture2D<float4> t = ResourceDescriptorHeap[heapBase + i.tex];
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, heapBase + i.tex);
     PSOut o;
     o.color = t.SampleLevel(gPointClamp, float2(0.5, 0.5), mip) * i.tint;
     o.vector = float2(0.25, -0.5);

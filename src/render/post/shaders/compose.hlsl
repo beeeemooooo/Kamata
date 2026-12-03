@@ -1,5 +1,6 @@
 // The HUD over the resolved picture (docs/behaviour/render-post.md 4): the HUD target is premultiplied (its colour already holds its alpha), so the
 // picture is the HUD's colour plus what it lets through of the scene. The scene is clamped to the display's range here, once.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/post/post_layout.h"
 
@@ -12,8 +13,8 @@ cbuffer Root : register(b0) {
 
 float4 main_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> scene = ResourceDescriptorHeap[gHeapBase + COMPOSE_SLOT_PICTURE + (gPicture & COMPOSE_PICTURE_MASK)];
-    Texture2D<float4> hud = ResourceDescriptorHeap[gHeapBase + COMPOSE_SLOT_HUD];
+    Texture2D<float4> scene = KAMATA_HEAP(Tex2DFloat4, gHeapBase + COMPOSE_SLOT_PICTURE + (gPicture & COMPOSE_PICTURE_MASK));
+    Texture2D<float4> hud = KAMATA_HEAP(Tex2DFloat4, gHeapBase + COMPOSE_SLOT_HUD);
     const int3 at = int3(int2(position.xy) - int2(gOriginX, gOriginY), 0);
     const float4 over = hud.Load(at);
     int3 from = at;

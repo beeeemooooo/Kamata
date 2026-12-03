@@ -1,6 +1,7 @@
 // The glow of the logo's field (docs/behaviour/render-logo.md 2, D505): the nine copies of the picture before, laid over the black picture one after another, each keeping `floor(difference * weight / 128)`.
 // It is `foldGlow` of src/render/logo_pass/plan/logo_glow.h written again for the GPU: the same offsets and order (logo_layout.h), the same conversions (`gameAlphaOfChannel`, `channelOfGameAlpha`, `byteOfUnit`),
 // a shift that rounds down. Nothing is blended by the pipeline: the pixel is the fold, and `render_logo_pass_gpu` compares it with the CPU's exactly.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/logo_pass/logo_layout.h"
 
 cbuffer Root : register(b0) {
@@ -23,7 +24,7 @@ float4 main_vs(uint id : SV_VertexID) : SV_Position
 float4 main_ps(float4 position : SV_Position) : SV_Target0
 {
     static const int kOffset[2 * LOGO_GLOW_COPIES] = LOGO_GLOW_OFFSETS;
-    Texture2D<float4> before = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + gPicture)];
+    Texture2D<float4> before = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + gPicture));
     const int2 pixel = int2(position.xy);
     int3 colour = int3(0, 0, 0);
     int weight = 0;

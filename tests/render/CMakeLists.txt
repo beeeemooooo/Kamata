@@ -56,7 +56,7 @@ target_link_libraries(kamata_reciprocal_sweep_tests PRIVATE kamata_rhi kamata_co
 kamata_warnings(kamata_reciprocal_sweep_tests)
 kamata_sanitize(kamata_reciprocal_sweep_tests)
 kamata_shaders(kamata_reciprocal_sweep_tests INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/src/render/execute/shaders SHARED_HEADERS ${CMAKE_SOURCE_DIR}/src/render/execute/shaders/character_skin_math.hlsli)
-kamata_bake_shader(kamata_reciprocal_sweep_tests ${CMAKE_CURRENT_SOURCE_DIR}/shaders/reciprocal_sweep.hlsl main_cs cs_6_6 g_reciprocal_sweep_cs DXC_ARGS -Gis -denorm preserve)
+kamata_bake_shader(kamata_reciprocal_sweep_tests ${CMAKE_CURRENT_SOURCE_DIR}/shaders/reciprocal_sweep.hlsl main_cs cs_6_5 g_reciprocal_sweep_cs DXC_ARGS -Gis -denorm preserve)
 add_test(NAME render_reciprocal_sweep_gpu COMMAND kamata_reciprocal_sweep_tests)
 set_tests_properties(render_reciprocal_sweep_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS gpu)
 

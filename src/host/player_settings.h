@@ -41,7 +41,7 @@ struct PlayerSettings {
   std::uint32_t windowWidth = kDefaultWindowWidth, windowHeight = kDefaultWindowHeight;
   RateChoice rate = kDefaultRate;                 // host/rate_choice.h: the display's refresh, 60 to 1000 a second, or uncapped; as --rate
   bool vrr = kDefaultVrr;
-  std::string adapter;                  // empty: the system's default
+  std::string adapter;                  // empty: the high-performance adapter (Windows' ranking)
   FrameLatencySetting frameLatency = FrameLatencySetting::Auto;   // auto: 2 under Wine or Proton, else 1 (host/frame_latency_choice.h)
   ViewChoices view;                    // what the race's picture shows beyond the game's: cars at their best detail, a longer draw distance (host/view_choices.h)
   // [graphics] (K9: ray tracing and the anti-aliasing; a run nobody plays has them off whatever they say: host/apply_settings.h)

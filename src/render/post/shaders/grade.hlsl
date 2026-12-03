@@ -1,6 +1,7 @@
 // The opening cinematic's colour grade (docs/behaviour/cinematic.md 3.6; the game's 0x2478C0): each colour channel goes through the tone curve (the game reads the frame's bytes as an 8-bit picture through a 256-entry
 // palette), then three colour words mix the curved channels into the output, added and held to one. `grade_ps` draws the graded colour into the scratch picture; `copy_ps` puts it back over the scene colour,
 // leaving the alpha as it is (the pipeline's write mask).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/post/post_layout.h"
 
 cbuffer Root : register(b0) {
@@ -29,7 +30,7 @@ float curved(float value)
 
 float4 grade_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> colour = ResourceDescriptorHeap[gHeapBase + GRADE_SLOT_COLOUR];
+    Texture2D<float4> colour = KAMATA_HEAP(Tex2DFloat4, gHeapBase + GRADE_SLOT_COLOUR);
     float4 c = colour.Load(int3(int2(position.xy), 0));
     c.rgb = saturate(c.rgb + gFlashAdd);
     c.rgb = c.rgb + (1.0 - c.rgb) * gFlashMix;
@@ -39,6 +40,6 @@ float4 grade_ps(float4 position : SV_Position) : SV_Target0
 
 float4 copy_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> scratch = ResourceDescriptorHeap[gHeapBase + GRADE_SLOT_SCRATCH];
+    Texture2D<float4> scratch = KAMATA_HEAP(Tex2DFloat4, gHeapBase + GRADE_SLOT_SCRATCH);
     return scratch.Load(int3(int2(position.xy), 0));
 }

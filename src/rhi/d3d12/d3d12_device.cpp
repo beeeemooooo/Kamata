@@ -69,7 +69,7 @@ std::vector<HardwareAdapter> hardwareAdapters()
     ComPtr<IDXGIFactory4> dxgi;
     GPU_CHECK(CreateDXGIFactory1(IID_PPV_ARGS(&dxgi)));
     ComPtr<IDXGIAdapter1> adapter;
-    for (UINT i = 0; dxgi->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i)
+    for (UINT i = 0; SUCCEEDED(dxgi->EnumAdapters1(i, &adapter)); ++i)
     {
         DXGI_ADAPTER_DESC1 desc{};
         if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
@@ -88,12 +88,64 @@ std::string lowerCase(std::string s)
     return s;
 }
 
-// A position in Device::adapters(), or a part of an adapter's name (case-insensitive); the system's default adapter (null) when
-// `want` is empty.
+std::string adapterName(const DXGI_ADAPTER_DESC1 &desc)
+{
+    char name[256];
+    WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+    return name;
+}
+
+// A device on the first adapter, in Windows' order of performance (the discrete card of a machine that also has an integrated one first),
+// that can run the renderer: it makes a device and passes requireBindlessHeap (a discrete card of an older generation may lack binding tier 3
+// where the integrated one has it: that machine ran on the integrated one before the ranking). Software adapters are skipped. Throws
+// kUnsupportedAdapter naming every adapter tried and why it was refused. Without IDXGIFactory6 (Windows 10 before 1803) the system's default
+// adapter is used, which is what an older Kamata always did.
+ComPtr<ID3D12Device> createOnBestAdapter()
+{
+    ComPtr<ID3D12Device> device;
+    ComPtr<IDXGIFactory1> dxgi;
+    ComPtr<IDXGIFactory6> dxgi6;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&dxgi))) || FAILED(dxgi.As(&dxgi6)))
+    {
+        GPU_CHECK(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
+        requireBindlessHeap(device.Get());
+        return device;
+    }
+    std::string tried;
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; SUCCEEDED(dxgi6->EnumAdapterByGpuPreference(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter))); ++i)
+    {
+        DXGI_ADAPTER_DESC1 desc{};
+        if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+            continue;
+        const std::string name = adapterName(desc);
+        const HRESULT hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device));
+        if (FAILED(hr))
+        {
+            char why[64];
+            std::snprintf(why, sizeof why, "no Direct3D 12 device (0x%08lX)", static_cast<unsigned long>(hr));
+            tried += (tried.empty() ? "" : "; ") + name + ": " + why;
+            continue;
+        }
+        try
+        {
+            requireBindlessHeap(device.Get());
+            return device;
+        }
+        catch (const Error &e)
+        {
+            tried += (tried.empty() ? "" : "; ") + name + ": " + e.what();
+            device.Reset();
+        }
+    }
+    const std::string message = "no graphics adapter can run Kamata (" + (tried.empty() ? std::string("none found") : tried) + ")";
+    fail(kUnsupportedAdapter, message.c_str(), __FILE__, __LINE__);
+}
+
+// A position in Device::adapters() (which stays DXGI's enumeration order, so a number keeps meaning the same card), or a part of an
+// adapter's name (case-insensitive). Not for an empty `want` (createOnBestAdapter).
 ComPtr<IDXGIAdapter1> chooseAdapter(const std::string &want)
 {
-    if (want.empty())
-        return nullptr;
     const std::vector<HardwareAdapter> all = hardwareAdapters();
     char *end = nullptr;
     const unsigned long index = std::strtoul(want.c_str(), &end, 10);
@@ -128,9 +180,11 @@ ComPtr<ID3D12Device> createDevice(const DeviceOptions &o)
         }
     }
     enableRemovalData(o.gpuCrashReport); // the page-fault data (and, asked for, the breadcrumbs) a lost device is explained with (rhi::Error::lossReport)
+    if (o.adapter.empty())
+        return createOnBestAdapter();
     ComPtr<ID3D12Device> device;
     GPU_CHECK(D3D12CreateDevice(chooseAdapter(o.adapter).Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
-    requireDirectlyIndexedHeaps(device.Get());
+    requireBindlessHeap(device.Get());
     return device;
 }
 
@@ -187,7 +241,7 @@ std::string DeviceImpl::adapterName() const
         return "?";
     const LUID luid = device_->GetAdapterLuid();
     ComPtr<IDXGIAdapter1> adapter;
-    for (UINT i = 0; dxgi->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i)
+    for (UINT i = 0; SUCCEEDED(dxgi->EnumAdapters1(i, &adapter)); ++i)
     {
         DXGI_ADAPTER_DESC1 desc{};
         if (SUCCEEDED(adapter->GetDesc1(&desc)) && std::memcmp(&desc.AdapterLuid, &luid, sizeof(luid)) == 0)

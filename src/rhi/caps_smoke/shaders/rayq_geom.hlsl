@@ -1,6 +1,7 @@
 // Inline ray query (DXR 1.1) that honours the geometry's opaque flag: one vertical ray per grid cell. An opaque triangle is committed by the
 // hardware; a candidate of a non-opaque geometry is committed only when the root constant `acceptNonOpaque` is set. The result is the
 // instance id in the low 16 bits and the geometry index in the next 8, or CAPS_NO_HIT.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "caps_layout.h"
 
 cbuffer Root : register(b0) { uint heapBase; uint acceptNonOpaque; };
@@ -9,8 +10,8 @@ cbuffer Root : register(b0) { uint heapBase; uint acceptNonOpaque; };
 void main_cs(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= CAPS_GRID || id.y >= CAPS_GRID) return;
-    RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[heapBase + CAPS_TLAS_INDEX];
-    RWStructuredBuffer<uint> hit = ResourceDescriptorHeap[heapBase + CAPS_HIT_INDEX];
+    RaytracingAccelerationStructure tlas = KAMATA_HEAP(Tlas, heapBase + CAPS_TLAS_INDEX);
+    RWStructuredBuffer<uint> hit = KAMATA_HEAP(RwStructUint, heapBase + CAPS_HIT_INDEX);
 
     RayDesc r;
     r.Origin = float3(id.x + 0.37, 20.0, id.y + 0.37);

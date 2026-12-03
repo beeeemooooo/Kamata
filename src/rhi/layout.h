@@ -5,9 +5,12 @@
 // rhi/layout.h -- how a shader family sees its resources: the root of a shader, not its textures.
 //
 // Every texture, structured buffer and acceleration structure is reached by an index into the one shader-visible descriptor
-// heap (Shader Model 6.6, `ResourceDescriptorHeap[i]`; Direct3D 12: the root signature flag CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED),
-// so a layout names only what is bound by register: root constants (b#: the indices and per-draw words), and root buffers
-// (a t# or u# by GPU address). Samplers are the fixed set below, the same in every layout.
+// heap (Shader Model 6.5: unbounded descriptor arrays over the heap, one per view type, in the register spaces of
+// rhi/heap_spaces.h and named for HLSL by rhi/shaders/rhi_heap.hlsli; Direct3D 12: one descriptor table that starts at the heap's
+// first descriptor, appended to every root signature by the backend), so a layout names only what is bound by register: root
+// constants (b#: the indices and per-draw words), and root buffers (a t# or u# by GPU address), all in register space 0. The heap
+// table belongs to every layout and is not declared here; it costs kHeapTableDwords of the root budget. Samplers are the fixed
+// set below, the same in every layout.
 //
 // A Layout is plain constexpr data with no API in it, so every backend reads the same thing. Portable C++17.
 #pragma once
@@ -115,6 +118,7 @@ constexpr Param rwBufferParam(uint8_t reg, uint8_t stages = StageAll) // root UA
 
 constexpr uint8_t kMaxRegister = 32;     // registers below this in each class
 constexpr uint32_t kMaxRootDwords = 64;  // a root signature costs 64 DWORDs; root descriptors 2, constants their size
+constexpr uint32_t kHeapTableDwords = 1; // the descriptor table over the heap that every root signature ends with (heap_spaces.h)
 
 // A well-formed layout: within the limits above and no register of one class (b, t, u) used twice. The device checks it
 // when it first builds the layout's root signature.
@@ -123,7 +127,7 @@ constexpr bool valid(const Layout &l)
     if (l.paramCount > kMaxParams)
         return false;
     uint32_t seen[3] = {0, 0, 0};
-    uint32_t dwords = 0;
+    uint32_t dwords = kHeapTableDwords;
     bool ok = true;
     for (uint8_t p = 0; p < l.paramCount; ++p)
     {

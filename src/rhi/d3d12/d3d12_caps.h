@@ -10,9 +10,9 @@
 
 namespace kamata::rhi::d3d12 {
 
-// Throws rhi::Error when `device` cannot reach descriptors by heap index (shader model 6.6 and resource binding tier 3), which
-// every layout of the RHI relies on.
-void requireDirectlyIndexedHeaps(ID3D12Device *device);
+// Throws rhi::Error when `device` cannot reach descriptors by heap index (shader model 6.5 and resource binding tier 3: the
+// unbounded descriptor tables over the heap of rhi/heap_spaces.h need tier 3), which every layout of the RHI relies on.
+void requireBindlessHeap(ID3D12Device *device);
 
 // The capabilities of `device` (`device5`: its raytracing interface, null on a runtime without it; `queue`: the direct queue,
 // for the timestamp frequency); `stencilRef`: what the adapter's report of the shader-written stencil reference is made into. Needs no other state of the device.

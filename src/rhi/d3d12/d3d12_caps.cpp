@@ -26,16 +26,16 @@ int highestShaderModel(ID3D12Device *device)
 
 } // namespace
 
-void requireDirectlyIndexedHeaps(ID3D12Device *device)
+void requireBindlessHeap(ID3D12Device *device)
 {
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     const bool haveOptions = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options));
     const int shaderModel = highestShaderModel(device);
-    if (haveOptions && options.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3 && shaderModel >= 0x66)
+    if (haveOptions && options.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3 && shaderModel >= 0x65)
         return;
     char message[200];
     std::snprintf(message, sizeof message,
-                  "the adapter lacks directly indexed descriptor heaps (needs shader model 6.6, has 0x%X, and resource binding tier 3, has %d)",
+                  "the adapter lacks bindless descriptor heap access (needs shader model 6.5 and resource binding tier 3, has shader model 0x%X and tier %d)",
                   shaderModel, haveOptions ? int(options.ResourceBindingTier) : 0);
     fail(kUnsupportedAdapter, message, __FILE__, __LINE__);
 }

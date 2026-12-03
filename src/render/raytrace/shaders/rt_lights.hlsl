@@ -2,6 +2,7 @@
 // normal of each pixel from the depth (as rt_shadow.hlsl), the lights of the frame's list that reach it (a spot or a point: range, cone, n.L), the strongest few of them, one ray each towards the light: where anything is in
 // the way (the closest hit is a car, a prop, a scenery object or the course) the light's contribution is removed; where nothing is, the picture is multiplied by 1 + the light's contribution (so the surface's own baked colour
 // is kept and a dark one stays dark). The course never shadows itself: a course surface's ray starts off the surface. Where the contribution was removed by a car, a prop or a scenery object the reactive mask is raised.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rt_layout.h"
 
 cbuffer Root : register(b0)
@@ -28,6 +29,7 @@ struct Light
     float3 colour;
     float cosInner;
 };
+KAMATA_HEAP_SRV_ARRAY(StructuredBuffer<Light>, RtLight);
 
 float4 worldPoint(float2 ndc, float depth)
 {
@@ -78,9 +80,9 @@ float reach(Light l, float3 toLightUnit, float d)
 
 Out main_ps(float4 position : SV_Position)
 {
-    Texture2D<float> depth = ResourceDescriptorHeap[depthIndex];
-    RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[heapBase + RT_SLOT_TLAS];
-    StructuredBuffer<Light> lights = ResourceDescriptorHeap[heapBase + RT_SLOT_LIGHTS];
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, depthIndex);
+    RaytracingAccelerationStructure tlas = KAMATA_HEAP(Tlas, heapBase + RT_SLOT_TLAS);
+    StructuredBuffer<Light> lights = KAMATA_HEAP(RtLight, heapBase + RT_SLOT_LIGHTS);
     const int2 pixel = int2(position.xy);
     float d0, dx0, dx1, dy0, dy1;
     const float3 p = worldAt(depth, pixel, d0);
@@ -169,7 +171,7 @@ Out main_ps(float4 position : SV_Position)
     if (found == 0)
         return untouched();
 
-    StructuredBuffer<uint4> info = ResourceDescriptorHeap[heapBase + RT_SLOT_INFO];
+    StructuredBuffer<uint4> info = KAMATA_HEAP(StructUint4, heapBase + RT_SLOT_INFO);
     float3 sum = 0.0;
     float marked = 0.0;
     for (uint k = 0; k < found; ++k)

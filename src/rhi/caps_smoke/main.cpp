@@ -4,7 +4,7 @@
 //   kamata_rhi_caps_smoke [--adapter all|<name part>] [--list] [--iterations N] [--draws N] [--debug]
 //
 // Exit codes: 0 every check that could run passed, 1 a check failed or the device was lost, 77 nothing could run (no hardware
-// adapter, or none with shader model 6.6 and resource binding tier 3). Prints a report to stdout. --debug turns the API's debug layer on (an
+// adapter, or none with shader model 6.5 and resource binding tier 3). Prints a report to stdout. --debug turns the API's debug layer on (an
 // error it reports fails the run; its warnings are printed); the timings of a debug run are not the baselines'.
 #include <algorithm>
 #include <cctype>

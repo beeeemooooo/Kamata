@@ -8,6 +8,8 @@
 
 #include <vector>
 
+#include "rhi/heap_spaces.h"
+
 namespace kamata::rhi::d3d12 {
 namespace {
 
@@ -50,11 +52,35 @@ void fillStaticSamplers(D3D12_STATIC_SAMPLER_DESC (&out)[kStaticSamplerCount], u
     }
 }
 
+// The descriptor ranges of the heap table: one unbounded range per register space of rhi/heap_spaces.h (an SRV range at t0 of its
+// space, a UAV range at u0), every one starting at the first descriptor of the heap, so entry i of each is heap entry i.
+// Unbounded ranges need resource binding tier 3 (d3d12_caps.cpp).
+std::vector<D3D12_DESCRIPTOR_RANGE> heapRanges()
+{
+    std::vector<D3D12_DESCRIPTOR_RANGE> ranges;
+    auto add = [&ranges](D3D12_DESCRIPTOR_RANGE_TYPE type, UINT space) {
+        D3D12_DESCRIPTOR_RANGE r{};
+        r.RangeType = type;
+        r.NumDescriptors = UINT_MAX;
+        r.BaseShaderRegister = 0;
+        r.RegisterSpace = space;
+        r.OffsetInDescriptorsFromTableStart = 0;
+        ranges.push_back(r);
+    };
+#define KAMATA_ADD_SRV_SPACE(Name) add(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, KAMATA_HEAP_SPACE_##Name);
+#define KAMATA_ADD_UAV_SPACE(Name) add(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, KAMATA_HEAP_SPACE_##Name);
+    KAMATA_HEAP_SRV_SPACES(KAMATA_ADD_SRV_SPACE)
+    KAMATA_HEAP_UAV_SPACES(KAMATA_ADD_UAV_SPACE)
+#undef KAMATA_ADD_SRV_SPACE
+#undef KAMATA_ADD_UAV_SPACE
+    return ranges;
+}
+
 } // namespace
 
 ComPtr<ID3DBlob> serializeLayout(const Layout &l, uint32_t anisotropy)
 {
-    std::vector<D3D12_ROOT_PARAMETER> params(l.paramCount);
+    std::vector<D3D12_ROOT_PARAMETER> params(l.paramCount + 1u); // the layout's, then the heap table
     for (uint8_t p = 0; p < l.paramCount; ++p)
     {
         const Param &q = l.params[p];
@@ -78,15 +104,22 @@ ComPtr<ID3DBlob> serializeLayout(const Layout &l, uint32_t anisotropy)
             break;
         }
     }
+    const std::vector<D3D12_DESCRIPTOR_RANGE> ranges = heapRanges();
+    D3D12_ROOT_PARAMETER &table = params[heapTableIndex(l)];
+    table = D3D12_ROOT_PARAMETER{};
+    table.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    table.DescriptorTable.NumDescriptorRanges = UINT(ranges.size());
+    table.DescriptorTable.pDescriptorRanges = ranges.data();
+    table.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     D3D12_STATIC_SAMPLER_DESC samplers[kStaticSamplerCount];
     fillStaticSamplers(samplers, anisotropy);
     D3D12_ROOT_SIGNATURE_DESC rsd{};
-    rsd.NumParameters = l.paramCount;
+    rsd.NumParameters = l.paramCount + 1u;
     rsd.pParameters = params.data();
     rsd.NumStaticSamplers = kStaticSamplerCount;
     rsd.pStaticSamplers = samplers;
-    // Every shader reaches its textures and buffers by index into the shader-visible heap (rhi/layout.h).
-    rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
+    // Every shader reaches its textures and buffers by index into the shader-visible heap, through the table above (rhi/layout.h).
+    rsd.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
     if (l.graphics)
         rsd.Flags |= D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ComPtr<ID3DBlob> blob, errors;

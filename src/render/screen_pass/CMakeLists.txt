@@ -16,5 +16,5 @@ kamata_sanitize(kamata_render_screen_pass)
 kamata_shaders(kamata_render_screen_pass
   INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders
   SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/screen_layout.h ${CMAKE_SOURCE_DIR}/src/rhi/shaders/rhi_samplers.hlsli)
-kamata_bake_shader(kamata_render_screen_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/screen.hlsl main_vs vs_6_6 g_screen_vs)
-kamata_bake_shader(kamata_render_screen_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/screen.hlsl main_ps ps_6_6 g_screen_ps)
+kamata_bake_shader(kamata_render_screen_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/screen.hlsl main_vs vs_6_5 g_screen_vs)
+kamata_bake_shader(kamata_render_screen_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/screen.hlsl main_ps ps_6_5 g_screen_ps)

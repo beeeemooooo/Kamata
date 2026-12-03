@@ -1,5 +1,6 @@
 // The ray-tracing module's check picture (K9 RT1): one primary ray per pixel from the camera into the frame's top-level structure, drawn as the distance to the first hit, the instance hit or the material hit. It is not a
 // feature: it shows that the structure matches the scene, by the same facts the shadows and reflections will trace.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rt_layout.h"
 
 cbuffer Root : register(b0)
@@ -21,6 +22,7 @@ struct RtRowGpu
     uint material;
     uint mesh;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(RtRowGpu);
 struct RtInfoGpu
 {
     uint kind;
@@ -28,6 +30,7 @@ struct RtInfoGpu
     uint part;
     uint firstRow;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(RtInfoGpu);
 
 float4 worldPoint(float2 ndc, float depth)
 {
@@ -55,10 +58,10 @@ float3 kindColour(uint kind)
 {
     if (id.x >= width || id.y >= height)
         return;
-    RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[heapBase + RT_SLOT_TLAS];
-    StructuredBuffer<RtRowGpu> rows = ResourceDescriptorHeap[heapBase + RT_SLOT_ROWS];
-    StructuredBuffer<RtInfoGpu> info = ResourceDescriptorHeap[heapBase + RT_SLOT_INFO];
-    RWTexture2D<float4> output = ResourceDescriptorHeap[heapBase + RT_SLOT_DEBUG];
+    RaytracingAccelerationStructure tlas = KAMATA_HEAP(Tlas, heapBase + RT_SLOT_TLAS);
+    StructuredBuffer<RtRowGpu> rows = KAMATA_HEAP(RtRowGpu, heapBase + RT_SLOT_ROWS);
+    StructuredBuffer<RtInfoGpu> info = KAMATA_HEAP(RtInfoGpu, heapBase + RT_SLOT_INFO);
+    RWTexture2D<float4> output = KAMATA_HEAP(RwTex2DFloat4, heapBase + RT_SLOT_DEBUG);
 
     const float2 ndc = float2((float(id.x) + 0.5) / float(width) * 2.0 - 1.0, 1.0 - (float(id.y) + 0.5) / float(height) * 2.0);
     const float3 nearPoint = worldPoint(ndc, 1.0).xyz; // reversed depth: 1 at the near plane

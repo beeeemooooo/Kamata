@@ -6,9 +6,10 @@
 //  - Coarse virtual interface. One indirect call per command is negligible against the API call it forwards. No
 //    std::function, no allocation and no map lookup per draw: callers keep pipelines in their own cache.
 //  - One binding model. Every texture, structured buffer and acceleration structure lives in a DescriptorSet, a run of
-//    descriptors in the device's one shader-visible heap, and a shader reaches entry `i` of a set as
-//    ResourceDescriptorHeap[set.baseIndex() + i] (Shader Model 6.6 with resource binding tier 3, which Device::create
-//    requires). What a shader needs besides that is bound by register through its Layout (rhi/layout.h): root constants
+//    descriptors in the device's one shader-visible heap, and a shader reaches entry `i` of a set as index
+//    set.baseIndex() + i of the unbounded descriptor arrays of rhi/shaders/rhi_heap.hlsli (Shader Model 6.5 with resource
+//    binding tier 3, which Device::create requires; the backend binds the heap's table with every layout). What a shader
+//    needs besides that is bound by register through its Layout (rhi/layout.h): root constants
 //    (the base index, per-draw words) and root buffers. Samplers are the fixed set of rhi/layout.h, in every layout.
 //  - Explicit passes. beginPass is OMSetRenderTargets on Direct3D 12; a compute dispatch or a copy between passes is legal.
 //  - use() declares what the next command needs of a resource. The backend keeps the per-resource (per-subresource) state and
@@ -192,7 +193,7 @@ struct SubresourceLayout
     uint32_t width = 0, height = 0; // the footprint's size in texels (Direct3D 12: rounded up to the block for BC formats); 0: the mip's
 };
 
-// What the device offers beyond what Device::create requires (shader model 6.6, resource binding tier 3, ExecuteIndirect).
+// What the device offers beyond what Device::create requires (shader model 6.5, resource binding tier 3, ExecuteIndirect).
 struct Caps
 {
     // Inline ray queries against acceleration structures (DXR tier 1.1 or newer): K9's option.
@@ -263,8 +264,8 @@ protected:
 class AccelStruct;
 
 // An array of descriptors in the device's shader-visible heap, written once and reached by shaders as
-// ResourceDescriptorHeap[baseIndex() + entry]. The renderer keeps one set for its texture table and one per pass or
-// resource group; no descriptor is copied at draw time.
+// index baseIndex() + entry of the heap arrays of rhi/shaders/rhi_heap.hlsli. The renderer keeps one set for its texture table
+// and one per pass or resource group; no descriptor is copied at draw time.
 class DescriptorSet : public Object
 {
 public:
@@ -741,7 +742,7 @@ class Device
 {
 public:
     virtual ~Device() = default;
-    // Throws rhi::Error when the adapter cannot do what the renderer needs (shader model 6.6, resource binding tier 3).
+    // Throws rhi::Error when the adapter cannot do what the renderer needs (shader model 6.5, resource binding tier 3).
     static std::unique_ptr<Device> create(Backend b, const DeviceOptions &o);
     // The names of the hardware adapters of the first backend, in enumeration order; a position in the list or a part of a name is a
     // DeviceOptions::adapter.

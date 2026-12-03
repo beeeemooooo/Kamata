@@ -4,7 +4,8 @@
 //
 // rhi/d3d12/d3d12_commands.cpp -- recording. use() keeps the state of every resource (and mip) and batches the transition
 // barriers before the next command that reads or writes; registers are bound by array index into the layout's root signature
-// (d3d12_root_sig.h). Textures and buffers are not bound here: shaders index the shader-visible heap, which bindLayout sets.
+// (d3d12_root_sig.h). Textures and buffers are not bound here: shaders index the shader-visible heap, whose table bindRootSig sets
+// with every root signature.
 #include "rhi/d3d12/d3d12_impl.h"
 #include "rhi/d3d12/d3d12_states.h"
 
@@ -140,9 +141,15 @@ void CommandListImpl::bindRootSig(RootSig *rs)
     if (bound != rs) // another layout of this kind starts with nothing bound; the same one again keeps its bindings
     {
         if (rs->layout.graphics)
+        {
             cl_->SetGraphicsRootSignature(rs->sig.Get());
+            cl_->SetGraphicsRootDescriptorTable(rs->heapTable, shaderHeap_.gpuStart()); // the shaders' view of the heap: set with the signature
+        }
         else
+        {
             cl_->SetComputeRootSignature(rs->sig.Get());
+            cl_->SetComputeRootDescriptorTable(rs->heapTable, shaderHeap_.gpuStart());
+        }
         bound = rs;
     }
     active_ = bound;

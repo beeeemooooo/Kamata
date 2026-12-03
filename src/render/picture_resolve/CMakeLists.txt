@@ -9,5 +9,5 @@ kamata_sanitize(kamata_render_picture_resolve)
 kamata_shaders(kamata_render_picture_resolve
   INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders
   SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/picture_resolve_layout.h ${CMAKE_SOURCE_DIR}/src/render/post/shaders/box_resolve.hlsli)
-kamata_bake_shader(kamata_render_picture_resolve ${CMAKE_CURRENT_SOURCE_DIR}/shaders/picture_resolve.hlsl main_vs vs_6_6 g_picture_resolve_vs)
-kamata_bake_shader(kamata_render_picture_resolve ${CMAKE_CURRENT_SOURCE_DIR}/shaders/picture_resolve.hlsl main_ps ps_6_6 g_picture_resolve_ps)
+kamata_bake_shader(kamata_render_picture_resolve ${CMAKE_CURRENT_SOURCE_DIR}/shaders/picture_resolve.hlsl main_vs vs_6_5 g_picture_resolve_vs)
+kamata_bake_shader(kamata_render_picture_resolve ${CMAKE_CURRENT_SOURCE_DIR}/shaders/picture_resolve.hlsl main_ps ps_6_5 g_picture_resolve_ps)

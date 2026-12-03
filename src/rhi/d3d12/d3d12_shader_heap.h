@@ -24,6 +24,7 @@ public:
 
     ID3D12DescriptorHeap *heap() const { return heap_.Get(); }
     D3D12_CPU_DESCRIPTOR_HANDLE cpu(uint32_t index) const;
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuStart() const { return heap_->GetGPUDescriptorHandleForHeapStart(); } // entry 0: the descriptor table of every root signature starts here
 
 private:
     static constexpr uint32_t kDescriptors = 1u << 18;

@@ -71,7 +71,7 @@ struct RaceOptions {
   bool vrr = kDefaultVrr;              // a variable-refresh panel: Tearing presents on the program's own clock, the rate (or the compositor's period) as the top of its range
   bool noFocusWatch = false;     // --no-focus-watch: a window without input focus does not suspend the run (a measurement run never suspends: `watchFocus`)
   std::string frameLog;          // write the frame log (CSV, render/present/plan/frame_log.h) to this file
-  std::string adapter;           // the graphics adapter, by position or part of its name; empty: the system's default
+  std::string adapter;           // the graphics adapter, by position or part of its name; empty: the high-performance adapter (Windows' ranking)
   bool debug = false;            // the graphics API's debug layer
   bool debugReport = false;      // with it (`--debug-report` sets both): the layer's errors do not end the run; every message is listed at its end (`FlushOnExit`)
   bool gpuCrashReport = false;   // --gpu-crash-report: record the command lists' breadcrumbs for a lost device's report (about 5% of the GPU frame time; the one home of the switch)

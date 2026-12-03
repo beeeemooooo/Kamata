@@ -7,6 +7,7 @@
 //  - selects are ternaries, never max / min / saturate (they differ for NaN and -0), the conversions to integers are written out with their saturation, and the constants are written as bit patterns.
 // This shader is the one sanctioned second copy of `ui::skinPositions`, `skinColours` and `skinEnvironment` (D2000): `host_character_skin_gpu`, `kamatatool character-skin-check` and the start-up check
 // (`host::live::chooseCharacterSkinning`) compare every float with the CPU's. docs/BASELINES.md, "K8 character skinning on the GPU", has the measurements (which variants of it were exact on which GPU).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/execute/character_skin_layout.h"
 
 cbuffer Root : register(b0) { uint heapBase; };
@@ -151,14 +152,14 @@ float3 turnedNormal(ByteAddressBuffer normals, ByteAddressBuffer matrices, ByteA
 
 [numthreads(SKIN_GROUP_SIZE, 1, 1)]
 void main_cs(uint3 group : SV_GroupID, uint index : SV_GroupIndex) {
-  ByteAddressBuffer positions = ResourceDescriptorHeap[heapBase + SKIN_SET_POSITIONS];
-  ByteAddressBuffer normals = ResourceDescriptorHeap[heapBase + SKIN_SET_NORMALS];
-  ByteAddressBuffer weights = ResourceDescriptorHeap[heapBase + SKIN_SET_WEIGHTS];
-  ByteAddressBuffer runs = ResourceDescriptorHeap[heapBase + SKIN_SET_RUNS];
-  ByteAddressBuffer jobs = ResourceDescriptorHeap[heapBase + SKIN_SET_JOBS];
-  ByteAddressBuffer matrices = ResourceDescriptorHeap[heapBase + SKIN_SET_MATRICES];
-  ByteAddressBuffer groups = ResourceDescriptorHeap[heapBase + SKIN_SET_GROUPS];
-  RWByteAddressBuffer table = ResourceDescriptorHeap[heapBase + SKIN_SET_TABLE];
+  ByteAddressBuffer positions = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_POSITIONS);
+  ByteAddressBuffer normals = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_NORMALS);
+  ByteAddressBuffer weights = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_WEIGHTS);
+  ByteAddressBuffer runs = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_RUNS);
+  ByteAddressBuffer jobs = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_JOBS);
+  ByteAddressBuffer matrices = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_MATRICES);
+  ByteAddressBuffer groups = KAMATA_HEAP(ByteBuffer, heapBase + SKIN_SET_GROUPS);
+  RWByteAddressBuffer table = KAMATA_HEAP(RwByteBuffer, heapBase + SKIN_SET_TABLE);
 
   const uint2 g = groups.Load2(group.x * 8);
   const Job job = loadJob(jobs, g.x);

@@ -22,14 +22,14 @@ kamata_shaders(kamata_render_execute
   INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders
   SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/execute_layout.h ${CMAKE_CURRENT_SOURCE_DIR}/character_skin_layout.h ${CMAKE_CURRENT_SOURCE_DIR}/shaders/character_skin_math.hlsli ${CMAKE_SOURCE_DIR}/src/rhi/shaders/rhi_samplers.hlsli)
 # The character's skinning must equal the CPU's float for float: IEEE strictness (no fused multiply-add, no reordering), see the shader's header.
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/character_skin.hlsl main_cs cs_6_6 g_character_skin_cs DXC_ARGS -Gis -denorm preserve)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_6 g_scene_vs)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_6 g_scene_ps)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/character_skin.hlsl main_cs cs_6_5 g_character_skin_cs DXC_ARGS -Gis -denorm preserve)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_5 g_scene_vs)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_ps)
 # K10 draw steps: the same pixel shader writing the stencil reference of its pixel (SV_StencilRef), for a device that allows it (rhi::Caps::shaderStencilRef): a band pair of the pass states is one draw with it.
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_6 g_scene_sref_ps DXC_ARGS -DKAMATA_STENCIL_REF=1)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/background_fill.hlsl main_vs vs_6_6 g_background_fill_vs)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/background_fill.hlsl main_ps ps_6_6 g_background_fill_ps)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_sref_ps DXC_ARGS -DKAMATA_STENCIL_REF=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/background_fill.hlsl main_vs vs_6_5 g_background_fill_vs)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/background_fill.hlsl main_ps ps_6_5 g_background_fill_ps)
 # The look checkpoint's ray-traced reflection variant of the scene shader (K9, docs/status/k9/look-check.md): the same file compiled with KAMATA_RT_REFLECT, used only for a car's environment pass when ray-traced reflections are on.
 set_property(TARGET kamata_render_execute APPEND PROPERTY KAMATA_SHADER_SHARED_HEADERS ${CMAKE_SOURCE_DIR}/src/render/raytrace/shaders/rt_reflect.hlsli ${CMAKE_SOURCE_DIR}/src/render/raytrace/rt_layout.h)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_6 g_scene_rt_vs DXC_ARGS -DKAMATA_RT_REFLECT=1)
-kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_6 g_scene_rt_ps DXC_ARGS -DKAMATA_RT_REFLECT=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_5 g_scene_rt_vs DXC_ARGS -DKAMATA_RT_REFLECT=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_rt_ps DXC_ARGS -DKAMATA_RT_REFLECT=1)

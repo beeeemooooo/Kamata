@@ -1,6 +1,7 @@
 // The picture of a screen outside the race (docs/behaviour/render-screen.md): one instance per primitive of a `ScreenDraw`, six vertices each (two triangles of a strip of four corners), read from a
 // structured buffer. The corners are in the game's screen of 640 x 448; the picture drawn into is that screen times a whole number. The pixel shader gives the straight colour and alpha the game's
 // draw would; the blend state is the game's.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/screen_pass/screen_layout.h"
 
@@ -52,7 +53,7 @@ float4 main_ps(VsOut i) : SV_Target0
 {
     float4 colour = i.colour;
     if (i.image != SCREEN_NO_IMAGE) {
-        Texture2D<float4> picture = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + i.image)];
+        Texture2D<float4> picture = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + i.image));
         const float2 uv = i.stq.xy / i.stq.z;
         const bool smooth = (i.flags & SCREEN_FLAG_LINEAR) != 0;
         const bool tiled = (i.flags & SCREEN_FLAG_REPEAT) != 0;

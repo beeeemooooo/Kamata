@@ -163,8 +163,9 @@ if(KAMATA_BUILD_HOST)
 
   # `kamata` is a windowed program: no terminal of its own (host/live/console.h). `kamata-console` is the same program built as a console one, for a prompt that must wait for it and read its exit code.
   # The manifest: the UTF-8 code page (live/kamata.manifest). The resources: the app icon (live/kamata.rc), which the launch window (live/launch_splash.h) also draws.
-  add_executable(kamata WIN32 main.cpp live/delay_load_hook.cpp live/kamata.manifest live/kamata.rc)
-  add_executable(kamata-console main.cpp live/delay_load_hook.cpp live/kamata.manifest live/kamata.rc)
+  # live/gpu_preference.cpp is in the executables themselves, not in a library: the drivers look for its exports in the exe's table, and a linker may drop an unreferenced object of a static library.
+  add_executable(kamata WIN32 main.cpp live/delay_load_hook.cpp live/gpu_preference.cpp live/kamata.manifest live/kamata.rc)
+  add_executable(kamata-console main.cpp live/delay_load_hook.cpp live/gpu_preference.cpp live/kamata.manifest live/kamata.rc)
   foreach(_kamata_exe kamata kamata-console)
     target_link_libraries(${_kamata_exe} PRIVATE SDL3::SDL3-static kamata_host_live kamata_host_race)
     kamata_warnings(${_kamata_exe})

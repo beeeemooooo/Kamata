@@ -29,6 +29,7 @@ RootSig *RootSigCache::get(const Layout &l)
 
     auto rs = std::make_unique<RootSig>();
     rs->layout = l;
+    rs->heapTable = heapTableIndex(l);
     GPU_CHECK(device_->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&rs->sig)));
     std::memset(rs->constants, -1, sizeof rs->constants);
     std::memset(rs->srv, -1, sizeof rs->srv);

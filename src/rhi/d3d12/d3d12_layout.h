@@ -13,7 +13,11 @@
 
 namespace kamata::rhi::d3d12 {
 
-// The serialized (version 1.0) root signature of a layout; `anisotropy` is what the anisotropic static samplers use.
+// The root parameter of the descriptor table over the shader-visible heap: the one place that says where it is. Every root
+// signature ends with it, after the layout's own parameters (rhi/heap_spaces.h says what it covers).
+inline UINT heapTableIndex(const Layout &l) { return l.paramCount; }
+
+// The serialized (version 1.0) root signature of a layout, with the heap table; `anisotropy` is what the anisotropic static samplers use.
 ComPtr<ID3DBlob> serializeLayout(const Layout &l, uint32_t anisotropy);
 
 } // namespace kamata::rhi::d3d12

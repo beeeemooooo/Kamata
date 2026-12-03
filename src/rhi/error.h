@@ -13,7 +13,7 @@ namespace kamata::rhi {
 // made in the wrong order. (E_FAIL.)
 constexpr long kLimitExceeded = static_cast<long>(0x80004005L);
 
-// The code of a failure of Device::create that says this adapter cannot do what the renderer needs (shader model 6.6 and resource
+// The code of a failure of Device::create that says this adapter cannot do what the renderer needs (shader model 6.5 and resource
 // binding tier 3): a test may skip an adapter for it, and for no other failure. (DXGI_ERROR_UNSUPPORTED.)
 constexpr long kUnsupportedAdapter = static_cast<long>(0x887A0004L);
 

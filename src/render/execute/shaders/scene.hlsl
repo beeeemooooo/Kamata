@@ -1,6 +1,7 @@
 // The renderer's scene shader: the course, the sky, the cars and their shadows, one vertex and one pixel entry, told apart by the draw's mode
 // (render/execute/execute_layout.h). Everything it reads is reached by index in the descriptor set (the base is a root constant): the material table,
 // the transform pairs, the frame constants and the textures. Written for what each surface does (docs/behaviour/render-frontend.md 2 and 5).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/execute/execute_layout.h"
 
@@ -16,11 +17,13 @@ struct MaterialGpu {
     uint cropOrigin;          // the texture cut to the rectangle its draws sample (docs/status/k8/memory.md P1): its corner, x | y << 16, in the whole texture's texels
     uint fullSize;            // the whole texture's width | height << 16; 0: the texture is whole
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(MaterialGpu);
 
 struct TransformGpu {
     row_major float4x4 world;
     row_major float4x4 previousWorld;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(TransformGpu);
 
 struct LitGpu {
     float4 row0, row1, row2;   // M610's rows: a surface's normal in the world times them is the reflected direction
@@ -32,6 +35,7 @@ struct LitGpu {
     float4 lightColour[4];
     float4 ambient;
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(LitGpu);
 
 cbuffer Root : register(b0) {
     uint gHeapBase;
@@ -63,6 +67,7 @@ struct CharacterVertexGpu {
     float4 colour;   // the lit colour over 128
     float2 uv;       // the reflection's coordinates over the pass's size
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(CharacterVertexGpu);
 uint characterSlotOf(float3 rowNormal) { return (uint)rowNormal.x; }
 uint characterFlagsOf(float3 rowNormal) { return (uint)rowNormal.y; }
 
@@ -94,12 +99,12 @@ VSOut main_vs(VSIn v)
         o.carLight = v.colourB;
         return o;
     }
-    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
-    StructuredBuffer<TransformGpu> transforms = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_TRANSFORMS];
-    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
+    StructuredBuffer<TransformGpu> transforms = KAMATA_HEAP(TransformGpu, gHeapBase + SCENE_SLOT_TRANSFORMS);
+    StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
     if (gMode == MODE_CHARACTER) {
         // Only loads and selects, no arithmetic: the floats the rest of the shader sees are the table's (and the row's) own.
-        StructuredBuffer<CharacterVertexGpu> table = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_CHARACTER];
+        StructuredBuffer<CharacterVertexGpu> table = KAMATA_HEAP(CharacterVertexGpu, gHeapBase + SCENE_SLOT_CHARACTER);
         const CharacterVertexGpu entry = table[characterSlotOf(v.normal)];
         const uint flags = characterFlagsOf(v.normal);
         v.position = entry.world.xyz;
@@ -146,7 +151,7 @@ VSOut main_vs(VSIn v)
         if (gMode == MODE_SWEEP) {
             // The turntable sweep (VU0 program 0x60, docs/behaviour/menus/status_report.md, "The turntable sweep"): S = clamp((world (M / scalar)).x + 0.5, -10000, 10000), T from y; the program hands the chip (S, T, 1) times Q, so the chip
             // interpolates them with perspective, as here. Rows 0 and 1 of the draw's constants are the matrix's first two columns. The material clamps the read to the picture's edge.
-            StructuredBuffer<LitGpu> sweepLit = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+            StructuredBuffer<LitGpu> sweepLit = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
             const LitGpu sweep = sweepLit[gLit];
             o.uv = clamp(float2(dot(world, sweep.row0), dot(world, sweep.row1)) + 0.5, -10000.0, 10000.0);
         }
@@ -157,7 +162,7 @@ VSOut main_vs(VSIn v)
     if (gMode == MODE_CAR || gMode == MODE_ENV) {
         // The original's VU0 program lights and reflects each vertex of a car's part (the light as its normal against the car's lights, the direction as the normal as a row times the environment matrix, docs/formats/ENV_MAP.md 6)
         // and the chip interpolates the results: they are computed here, not per pixel (a per-pixel renormalised normal keeps the direction's length across a large triangle, where the game's shortens).
-        StructuredBuffer<LitGpu> litVertex = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+        StructuredBuffer<LitGpu> litVertex = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
         const LitGpu c = litVertex[gLit];
         const float3 n = normalize(o.normal);
         float3 brightness = c.ambient.xyz;
@@ -179,7 +184,7 @@ VSOut main_vs(VSIn v)
 // clamp's axis, or in a helper lane) may be far from the rectangle, where subtracting the corner would round. Selects, not branches (the Deck's SPIR-V, PLAN K11 "Shaders").
 float4 sampleTexture(MaterialGpu m, float2 uv)
 {
-    Texture2D<float4> t = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + m.texture];
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 stored = float2(width, height);
@@ -230,7 +235,7 @@ float3 environmentMap(LitGpu e, float2 xy)
     const float fade = e.map.y;
     float3 colour = float3(0, 0, 0);
     if (e.mode == ENV_MODE_OPEN || e.mode == ENV_MODE_SKY_ONLY) {
-        Texture2D<float4> sky = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + e.skyTexture];
+        Texture2D<float4> sky = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + e.skyTexture);
         colour = sky.SampleLevel(gLinearClamp, p / 256.0, 0).rgb * fade;
         // The scenery objects read the sky picture as it is (docs/behaviour/scenery-objects.md 6: the game's environment list for them is the picture at block 0x1180 itself, not a car's map).
         if (e.mode == ENV_MODE_SKY_ONLY) return colour;
@@ -240,7 +245,7 @@ float3 environmentMap(LitGpu e, float2 xy)
         const float sinLat = sqrt(max(1.0 - cosLat * cosLat, 1e-6));
         const float cosLon = clamp(-q.x / 126.0 / sinLat, -1.0, 1.0);
         const float lat = acos(clamp(cosLat, -1.0, 1.0)), lon = acos(cosLon);
-        Texture2D<float4> strips = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + e.stripTexture];
+        Texture2D<float4> strips = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + e.stripTexture);
         uint width, height, levels;
         strips.GetDimensions(0, width, height, levels);
         const float u = 128.0 * lon / 3.14159265 + e.map.w;
@@ -312,8 +317,8 @@ PSOut overlayOut(float3 rgb)
 
 PSOut haloPixel(VSOut i)
 {
-    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
-    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_DEPTH];
+    ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, gHeapBase + SCENE_SLOT_DEPTH);
     const uint2 size = uint2(fc.Load(FC_RENDER_WIDTH), fc.Load(FC_RENDER_WIDTH + 4));
     const float2 centreGame = i.normal.xy;     // the lamp's centre in the picture's columns and field lines
     const float radius = i.normal.z;           // the disc's radius in columns
@@ -340,8 +345,8 @@ PSOut haloPixel(VSOut i)
 
 PSOut glarePixel(VSOut i)
 {
-    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_DEPTH];
-    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, gHeapBase + SCENE_SLOT_DEPTH);
+    StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
     const float4 texel = sampleTexture(materials[gMaterial], i.uv);
     if (i.pos.z < depth.Load(int3(int2(i.pos.xy), 0))) discard;
     // Modulated by a vertex colour of 255 (the texel twice, held at one), its alpha the texel's times the glare's blink alpha, added to the picture.
@@ -356,12 +361,12 @@ PSOut main_ps(VSOut i)
 {
     if (gMode == MODE_HALO) return haloPixel(i);
     if (gMode == MODE_GLARE) return glarePixel(i);
-    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
-    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
+    ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
+    StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
     const MaterialGpu m = materials[gMaterial];
 
     const bool isCar = gMode == MODE_CAR || gMode == MODE_ENV;
-    StructuredBuffer<LitGpu> lits = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+    StructuredBuffer<LitGpu> lits = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
     const LitGpu lit = lits[isCar ? gLit : 0];
     const bool textured = (m.flags & MAT_TEXTURED) != 0;
     float4 base = i.colour;

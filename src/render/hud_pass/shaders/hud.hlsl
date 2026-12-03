@@ -1,6 +1,7 @@
 // The 2D layer on the HUD target (docs/behaviour/render-layer2d.md): one instance per quad, two triangles each, read from a structured buffer by instance. The layer's space is
 // the game's 640 x 448 screen; its height is the output's and its width four thirds of that, centred in the output's width (render-layer2d.md 2). A quad is turned about its pivot, clockwise on the
 // screen (y down). The pixel shader gives the straight colour and alpha; the blend state premultiplies (render-post.md 4).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/hud_pass/hud_pass_layout.h"
 #define BOX_MAX_TAPS HUDPASS_MAX_BOX_TAPS
@@ -76,7 +77,7 @@ float4 main_ps(VsOut i) : SV_Target0
 {
     float4 colour = i.colour;
     if (i.texture != HUDPASS_NO_TEXTURE) {
-        Texture2D<float4> sheet = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE + i.texture)];
+        Texture2D<float4> sheet = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE + i.texture));
         colour *= (i.filter == HUDPASS_FILTER_POINT) ? sheet.SampleLevel(gPointClamp, i.uv, 0) : sheet.SampleLevel(gLinearClamp, i.uv, 0);   // one mip, and no derivative in a branch
     }
     return colour;
@@ -114,7 +115,7 @@ float4 main_ps_triangle(TriOut i) : SV_Target0
 {
     float4 colour = i.colour;
     if (i.texture != HUDPASS_NO_TEXTURE) {
-        Texture2D<float4> sheet = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE + i.texture)];
+        Texture2D<float4> sheet = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE + i.texture));
         colour *= (i.filter == HUDPASS_FILTER_POINT) ? sheet.SampleLevel(gPointClamp, i.uv, 0) : sheet.SampleLevel(gLinearClamp, i.uv, 0);   // one mip, and no derivative in a branch
     }
     return colour;
@@ -153,6 +154,6 @@ float4 main_vs_resolve(uint id : SV_VertexID) : SV_Position
 
 float4 main_ps_resolve(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> layerPicture = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE)];
+    Texture2D<float4> layerPicture = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE));
     return boxResolveShown(layerPicture, position.xy, gOutputWidth, gOutputHeight, gLayerWidth, hudShownHeight(gOutputWidth, gOutputHeight, gLayerWidth));
 }

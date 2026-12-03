@@ -1,4 +1,5 @@
 // A picture of the game's screen to the output (docs/behaviour/render-screen.md 2): the box resample of the whole 640 x 448 screen times k (`boxResolve`), shown 4:3 and centred (letterboxed on an output narrower than 4:3, D202), black outside.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/picture_resolve/picture_resolve_layout.h"
 #define BOX_MAX_TAPS PICTURE_MAX_BOX_TAPS
 #define BOX_LAYER_ROWS PICTURE_LAYER_ROWS
@@ -21,7 +22,7 @@ float4 main_vs(uint id : SV_VertexID) : SV_Position
 
 float4 main_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> picture = ResourceDescriptorHeap[NonUniformResourceIndex(gPicture)];
+    Texture2D<float4> picture = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gPicture));
     // A filled picture is the resample onto an output `gZoom` times the size, of which this output is the part about the fill's centre line: the box filter stays the size of an output pixel.
     const float2 virtualSize = float2(gOutputWidth, gOutputHeight) * gZoom;
     const float2 offset = float2((virtualSize.x - gOutputWidth) * 0.5, virtualSize.y * (0.5 + (gCentreLine - PICTURE_LAYER_ROWS * 0.5) / PICTURE_LAYER_ROWS) - gOutputHeight * 0.5);

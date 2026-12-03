@@ -70,10 +70,10 @@ foreach(define IN LISTS KAMATA_FSR2_DEFINES)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/d3d12/fsr/fsr2_defines.txt)
 foreach(pass depth_clip reconstruct_previous_depth lock accumulate rcas compute_luminance_pyramid autogen_reactive tcr_autogen)
-  kamata_bake_shader(kamata_rhi ${KAMATA_FSR2_SHADERS}/ffx_fsr2_${pass}_pass.hlsl CS cs_6_6 g_fsr2_${pass}_cs
+  kamata_bake_shader(kamata_rhi ${KAMATA_FSR2_SHADERS}/ffx_fsr2_${pass}_pass.hlsl CS cs_6_5 g_fsr2_${pass}_cs
     DXC_ARGS ${KAMATA_FSR2_DXC_ARGS} -DFFX_FSR2_OPTION_APPLY_SHARPENING=0)
 endforeach()
-kamata_bake_shader(kamata_rhi ${KAMATA_FSR2_SHADERS}/ffx_fsr2_accumulate_pass.hlsl CS cs_6_6 g_fsr2_accumulate_sharpen_cs
+kamata_bake_shader(kamata_rhi ${KAMATA_FSR2_SHADERS}/ffx_fsr2_accumulate_pass.hlsl CS cs_6_5 g_fsr2_accumulate_sharpen_cs
   DXC_ARGS ${KAMATA_FSR2_DXC_ARGS} -DFFX_FSR2_OPTION_APPLY_SHARPENING=1)
 target_sources(kamata_rhi PRIVATE d3d12/fsr/fsr2_shaders.cpp d3d12/fsr/fsr2_upscaler.cpp d3d12/dlss/dlss_upscaler.cpp)
 # DLSS through Streamline (K9 AA2): the headers only (third_party/streamline); NVIDIA's DLLs are loaded at run time from the player's folder and never linked or shipped.
@@ -91,12 +91,12 @@ kamata_sanitize(kamata_rhi_caps_smoke)
 kamata_shaders(kamata_rhi_caps_smoke
   INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke
   SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/caps_layout.h ${CMAKE_CURRENT_SOURCE_DIR}/shaders/rhi_samplers.hlsli)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/scene.hlsl main_vs vs_6_6 g_scene_vs)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/scene.hlsl main_ps ps_6_6 g_scene_ps)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/indirect.hlsl main_vs vs_6_6 g_indirect_vs)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/indirect.hlsl main_ps ps_6_6 g_indirect_ps)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/rayq.hlsl main_cs cs_6_6 g_rayq_cs)
-kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/rayq_geom.hlsl main_cs cs_6_6 g_rayq_geom_cs)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/scene.hlsl main_vs vs_6_5 g_scene_vs)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/scene.hlsl main_ps ps_6_5 g_scene_ps)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/indirect.hlsl main_vs vs_6_5 g_indirect_vs)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/indirect.hlsl main_ps ps_6_5 g_indirect_ps)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/rayq.hlsl main_cs cs_6_5 g_rayq_cs)
+kamata_bake_shader(kamata_rhi_caps_smoke ${CMAKE_CURRENT_SOURCE_DIR}/caps_smoke/shaders/rayq_geom.hlsl main_cs cs_6_5 g_rayq_geom_cs)
 
 # Tracy zones and the profile build: `kamata_profile` (cmake/KamataProfile.cmake).
 target_link_libraries(kamata_rhi PRIVATE kamata_profile)

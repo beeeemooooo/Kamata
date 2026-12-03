@@ -20,6 +20,7 @@ struct RootSig
 {
     Layout layout; // the bindings of the first layout that asked for this root signature (its name is only a label)
     ComPtr<ID3D12RootSignature> sig;
+    UINT heapTable = 0; // the root parameter of the descriptor table over the shader-visible heap (d3d12_layout.h heapTableIndex)
     // Root parameter of a register: [0] constants / [1] root SRV / [2] root UAV by register; -1: none.
     int8_t constants[32], srv[32], uav[32];
 };

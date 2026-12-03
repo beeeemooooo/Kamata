@@ -1,6 +1,7 @@
 // The temporal resolve (docs/behaviour/render-post.md 3): this frame's jittered samples and the last resolved picture, reprojected by the motion vectors
 // and held inside the current neighbourhood, blended with a weight the reactive mask lowers. Display-encoded colour throughout (PLAN 6.2: the blends are
 // done in the game's space), the neighbourhood in YCoCg so that the clip follows the picture's luma.
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/post/post_layout.h"
 
@@ -29,10 +30,10 @@ float3 fromYCoCg(float3 c)
 
 float4 main_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> colour = ResourceDescriptorHeap[gHeapBase + TAA_SLOT_COLOUR];
-    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + TAA_SLOT_DEPTH];
-    Texture2D<float2> motion = ResourceDescriptorHeap[gHeapBase + TAA_SLOT_MOTION];
-    Texture2D<float> reactive = ResourceDescriptorHeap[gHeapBase + TAA_SLOT_REACTIVE];
+    Texture2D<float4> colour = KAMATA_HEAP(Tex2DFloat4, gHeapBase + TAA_SLOT_COLOUR);
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, gHeapBase + TAA_SLOT_DEPTH);
+    Texture2D<float2> motion = KAMATA_HEAP(Tex2DFloat2, gHeapBase + TAA_SLOT_MOTION);
+    Texture2D<float> reactive = KAMATA_HEAP(Tex2DFloat, gHeapBase + TAA_SLOT_REACTIVE);
 
     const int2 size = int2(gWidth, gHeight);
     const int2 pixel = int2(position.xy);
@@ -73,7 +74,7 @@ float4 main_ps(float4 position : SV_Position) : SV_Target0
     const float2 uv = (float2(pixel) + 0.5) / float2(size);
     const float2 historyUv = uv + motion.Load(int3(nearestAt, 0));
     const bool inside = all(historyUv >= 0.0) && all(historyUv <= 1.0);
-    Texture2D<float4> history = ResourceDescriptorHeap[gHeapBase + TAA_SLOT_HISTORY + gHistoryRead];
+    Texture2D<float4> history = KAMATA_HEAP(Tex2DFloat4, gHeapBase + TAA_SLOT_HISTORY + gHistoryRead);
     float3 past = toYCoCg(history.SampleLevel(gLinearClamp, historyUv, 0).rgb);
 
     // Held inside the box of mean +- sigma * spread: towards the mean along the line from it, so the hue is kept.

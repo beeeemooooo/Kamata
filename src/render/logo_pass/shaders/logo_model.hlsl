@@ -2,6 +2,7 @@
 // One instance of the draw is a part's triangles; the vertices are read from a structured buffer (three to a triangle, no index). The base pass lays black at alpha one over the plate and writes the depth (the
 // game's strips sample a black patch); the environment pass adds the glass sphere's picture, read at the vertex's normal in the world and multiplied by the ambient weight, where the plate is the nearest thing
 // (the depth test is "greater or equal" on the base's depth).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "rhi/shaders/rhi_samplers.hlsli"
 #include "render/logo_pass/logo_layout.h"
 
@@ -61,7 +62,7 @@ float4 main_base_ps(VsOut i) : SV_Target0
 
 float4 main_environment_ps(VsOut i) : SV_Target0
 {
-    Texture2D<float4> sphere = ResourceDescriptorHeap[NonUniformResourceIndex(gHeapBase + gImage)];
+    Texture2D<float4> sphere = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + gImage));
     const float2 at = i.farSide > 0.0 ? float2(0.0, 0.0) : (i.reflection + 1.0) * 0.5;
     const float4 texel = sphere.SampleLevel(gLinearClamp, at, 0);
     // The texel times the vertex colour is rounded down to the byte (D505: the glow keeps what this adds, so the level the plate settles at depends on it); the alpha written is the texel's (the vertex alpha is 0x80).

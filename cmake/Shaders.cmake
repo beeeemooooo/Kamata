@@ -6,8 +6,8 @@
 #   kamata_shaders(my_target
 #     INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/shaders        # more -I directories (src/ is always one)
 #     SHARED_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/layout.h)  # every shader of the target depends on these
-#   kamata_bake_shader(my_target ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl main_vs vs_6_6 g_draw_vs)
-#   kamata_bake_shader(my_target ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl main_ps ps_6_6 g_draw_ps)
+#   kamata_bake_shader(my_target ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl main_vs vs_6_5 g_draw_vs)
+#   kamata_bake_shader(my_target ${CMAKE_CURRENT_SOURCE_DIR}/shaders/draw.hlsl main_ps ps_6_5 g_draw_ps)
 #
 # Each entry point becomes a header <varname>.h (a `const unsigned char <varname>[]`) in the target's own output directory,
 # which is added to the target's include path and its sources, so two targets cannot collide on a name and one include path
@@ -39,11 +39,11 @@ function(kamata_shaders target)
   set_target_properties(${target} PROPERTIES
     KAMATA_SHADER_OUT_DIR "${out_dir}"
     KAMATA_SHADER_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/src;${ARG_INCLUDE_DIRS}"
-    KAMATA_SHADER_SHARED_HEADERS "${ARG_SHARED_HEADERS}")
+    KAMATA_SHADER_SHARED_HEADERS "${ARG_SHARED_HEADERS};${CMAKE_SOURCE_DIR}/src/rhi/heap_spaces.h;${CMAKE_SOURCE_DIR}/src/rhi/shaders/rhi_heap.hlsli")
   target_include_directories(${target} PRIVATE "${out_dir}")
 endfunction()
 
-# Bakes one entry point of `hlsl` for `profile` (vs_6_6, ps_6_6, cs_6_6, ...) into <varname>.h and adds it to `target`. `DXC_ARGS <arg>...` after the fixed arguments are more
+# Bakes one entry point of `hlsl` for `profile` (vs_6_5, ps_6_5, cs_6_5, ...) into <varname>.h and adds it to `target`. `DXC_ARGS <arg>...` after the fixed arguments are more
 # arguments for DXC (for example `-Gis`, IEEE strictness: no fused multiply-add and no reordering, for a shader whose floats must equal the CPU's bit for bit).
 function(kamata_bake_shader target hlsl entry profile varname)
   cmake_parse_arguments(PARSE_ARGV 5 ARG "" "" "DXC_ARGS")

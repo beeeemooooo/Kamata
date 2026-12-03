@@ -53,7 +53,7 @@ def find_dxc(given):
 
 def bound(dxc, file, sharpen, scratch):
     listing = scratch / (file + str(sharpen) + ".txt")
-    cmd = [dxc, "-nologo", "-HV", "2021", "-E", "CS", "-T", "cs_6_6", "-Wno-for-redefinition", "-Wno-ambig-lit-shift",
+    cmd = [dxc, "-nologo", "-HV", "2021", "-E", "CS", "-T", "cs_6_5", "-Wno-for-redefinition", "-Wno-ambig-lit-shift",
            *[f"-D{d}" for d in DEFINES], f"-DFFX_FSR2_OPTION_APPLY_SHARPENING={sharpen}", "-I", str(SHADERS), "-Fc", str(listing), str(SHADERS / file)]
     done = subprocess.run(cmd, capture_output=True, text=True)
     if done.returncode != 0:

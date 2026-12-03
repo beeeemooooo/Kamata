@@ -7,6 +7,7 @@
 // copied (playtest 4, 4). On an axis whose cell is one pixel (a column at most 480 rows high, a field row at most 224: at 448 rows only the columns) the grid is the picture along it and the kernel is the
 // original's three bilinear taps at its spacing (the same arithmetic; the rounding to the 16-bit picture between the axes of the old two-pass kernel is not kept). An empty cell (a last cell of less than half
 // a pixel) holds the pixel at its start, clamped to the picture (dof_grid.h).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/post/post_layout.h"
 
 cbuffer Root : register(b0) {
@@ -24,7 +25,7 @@ cbuffer Root : register(b0) {
 
 float4 mask_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float> depth = ResourceDescriptorHeap[gHeapBase + DOF_SLOT_DEPTH];
+    Texture2D<float> depth = KAMATA_HEAP(Tex2DFloat, gHeapBase + DOF_SLOT_DEPTH);
     const float d = depth.Load(int3(int2(position.xy), 0));
     float alpha = 0.0;
     for (uint i = 0; i < gFarCount; ++i) {
@@ -52,7 +53,7 @@ float3 bilinear(Texture2D<float4> picture, float2 at, int2 last)
 // The small picture's texel: the mean of the render pixels whose centres fall in its cell.
 float4 down_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> colour = ResourceDescriptorHeap[gHeapBase + DOF_SLOT_COLOUR];
+    Texture2D<float4> colour = KAMATA_HEAP(Tex2DFloat4, gHeapBase + DOF_SLOT_COLOUR);
     uint w, h;
     colour.GetDimensions(w, h);
     const float2 cell = gCellStep.xy;
@@ -71,7 +72,7 @@ float4 down_ps(float4 position : SV_Position) : SV_Target0
 
 float4 blur_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> grid = ResourceDescriptorHeap[gHeapBase + DOF_SLOT_GRID];
+    Texture2D<float4> grid = KAMATA_HEAP(Tex2DFloat4, gHeapBase + DOF_SLOT_GRID);
     const int2 last = int2(gSmall.xy) - 1;
     const float weights[3] = {0.25, 0.5, 0.25};
     float3 sum = float3(0.0, 0.0, 0.0);
@@ -83,6 +84,6 @@ float4 blur_ps(float4 position : SV_Position) : SV_Target0
 
 float4 up_ps(float4 position : SV_Position) : SV_Target0
 {
-    Texture2D<float4> blurred = ResourceDescriptorHeap[gHeapBase + DOF_SLOT_BLURRED];
+    Texture2D<float4> blurred = KAMATA_HEAP(Tex2DFloat4, gHeapBase + DOF_SLOT_BLURRED);
     return float4(bilinear(blurred, position.xy / gCellStep.xy, int2(gSmall.xy) - 1), 0.0);
 }

@@ -355,7 +355,7 @@ OptionTaken takeWindowOption(Argument& arg, LineState& s) {
   } else if (a == "--frame-log" || a == "--adapter") {
     if (!arg.hasValue) return missingValue(arg);
     (a == "--frame-log" ? o.frameLog : o.adapter) = std::string(value);
-    if (a == "--adapter") s.given.adapter = true;   // --adapter "" is the system's default, over the ini's
+    if (a == "--adapter") s.given.adapter = true;   // --adapter "" is the high-performance adapter, over the ini's
     ++arg.i;
   } else if (a == "--rate") {
     if (!arg.hasValue) return missingValue(arg);

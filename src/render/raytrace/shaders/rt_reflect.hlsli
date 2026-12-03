@@ -12,6 +12,7 @@
 // The texture is read at one level, chosen from a ray cone (the width of the beam where it lands): the pixel's angle and the curvature of the paint (how fast the normal turns from pixel to pixel; a reflection doubles it) spread
 // the beam over the ray's length, and the width over the triangle's uv per world unit gives the texel footprint, so that a far wall is read from a small mip and not from a speckle of its finest texels. A texture that has
 // no mips of its own got them at load when reflections are on (`render::addReflectionMips`).
+#include "rhi/shaders/rhi_heap.hlsli"
 #include "render/raytrace/rt_layout.h"
 
 #define RT_REFLECT_BIAS 1.5            // the ray starts this far along the surface's normal (the world's units)
@@ -28,6 +29,7 @@ struct RtRowGpu
     uint material;
     uint mesh;   // the mesh id in the low 24 bits, the item's table type in the high 8
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(RtRowGpu);
 
 struct RtShadeGpu
 {
@@ -35,6 +37,7 @@ struct RtShadeGpu
     uint3 padding;
     float4 tint[7];   // the table colours of the types 10 to 16 as the game's bytes (alpha over 128)
 };
+KAMATA_HEAP_DECLARE_STRUCTURED(RtShadeGpu);
 
 struct RtSurface
 {
@@ -47,8 +50,8 @@ struct RtSurface
 // The hit triangle's interpolated uv, vertex colour and normal. A geometry row says where its triangles are in the scene's index buffer; the indices are relative to the mesh's first vertex (the row's baseVertex).
 RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycentrics)
 {
-    ByteAddressBuffer vertices = ResourceDescriptorHeap[rtBase + RT_SLOT_VERTICES];
-    ByteAddressBuffer indices = ResourceDescriptorHeap[rtBase + RT_SLOT_INDICES];
+    ByteAddressBuffer vertices = KAMATA_HEAP(ByteBuffer, rtBase + RT_SLOT_VERTICES);
+    ByteAddressBuffer indices = KAMATA_HEAP(ByteBuffer, rtBase + RT_SLOT_INDICES);
     const uint first = (row.firstIndex + primitive * 3u) * 4u;
     const uint3 index = uint3(indices.Load(first), indices.Load(first + 4u), indices.Load(first + 8u));
     const float3 w = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
@@ -78,7 +81,7 @@ RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycent
 // course textures are what makes a mirror speckle).
 float4 rtTap(MaterialGpu m, float2 uv, float level)
 {
-    Texture2D<float4> t = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + m.texture];
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 stored = float2(width, height);
@@ -112,7 +115,7 @@ float4 rtTap(MaterialGpu m, float2 uv, float level)
 // The texture over a footprint of `footprint` world units on a surface of `uvPerWorld` uv per unit: one tap at the level that matches (the texture's last level at most: the course's got a full chain at load).
 float4 rtSampleTexture(MaterialGpu m, float2 uv, float footprint, float uvPerWorld)
 {
-    Texture2D<float4> t = ResourceDescriptorHeap[gHeapBase + SCENE_FIRST_TEXTURE + m.texture];
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 size = m.fullSize != 0u ? float2(m.fullSize & 0xFFFFu, m.fullSize >> 16) : float2(width, height);
@@ -131,8 +134,8 @@ struct RtShaded
 // The hit as the surface's own draw would colour it. `kind`: RtKind (course 0, car 1, prop 2, scenery 3). `normal`: in the world. `footprint`: the beam's width where it lands, in the world's units.
 RtShaded rtShadeHit(uint rtBase, uint kind, uint instance, RtRowGpu row, RtSurface s, float3 worldNormal, float footprint)
 {
-    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
-    StructuredBuffer<uint> materialMap = ResourceDescriptorHeap[rtBase + RT_SLOT_MATERIAL_MAP];   // the animated chains: the picture the frame draws the row's material as
+    StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
+    StructuredBuffer<uint> materialMap = KAMATA_HEAP(StructUint, rtBase + RT_SLOT_MATERIAL_MAP);   // the animated chains: the picture the frame draws the row's material as
     const MaterialGpu m = materials[materialMap[row.material]];
     const bool textured = (m.flags & MAT_TEXTURED) != 0;
     float4 base = s.colour;
@@ -141,7 +144,7 @@ RtShaded rtShadeHit(uint rtBase, uint kind, uint instance, RtRowGpu row, RtSurfa
     if (kind != 0u)
     {
         // A car's, a prop's or a scenery part's block: the table colour where it takes one, then its own light (as main_ps does for a lit draw).
-        StructuredBuffer<RtShadeGpu> shade = ResourceDescriptorHeap[rtBase + RT_SLOT_SHADE];
+        StructuredBuffer<RtShadeGpu> shade = KAMATA_HEAP(RtShadeGpu, rtBase + RT_SLOT_SHADE);
         const RtShadeGpu sh = shade[instance];
         const uint tableType = row.mesh >> 24;
         float4 tint = float4(1, 1, 1, 1);
@@ -156,7 +159,7 @@ RtShaded rtShadeHit(uint rtBase, uint kind, uint instance, RtRowGpu row, RtSurfa
             base.rgb *= tint.rgb;
         if ((m.flags & MAT_LIT) != 0 && sh.lit != 0xFFFFFFFFu)
         {
-            StructuredBuffer<LitGpu> lits = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_LIT];
+            StructuredBuffer<LitGpu> lits = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
             const LitGpu c = lits[sh.lit];
             const float3 n = normalize(worldNormal);
             float3 brightness = c.ambient.xyz;
@@ -183,7 +186,7 @@ RtShaded rtShadeHit(uint rtBase, uint kind, uint instance, RtRowGpu row, RtSurfa
 // The same fog the course uses (main_ps): from the depth the frame says it starts at to the far one, by the view depth of the point (clip w). 1 is no fog; a material the game does not fog is 1.
 float rtFogAmount(float3 world, MaterialGpu m)
 {
-    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
+    ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
     const float4 fog = asfloat(fc.Load4(FC_FOG));
     if (fog.z <= 0.5 || (m.flags & MAT_FOGGED) == 0)
         return 1.0;
@@ -194,11 +197,11 @@ float rtFogAmount(float3 world, MaterialGpu m)
 // One mirror ray from `origin` along `direction`, from a surface owned by `owner` (`rtOwnerOf`: its own car, or scenery part, is not a hit). The beam's width at distance t from the surface is `width0 + spread * t`. true on a hit: the colour (unfaded) and the fog's amount at the hit.
 bool rtMirror(uint rtBase, float3 origin, float3 direction, uint owner, float width0, float spread, out float3 colour, out float fogAmount)
 {
-    RaytracingAccelerationStructure tlas = ResourceDescriptorHeap[rtBase + RT_SLOT_TLAS];
-    StructuredBuffer<RtRowGpu> rows = ResourceDescriptorHeap[rtBase + RT_SLOT_ROWS];
-    StructuredBuffer<MaterialGpu> materials = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_MATERIALS];
-    StructuredBuffer<uint4> info = ResourceDescriptorHeap[rtBase + RT_SLOT_INFO];
-    StructuredBuffer<uint> materialMap = ResourceDescriptorHeap[rtBase + RT_SLOT_MATERIAL_MAP];
+    RaytracingAccelerationStructure tlas = KAMATA_HEAP(Tlas, rtBase + RT_SLOT_TLAS);
+    StructuredBuffer<RtRowGpu> rows = KAMATA_HEAP(RtRowGpu, rtBase + RT_SLOT_ROWS);
+    StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
+    StructuredBuffer<uint4> info = KAMATA_HEAP(StructUint4, rtBase + RT_SLOT_INFO);
+    StructuredBuffer<uint> materialMap = KAMATA_HEAP(StructUint, rtBase + RT_SLOT_MATERIAL_MAP);
     const uint ownerKind = owner >> 30, ownerObject = owner & 0xFFFFu, ownerPart = (owner >> 16) & 0x3FFFu;
     RayDesc ray;
     ray.Origin = origin;
@@ -262,7 +265,7 @@ float3 rtReflection(float3 worldPosition, float3 worldNormal, LitGpu lit, float3
     hit = false;
     if (lit.rtSet == 0u || lit.rtOwner == 0u || farSide)
         return strip;
-    ByteAddressBuffer fc = ResourceDescriptorHeap[gHeapBase + SCENE_SLOT_FRAME];
+    ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
     const float3 camera = asfloat(fc.Load3(FC_CAMERA));
     float3 n = unitNormal;
     const float3 toSurface = worldPosition - camera;
