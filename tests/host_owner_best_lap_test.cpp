@@ -8,7 +8,7 @@
 // The run with 0 is also the K5 gate's "driven finish with lap times" (until the test review of 2026-11-24 the test host_owner_k5_finish, which ran the same recording; its start block holds 0, checked
 // below, so the run is the recording as it is: no lap threshold poked, no idle pads added). src/host/player_race_flow_screen.h, `RaceSession::resultsFacts`; race-flow-host.md 1, 2 and 7: the race
 // screen goes to `Finished` (replay hash 24d0241d8a556f44 since D1090; 0942e4615be7663a in the game's own log of the drive, 5e35e773ef65ee6d after PR 388's flush, see BASELINES "K5 open findings"), and the
-// session holds the facts the game's results read: the place, the three laps and their times. `host_race_finish` (r4 with the threshold at 0, no lap run) cannot give this. The lap times are not pinned there (they are the
+// session holds the facts the game's results read: the place, the three laps and their times. `host_game_results`'s r4 case (the threshold at 0, no lap run) cannot give this. The lap times are not pinned there (they are the
 // owner's driving): present, each above 0, their sum equal to the total and near the race's own time.
 #include <cstdint>
 #include <cstdio>

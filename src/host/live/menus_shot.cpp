@@ -99,7 +99,6 @@ int run(const RaceOptions& options) {
                  .store = setup.store.get(),
                  .sound = sound.value.get(),
                  .textBank = setup.data->textBank.get(),
-                 .readEntry = load::archiveEntryReader(*setup.data->game),
                  .logStates = options.logStates,
                  .turntableFrames = setup.data->turntableFrames.get()});
   const std::uint64_t last = std::max(*options.shot, options.shotList.empty() ? std::uint64_t{0} : *std::max_element(options.shotList.begin(), options.shotList.end()));

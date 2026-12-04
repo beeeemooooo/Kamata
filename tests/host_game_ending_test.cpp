@@ -6,7 +6,6 @@
 //   - Start in the staff roll ends it on that tick, and the next entry starts the set-up again (a second ending of the same session).
 // The walk W41 proves the screens' calls and words against the oracle; this proves the host's wiring. Skipped, never passed, without the disc (exit 77). No window, no device.
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -19,7 +18,6 @@
 #include "host/menu_flow_screen.h"
 #include "assets/menu/ending_art.h"
 #include "host/ending_picture_fill.h"
-#include "view/ending_helpers.h"
 #include "host/menu_sound.h"
 #include "host/menu_layers.h"
 #include "host/menu_run.h"
@@ -72,9 +70,8 @@ int main() {
   auto sound = host::makeMenuSound(host::discPath(options));
   CHECK(sound.ok());
   if (!sound.ok()) return 1;
-  CHECK(!sound.value->hasTrack(view::ending_helpers::kEndingTrack));   // the ending's track is read when the ending starts, not with the menus
   Controls controls;
-  host::MenuFlowScreen menus({.tables = *setup.data->tables, .layers = setup.data->layers.get(), .colours = setup.data->art.colours.words, .record = career::Record{}, .controls = &controls, .quiet = true, .sound = sound.value.get(), .readEntry = load::archiveEntryReader(*setup.data->game)});
+  host::MenuFlowScreen menus({.tables = *setup.data->tables, .layers = setup.data->layers.get(), .colours = setup.data->art.colours.words, .record = career::Record{}, .controls = &controls, .quiet = true, .sound = sound.value.get()});
   core::LibraryRandomStream random{1};
   std::uint64_t tick = 0;
   flow::ScreenContext context{random, flow::ScreenExit::Menus, tick};
@@ -164,15 +161,9 @@ int main() {
       std::printf("\n");
     }
   }
-  std::printf("host_game_ending: the late fill wrote %llu slot sheets (%llu failed); the sound has track 0x17: %d\n", static_cast<unsigned long long>(fillWrites), static_cast<unsigned long long>(slots.failures()),
-              sound.value->hasTrack(view::ending_helpers::kEndingTrack) ? 1 : 0);
+  std::printf("host_game_ending: the late fill wrote %llu slot sheets (%llu failed)\n", static_cast<unsigned long long>(fillWrites), static_cast<unsigned long long>(slots.failures()));
   CHECK(fillWrites > 3 && slots.failures() == 0);   // more pictures than slots passed through the three slots
-  CHECK(sound.value->hasTrack(view::ending_helpers::kEndingTrack));
-  {   // what the track costs the tick that reads it (the entry's read and unpack)
-    const auto began = std::chrono::steady_clock::now();
-    const auto track = setup.data->game->archive().readUnpacked(view::ending_helpers::kEndingTrack - 1);
-    std::printf("host_game_ending: track 0x17's entry: %zu bytes read in %.1f ms\n", track.ok() ? track.value.size() : std::size_t{0}, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
-  }
+  CHECK(sound.value->ignoredByMixer() == 0 && sound.value->failure().empty());   // the ending's track (0x17) played from the disc as the set-up started it: nothing was missing or failed
 
   // The menus' own driver (`MenuRun`, the shot's) with `--screen ending_setup`: the first tick leaves for the ending, whose picture is shown while it runs, and the menus come back after it.
   {

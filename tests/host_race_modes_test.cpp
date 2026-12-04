@@ -16,6 +16,7 @@
 #include "host/race_modes.h"
 #include "host/tick_step.h"
 #include "load/race_selection.h"
+#include "sanitizer_budget.h"
 
 int g_failures = 0;
 
@@ -120,8 +121,18 @@ int main() {
     return g_failures == 0 ? 77 : 1;
   }
   const core::CounterClock clock;
-  for (const Recorded& r : kRecorded) runsFor60Ticks(startOf(r, 3), options, clock);
-  runsFor60Ticks(host::raceStartOfMode(host::raceModes()[0], false, 0, 1), options, clock);
-  runsFor60Ticks(host::raceStartOfMode(host::raceModes()[0], false, 0, 9), options, clock);
+  // Each run is a load (11 s under ASan) and 60 ticks. Under ASan the first row of each mode runs and the variants of a mode (the reverse course, the time of day, the other lap counts) are left out:
+  // they load the same code with other words, which the release presets run.
+  std::string_view lastSlug;
+  for (const Recorded& r : kRecorded) {
+    if (test::kSanitized && r.slug == lastSlug) continue;
+    lastSlug = r.slug;
+    runsFor60Ticks(startOf(r, 3), options, clock);
+  }
+  if (!test::kSanitized) {
+    runsFor60Ticks(host::raceStartOfMode(host::raceModes()[0], false, 0, 1), options, clock);
+    runsFor60Ticks(host::raceStartOfMode(host::raceModes()[0], false, 0, 9), options, clock);
+  }
+  test::announceShortForm("host_race_modes", "the first row of each of the ten modes runs; the reverse, time-of-day and lap-count variants are left out");
   return g_failures == 0 ? 0 : 1;
 }

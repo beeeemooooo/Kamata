@@ -51,10 +51,6 @@ class RaceSound {
   // Appends every voice start of the ticks run from now on to `out`, in order; `out` must outlive the run; nullptr stops it.
   void recordStartsInto(std::vector<VoiceStartRecord>* out) { starts_ = out; }
 
-  // Adds a stream the sound may play from now on (`AudioEngine::addStream`); `key` as `streamKeyOfEntry`.
-  void addStream(std::uint32_t key, std::vector<std::uint8_t> bytes) { engine_.addStream(key, std::move(bytes)); }
-  bool hasStream(std::uint32_t key) const { return engine_.hasStream(key); }
-
   // One tick: `events` are the tick the simulation just ran. Renders its block and makes the report the next tick reads.
   void step(const sim::Events& events);
 
@@ -76,6 +72,8 @@ class RaceSound {
   std::uint64_t hash() const { return engine_.hash(); }
   SoundAdapterCounts unhandled() const { return adapter_.counts(); }
   IgnoredCommands ignored() const { return engine_.ignored(); }
+  std::array<audio::StreamStatus, audio::kStreamSlotCount> streamStates() const { return engine_.streamStates(); }   // what each stream slot plays now
+  std::size_t heldStreamBytes() const { return engine_.heldStreamBytes(); }                                        // the stream bytes kept in memory (clips, not music)
 
   // The end of a run, as lines: ticks and the audio hash; what the adapter did not handle or refused, and what the mixer ignored by cause, each only when it is not zero; the ring's
   // under- and overruns when there is a device.

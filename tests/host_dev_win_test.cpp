@@ -31,6 +31,7 @@
 #include "sim/course_data.h"
 #include "sim/rules_view.h"
 #include "sim/race_outcome.h"
+#include "sanitizer_budget.h"
 
 int g_failures = 0;
 
@@ -110,7 +111,8 @@ int main() {
     core::LibraryRandomStream random{1};
     std::uint64_t tick = 0;
     flow::ScreenContext context{random};
-    const RaceRun ran = run(screen, stage, controls, context, tick, true, sim::kModeRacing, 1500);
+    const RaceRun ran = run(screen, stage, controls, context, tick, true, sim::kModeRacing, test::forSanitized<std::uint64_t>(1500, 1000));   // (ASan: the racing phase starts at about tick 800; 200 ticks of the held key show it does nothing)
+    test::announceShortForm("host_dev_win", "the held key without the option is watched for 200 racing ticks instead of 700");
     std::printf("host_dev_win: without the option: the key pressed %d, %llu ticks, outcome %d\n", ran.pressed ? 1 : 0, static_cast<unsigned long long>(ran.ticks), static_cast<int>(stage.session().outcome()));
     CHECK(ran.pressed);
     CHECK(stage.session().outcome() == sim::RaceOutcome::Running && !stage.devWon() && !failure.any());

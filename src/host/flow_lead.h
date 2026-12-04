@@ -229,7 +229,7 @@ struct FlowLead {
   static bool hasMenus(const FlowParts& parts) { return parts.menuArrival != nullptr; }
   static MenuFlowScreen::Parts menuPartsOf(const MenuParts& parts, PlayerRaces* races, DemoSource* demos, const FlowControls& controls) {
     return {.tables = parts.tables, .layers = &parts.layers, .colours = parts.colours, .record = parts.record, .recordLoaded = parts.recordLoaded, .races = races, .demos = demos, .controls = &controls,
-            .browse = parts.browse, .screen = parts.screen, .store = parts.store, .sound = parts.sound, .textBank = parts.textBank, .readEntry = parts.readEntry, .logStates = parts.logStates, .turntableFrames = parts.turntableFrames};
+            .browse = parts.browse, .screen = parts.screen, .store = parts.store, .sound = parts.sound, .textBank = parts.textBank, .logStates = parts.logStates, .turntableFrames = parts.turntableFrames};
   }
   // The menus' screens over `parts` (the entry calls it once, when the menus are there): the menus, and with races the game's results, the race's pause and the replay's overlay.
   core::Outcome<MenuEntryFlowScreen::Menus> attachMenus(const MenuParts& parts, PlayerRaces* races, DemoSource* demos) {

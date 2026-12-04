@@ -40,13 +40,10 @@ class AudioEngine {
   // Every voice and every stream slot stopped now, with no release (a race left by the pause menu: the simulation does not stop its sound, D1003). One block is rendered and not kept: it joins no hash, no tick count and no ring.
   void silence();
 
-  // Adds a stream the mixer may be told to start from now on (the ending's music, read when the ending starts); on the thread that renders, between two ticks.
-  void addStream(std::uint32_t key, std::vector<std::uint8_t> bytes) { assets_.streams.add(key, std::move(bytes)); }
-  bool hasStream(std::uint32_t key) const { return assets_.streams.has(key); }
-
   std::array<audio::VoiceState, audio::kVoiceCount> voiceStates() const { return mixer_.voiceStates(); }
   std::array<audio::StreamStatus, audio::kStreamSlotCount> streamStates() const { return mixer_.streamStates(); }
   IgnoredCommands ignored() const;
+  std::size_t heldStreamBytes() const { return assets_.streams.heldBytes(); }   // the stream bytes kept in memory (clips): the music is read from the disc as it plays
   const EngineCounts& counts() const { return counts_; }
   std::uint64_t ticks() const { return ticks_; }
   // `audio::hashOutput` over the blocks so far, each seeded with the one before: the audio row of the determinism contract.

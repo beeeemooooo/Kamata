@@ -462,7 +462,7 @@ int browserRun() {
     FakeControls factoryControls;
     career::Record carNumber = career::Record{};
     carNumber.points_unlock_done = 1;   // the main page offers CAR NUMBER (the card of W5e: file byte 0x94)
-    host::MenuFlowScreen factory({.tables = *tables.value, .colours = colours.value.words, .record = carNumber, .recordLoaded = true, .controls = &factoryControls, .screen = "factory", .quiet = true, .readEntry = {}});
+    host::MenuFlowScreen factory({.tables = *tables.value, .colours = colours.value.words, .record = carNumber, .recordLoaded = true, .controls = &factoryControls, .screen = "factory", .quiet = true});
     constexpr ui::menu::Site kInfoLineFromPrelude = 0x24EFE4;
     host::MenuPadDriver driver;
     bool everyFrame = true, sawEditor = false;

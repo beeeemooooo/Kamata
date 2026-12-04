@@ -4,10 +4,8 @@
 
 #include "host/menu_flow_screen.h"
 #include "host/menu_layers.h"
-#include "host/menu_sound.h"
 #include "ui/menu/kit/menu_state.h"
 #include "ui/menu/machine/menu_screen.h"
-#include "view/ending_helpers.h"
 
 namespace kamata::host {
 
@@ -49,8 +47,7 @@ flow::ScreenStatus GameEnding::step(const flow::ScreenInput& input, flow::Screen
   started_ = true;
   lastTick_ = context.tick;
   if (entry) {
-    handler_ = out::kHandlerEndingSetup;   // the runner's state 0x11 wrote 0x60003
-    menus_->loadMusic(view::ending_helpers::kEndingTrack);        // its set-up starts the track: read on the way in, as the game's entry read does
+    handler_ = out::kHandlerEndingSetup;   // the runner's state 0x11 wrote 0x60003 (its set-up starts the ending's track, which the menus' sound reads from the disc as it plays)
   }
   const std::size_t row = handler_ == out::kHandlerEndingSetup ? *setupRow_ : *creditsRow_;
   const ui::menu::MenuResult result = menus_->stepHandler(row, input.pads, handler_, context);

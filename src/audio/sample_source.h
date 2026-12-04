@@ -1,5 +1,5 @@
 #pragma once
-// Where the mixer gets a sample from. The mixer never reads the disc: the host gives it a source over the banks it decoded at load (`BankSamples`, bank_samples.h), a test gives
+// Where the mixer gets a sample from. The host gives the mixer a source over the banks it decoded at load (`BankSamples`, bank_samples.h), a test gives
 // it a few made-up samples.
 #include "assets/sound/sound_sample.h"
 #include "core/sample_ref.h"

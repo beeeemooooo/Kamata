@@ -26,9 +26,6 @@ namespace kamata::host {
 inline constexpr std::uint32_t kCinematicMusicEntry = 0;
 inline constexpr std::uint32_t kCinematicMusicChannels = 2;
 
-// What the flow loads for its music: the archive entry of the cinematic's stream (the screens' music in general is K8's).
-SoundWants flowMusicWants();
-
 // The levels `0x2A1010` gives a music of stream id 1 with the loaded options: the options' level of the id, scaled, through the voice's levels (`0x294038`, given pan, locked, the stream's ramp 2 at its
 // level, the options' stereo word). The ramp is assumed at its level, as the sound's reset leaves it before the race's set-up changes it (docs/behaviour/streams.md 9).
 MusicLevels cinematicMusicLevels(const sim::SoundData& data);

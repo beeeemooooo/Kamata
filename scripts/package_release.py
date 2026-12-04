@@ -46,7 +46,7 @@ PLACEHOLDER = "[PLACEHOLDER: the public repository link is not set. This is a dr
 # The source export: what a top-level entry of the repository is for. Everything not listed is left out.
 SOURCE_TOP_INCLUDE = {"CMakeLists.txt", "CMakePresets.json", "LICENSE", ".gitattributes", ".editorconfig", ".gitignore", "cmake", "src", "tests", "tools", "scripts", "third_party"}
 SOURCE_EXCLUDE_PREFIX = ("tools/study/", "tools/replay_check/", "tools/census/draw/", "scripts/hooks/block_shell_source_edits.py", "scripts/hooks/check_worker_status_updated.py", "scripts/merge_pr.sh", "scripts/hud_compare.ps1",
-                         "scripts/menu_", "scripts/aa_", "scripts/clean_local.cmd")   # private workflow and research: nothing the build or a shipped test needs (tests that name a hook are gated on its file)
+                         "scripts/menu_", "scripts/aa_", "scripts/clean_local.cmd", "scripts/release_check.ps1")   # private workflow and research: nothing the build or a shipped test needs (tests that name a hook are gated on its file)
 GAME_DATA_SUFFIXES = (".bin", ".krpl", ".kotr", ".chd", ".elf", ".iso", ".img", ".pkl", ".pak", ".all", ".irx", ".ico_src")
 NAMES_ON_PURPOSE = {"cmake/forbidden_names.txt", "cmake/CheckSourceNames.cmake", "third_party/PROVENANCE.md"}
 PERSONAL_MARKERS = (b"kag" + b"ig", b"C:" + b"/Users/", b"C:" + b"/dev", b"C:" + bytes([92]) + b"Users" + bytes([92]), b"C:" + bytes([92]) + b"dev")   # written in parts so that this file does not match itself

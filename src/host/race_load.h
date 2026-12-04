@@ -40,7 +40,7 @@ struct LoadTimes {
   core::Nanoseconds total = 0;
 };
 
-// What the screens' music plays from and at what level (`FlowMusic` is made of it): the cinematic's stream in memory, and the levels the options give it.
+// What the screens' music plays from and at what level (`FlowMusic` is made of it): the cinematic's music (read from the disc as it plays), and the levels the options give it.
 struct FlowMusicParts {
   SoundAssets assets;
   MusicLevels levels;
@@ -52,7 +52,7 @@ struct RaceLoad {
   load::GridEntries entries;            // the cars' entries: car i is drawn as `entries[i].model`
   assets::RenderAssets assets;
   assets::HudArt hudArt;                // the HUD of `hudKind`
-  SoundAssets sound;                    // what the mixer plays from: the banks, streams and clips the race's sound tables name (empty when the load was not asked for sound assets: docs/behaviour/audio-host.md 3)
+  SoundAssets sound;                    // what the mixer plays from: the banks and clips the race's sound tables name, and the reader the music streams from (empty when the load was not asked for sound assets: docs/behaviour/audio-host.md 3)
   std::optional<FlowData> flow;         // the data of the screens before the race, when the load was asked for it (the flow's run)
   std::optional<FlowMusicParts> flowMusic;   // the screens' music, when the load was asked for the flow and for sound assets
   LoadTimes times;

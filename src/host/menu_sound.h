@@ -33,18 +33,14 @@
 
 namespace kamata::host {
 
-// What the menus' mixer plays from: the decoded menu banks and the team voice banks, and the music the screens start (`kMenuTracks`).
+// What the menus' mixer plays from in memory: the decoded menu banks and the team voice banks. The music the screens start (the tracks 2 to 5, the Grand Prix standings' 0x15 and 0x16, the ending's 0x17: archive
+// entry `id - 1`, docs/behaviour/streams.md 4) is read from the disc as it plays, whichever it is.
 SoundWants menuSoundWants();
-
-// The tracks the menus' screens start, by id: archive entry `id - 1` (docs/behaviour/streams.md 4). 2 to 5: the opening's, the menus', the car and course select's, the status report's car page; and the race-side
-// results' (they play on the menus' sound, `MenuFlowScreen::stepRaceSide`): 0x15 the Grand Prix standings' points page, 0x16 the leave page (`race::leaveText`). Playtest 4: without the last two the points page
-// was silent. The ending's track `view::ending_helpers::kEndingTrack` (started by its set-up `0x237D78`; K8, docs/status/k8/ending.md) is read when the ending starts (`MenuSound::addTrack`), not with the menus.
-inline constexpr std::array<std::uint32_t, 6> kMenuTracks{2, 3, 4, 5, 0x15, 0x16};
 
 class MenuSound;
 
-// The menus' sound made from the user's game: the tables of the menu banks, the groups of every team's voice bank, and the banks and music streams read and decoded (`menuSoundWants`). Takes a moment (the music is read
-// whole), so it is made with the menus' other data, before the first tick. Fails, saying which step and why.
+// The menus' sound made from the user's game: the tables of the menu banks, the groups of every team's voice bank, and the banks decoded (`menuSoundWants`), with the music streaming from the disc. Made with the
+// menus' other data, before the first tick. Fails, saying which step and why.
 core::Outcome<std::unique_ptr<MenuSound>> makeMenuSound(assets::GameFiles& game, const assets::ExecutableImage& image);
 
 // The same, from the disc at `disc` (a game and its executable opened for this alone, then closed): the windowed run makes it at the start, apart from the menus' pictures, so that the logo and the title
@@ -100,15 +96,6 @@ class MenuSound final : public ScreenSound {
   void stopPair() override;                                                      // 0x2A0558
   void fadeRamp(std::int32_t ramp, std::int32_t frames);                         // 0x299418
   void raiseRamp(std::int32_t ramp, std::int32_t frames);                        // 0x299438
-  // A track the sound was not made with (`view::ending_helpers::kEndingTrack`): its archive entry's bytes, `id - 1` as `kMenuTracks`'. Between ticks.
-  bool hasTrack(std::uint32_t id) {
-    finishBlock();
-    return mixer_.hasStream(streamKeyOfEntry(id - 1));
-  }
-  void addTrack(std::uint32_t id, std::vector<std::uint8_t> bytes) {
-    finishBlock();
-    mixer_.addStream(streamKeyOfEntry(id - 1), std::move(bytes));
-  }
   void musicStart(std::int32_t id, bool paused);                                 // 0x2A1118
   std::int32_t musicQuery();                                                     // 0x2A1008
   std::int32_t musicReady();                                                     // 0x2A1340 (0x298180)

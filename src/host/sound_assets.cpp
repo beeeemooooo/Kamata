@@ -1,19 +1,29 @@
 #include "host/sound_assets.h"
 
+#include <atomic>
+#include <cstdio>
 #include <string>
 #include <utility>
 
 #include "assets/r5_pack.h"
 #include "assets/sound/sound_bank.h"
+#include "host/archive_stream_reader.h"
 
 namespace kamata::host {
 
-void CachedStreams::add(std::uint32_t key, std::vector<std::uint8_t> bytes) { entries_[key] = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes)); }
+void MixerStreams::add(std::uint32_t key, std::vector<std::uint8_t> bytes) { entries_[key] = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes)); }
 
-std::unique_ptr<audio::StreamFeed> CachedStreams::open(std::uint32_t key, std::uint32_t channels) const {
+std::size_t MixerStreams::heldBytes() const {
+  std::size_t total = 0;
+  for (const auto& entry : entries_) total += entry.second->size();
+  return total;
+}
+
+std::unique_ptr<audio::StreamFeed> MixerStreams::open(std::uint32_t key, std::uint32_t channels) const {
   const auto found = entries_.find(key);
-  if (found == entries_.end()) return nullptr;
-  return audio::openDecodedStream(found->second, channels);   // the feed shares the bytes: nothing is copied on the thread that renders
+  if (found != entries_.end()) return audio::openDecodedStream(found->second, channels);   // the feed shares the bytes: nothing is copied on the thread that renders
+  if (reader_ == nullptr || key >= kClipKeyBase) return nullptr;                             // a clip's key is held or it is not there; an archive entry's is read from the disc
+  return audio::openStreamedEntry(reader_, streamKeyToEntry(key), channels);
 }
 
 core::Outcome<SoundAssets> loadSoundAssets(assets::GameFiles& game, const SoundWants& wants) {
@@ -28,10 +38,13 @@ core::Outcome<SoundAssets> loadSoundAssets(assets::GameFiles& game, const SoundW
     if (bank.value.shape != assets::SoundBankEntryShape::Samples) return Result::failure(name + "the entry has no samples");
     out.banks.add(entry, std::move(bank.value.samples));
   }
-  for (const std::uint32_t entry : wants.streams) {
-    auto bytes = game.archive().readUnpacked(entry);
-    if (!bytes.ok()) return Result::failure("sound stream " + std::to_string(entry) + ": " + bytes.error);
-    out.streams.add(streamKeyOfEntry(entry), std::move(bytes.value));
+  if (game.source()) {   // the music: read from the disc as it plays, by a game of the reader's own, opened here on the loader's thread and handed over with the assets
+    auto reader = std::make_shared<ArchiveStreamReader>(*game.source());
+    reader->prepare();
+    out.streams.streamFrom(std::move(reader));
+  } else {
+    static std::atomic_flag said;   // a game made from files has no disc to read the music from: said once
+    if (!said.test_and_set()) std::fprintf(stderr, "sound: the game was not opened from a disc path, so its music streams cannot be read; the music stays silent\n");
   }
   std::map<std::uint32_t, std::vector<std::uint8_t>> packs;   // an entry that holds several clips is read once
   for (std::size_t clip = 0; clip < wants.clips.size(); ++clip) {

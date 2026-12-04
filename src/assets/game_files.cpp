@@ -23,6 +23,7 @@ core::Outcome<std::unique_ptr<GameFiles>> GameFiles::open(const std::filesystem:
   if (!release.ok()) return Result::failure(pathText(disc) + ": " + release.error);
   auto game = fromFiles(std::move(files), *release.value);
   if (!game.ok()) return Result::failure(pathText(disc) + ": " + game.error);
+  game.value->source_ = GameSource{disc, std::vector<std::filesystem::path>(mods.begin(), mods.end())};
   return game;
 }
 

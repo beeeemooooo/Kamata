@@ -77,7 +77,7 @@ kamata_warnings(kamata_host_cinematic)
 kamata_sanitize(kamata_host_cinematic)
 # The sound of a race and of the screens before it (K4 H, docs/behaviour/audio-host.md 1 to 9 and 10): the adapter from the simulation's sound events to the mixer's commands (the one file pair that includes both), the assets
 # the mixer plays from, the engine that renders a tick, the ring to the device and the objects that join them (the race's sound, the flow's music). No SDL, no device: the tests link it, `--headless` runs it.
-add_library(kamata_host_sound STATIC sound_adapter.cpp sound_streams.cpp sound_assets.cpp sound_wants.cpp audio_engine.cpp audio_ring.cpp race_sound.cpp flow_music.cpp)
+add_library(kamata_host_sound STATIC sound_adapter.cpp sound_streams.cpp sound_assets.cpp archive_stream_reader.cpp sound_wants.cpp audio_engine.cpp audio_ring.cpp race_sound.cpp flow_music.cpp)
 target_include_directories(kamata_host_sound PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(kamata_host_sound PUBLIC kamata_audio kamata_sim kamata_assets kamata_core)
 kamata_sim_target(kamata_host_sound)

@@ -24,6 +24,7 @@
 #include "host/sound_wants.h"
 #include "sim/race_music_ids.h"
 #include "sim/spark_burst_log.h"
+#include "sanitizer_budget.h"
 
 int g_failures = 0;
 
@@ -161,16 +162,24 @@ int main() {
   CHECK(prepared.value.sound != nullptr);   // the demo is heard (K8 A2)
   if (prepared.value.sound == nullptr) return 1;
   host::RaceSound& sound = *prepared.value.sound;
-  const Whole a = runWhole(session, sound);
+  // Under ASan this first run stops at tick 1,100 (past the snapshot at tick 999): the end of the demo (the clock, the black fade, the music's stop) is reached by the flow screen's run below, which goes
+  // through all 7,200 ticks too, and the checks that need the end of this run are left out.
+  constexpr std::uint32_t kFirstRunTicks = test::forSanitized<std::uint32_t>(kDemoTicks + 5, 1100);
+  test::announceShortForm("host_demo_race", "the first run stops at tick 1,100 (no end-of-demo fade, clock or music-stop checks); the flow screen's run to the end stays");
+  const Whole a = runWhole(session, sound, kFirstRunTicks);
   if (!a.refusal.empty()) std::printf("refused at tick %u: %s\n", a.ticks, a.refusal.c_str());
-  CHECK(a.refusal.empty() && a.over && a.ticks == kDemoTicks);
+  if (test::kSanitized) {
+    CHECK(a.refusal.empty() && !a.over && a.ticks == kFirstRunTicks);
+  } else {
+    CHECK(a.refusal.empty() && a.over && a.ticks == kDemoTicks);
+  }
   CHECK(a.firstFade.alpha == 127 && a.firstFade.colour == (std::array<std::uint8_t, 3>{255, 255, 255}));
-  CHECK(a.lastFade.alpha == 126 && a.lastFade.colour == (std::array<std::uint8_t, 3>{0, 0, 0}));
+  if (!test::kSanitized) CHECK(a.lastFade.alpha == 126 && a.lastFade.colour == (std::array<std::uint8_t, 3>{0, 0, 0}));
   CHECK(!a.hudEver && a.postedAlways);
   // The demo throws bursts of sparks (8 at most alive in the first demo), and every one ages and goes within the life of 60 ticks: before the fix the demo's race clock (which never counts) was the age's clock, every
   // burst stayed at age 0 for good and the log stayed full (playtest 5: sparks stuck in the middle of the road).
   std::printf("host_demo_race: sparks: %u bursts alive at most, the oldest %u ticks, %u ticks with none alive after the first\n", a.sparkBurstsMax, a.sparkAgeMax, a.sparkFreeTicks);
-  CHECK(a.sparksEver && a.sparkBurstsMax > 0 && a.sparkAgeMax < sim::kSparkBurstLife && a.sparkFreeTicks > 0);
+  CHECK(a.sparksEver && a.sparkBurstsMax > 0 && a.sparkAgeMax < sim::kSparkBurstLife && (test::kSanitized || a.sparkFreeTicks > 0));
 
   // The pop-up lamps (D1090). The status records carry the cars' classes (the oracle's demo snapshots, full-demo-5602: 2 6 4 0 8 2 4 6 0 8, then the end of the list), so that in the tunnel the lamps of the classes 4 and 8
   // come up to their ceilings (the oracle's amounts 0.611 and 0.559 at the attract's tick 5602, the demo's tick 1000) and the cars that have lit lamps have their level at 255; without the class every ceiling was the first row's, 0.
@@ -185,7 +194,7 @@ int main() {
   const host::SoundAdapterCounts unhandled = sound.unhandled();
   std::printf("host_demo_race: %u sound starts, %u of %u blocks loud, mixer ignored %llu, audio hash %016llx\n", a.soundStarts, a.loudBlocks, a.ticks, static_cast<unsigned long long>(ignored.total()),
               static_cast<unsigned long long>(sound.hash()));
-  CHECK(a.soundStarts > 0 && a.loudBlocks > a.ticks / 2);
+  CHECK(a.soundStarts > 0 && (test::kSanitized ? a.loudBlocks > 0 : a.loudBlocks > a.ticks / 2));
   CHECK(ignored.total() == 0);
   CHECK(unhandled.badVoice == 0 && unhandled.badHalf == 0 && unhandled.badStream == 0 && unhandled.startWithoutFields == 0);
 
@@ -195,13 +204,11 @@ int main() {
   std::printf("host_demo_race: music entry %u started at tick %lld (running %d), go at %lld, %u starts, %u stops, the last at %lld\n", a.musicEntry, static_cast<long long>(a.musicStartTick),
               a.musicStartedRunning ? 1 : 0, static_cast<long long>(a.musicRunTick), a.musicStarts, a.musicStops, static_cast<long long>(a.musicStopTick));
   CHECK(a.musicStarts == 1 && a.musicStartTick == 0 && a.musicEntry == 10 && !a.musicStartedRunning && a.musicRunTick == 0);
-  CHECK(a.musicStops == 1 && a.musicStopTick == 7079 + 110);
+  if (!test::kSanitized) CHECK(a.musicStops == 1 && a.musicStopTick == 7079 + 110);
   CHECK(sound.summary().find("a stream playing in 0 blocks") == std::string::npos);
-  {
-    const sim::RaceConfig& config = prepared.value.source.start().config;
-    const host::SoundWants wants = host::soundWantsOf(session.data().sound, config);
-    CHECK(sim::demoMusicId(config) == 11 && std::find(wants.streams.begin(), wants.streams.end(), 10u) != wants.streams.end());
-  }
+  CHECK(sim::demoMusicId(prepared.value.source.start().config) == 11);
+  std::printf("host_demo_race: stream bytes held in memory %zu\n", sound.heldStreamBytes());
+  CHECK(sound.heldStreamBytes() < 4 * 1024 * 1024);   // the race's sound holds no whole music entry: the stream is read from the disc in pieces as it plays
 
   // Starting it over (the restart each entry makes, with the sound started over as the screen does it): the same ticks, bit for bit, and the renderer is told it is a cut (the scene-cut count is larger).
   const view::CutGeneration firstCut = session.current().views[0].sceneCut;
@@ -256,7 +263,7 @@ int main() {
     sim::SimData* const data = loaded.value.data.get();
     // The load made the cars' engines from the line-up (K4 I3): a block of banks for the ten computer cars, and the wants name the bank of each block's first group.
     CHECK(!data->sound.engineBanks.empty());
-    const host::SoundWants wants = host::soundWantsOf(data->sound, start.config);
+    const host::SoundWants wants = host::soundWantsOf(data->sound);
     for (const sim::EngineBank& engine : data->sound.engineBanks) {
       const std::uint32_t bank = data->sound.groups[static_cast<std::size_t>(engine.firstGroup)].sample.bank;
       CHECK(bank != 0 && std::find(wants.banks.begin(), wants.banks.end(), bank) != wants.banks.end());

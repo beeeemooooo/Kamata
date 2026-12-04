@@ -4,7 +4,7 @@ Run with `py -I scripts/select_tests.py`. The tiers and areas are labels that te
 script turns a mode into ctest arguments, and reads the area name rules out of that file (one source of truth).
 
   quick               -L tier-quick                       unit tests and source checks
-  full                no filter                           everything (a preset's own exclusions still apply)
+  full                no filter                           everything (a preset's own label exclusions still apply: no-asan, no-clang, timing)
   area:<a>[,<b>]      quick, plus the data tests of those areas, no gate tests
   changed             the areas that the changed files can reach (git diff against origin/main, plus the working tree)
 
@@ -339,7 +339,7 @@ def selftest():
             failures.append("%s: got %r, wanted %r" % (what, got, want))
 
     for key in ("KAMATA_TIER_DATA_LABELS", "KAMATA_TIER_GATE_LABELS", "KAMATA_TIER_GATE_RULES", "KAMATA_TIER_DATA_RULES",
-                "KAMATA_AREA_RULES", "KAMATA_SMOKE_RULES"):
+                "KAMATA_AREA_RULES", "KAMATA_SMOKE_RULES", "KAMATA_NO_ASAN_RULES", "KAMATA_NO_CLANG_RULES"):
         if not tables.get(key):
             failures.append("TestTiers.cmake: table %s not found or empty" % key)
     if failures:
@@ -401,13 +401,27 @@ def selftest():
     check("host sound", areas(["src/host/sound_adapter.cpp"]), {"host"})
     check("docs plus sim", areas(["docs/x.md", "src/sim/a.h"]), {"sim", "sound"})
     check("quick args", select("quick", "msvc-release", tables, lambda _: None), ["-L", "^tier-quick$"])
-    check("asan keeps its exclusion", select("area:sim", "msvc-asan", tables, lambda _: None)[3], "^(tier-gate|timing)$")
+    check("asan keeps its exclusion", select("area:sim", "msvc-asan", tables, lambda _: None)[3], "^(tier-gate|timing|no-asan)$")
+    check("clang keeps its exclusion", select("area:sim", "clangcl-release", tables, lambda _: None)[3], "^(tier-gate|no-clang)$")
+    check("msvc-release excludes only the gate tier from a selection", select("area:sim", "msvc-release", tables, lambda _: None)[3], "^(tier-gate)$")
     check("extra -LE merges", merge_label_exclude(["-L", "a", "-LE", "^(tier-gate)$"], ["-N", "-LE", "gpu"]),
           (["-L", "a", "-LE", "^(tier-gate)$|gpu"], ["-N"]))
     check("full args", select("full", "msvc-release", tables, lambda _: None), [])
-    check("full keeps asan's exclusion", select("full", "msvc-asan", tables, lambda _: None), ["-LE", "^(timing)$"])
+    check("full keeps asan's exclusion", select("full", "msvc-asan", tables, lambda _: None), ["-LE", "^(timing|no-asan)$"])
+    check("full keeps clang's exclusion", select("full", "clangcl-release", tables, lambda _: None), ["-LE", "^(no-clang)$"])
+    # The per-preset tables: the pixel and survey tests leave ASan, the float hashes stay in clang, the unit tests stay everywhere.
+    def labelled(table, name):
+        return match_rule(tables[table], name) is not None
+    check("asan drops a menu walk", labelled("KAMATA_NO_ASAN_RULES", "menu_walk_W1"), True)
+    check("asan keeps the negative control", labelled("KAMATA_NO_ASAN_RULES", "menu_negative_control"), False)
+    check("asan keeps assets_disc", labelled("KAMATA_NO_ASAN_RULES", "assets_disc"), False)
+    check("asan keeps a host race test", labelled("KAMATA_NO_ASAN_RULES", "host_race_stage_tail"), False)
+    check("asan drops the camera lockstep", labelled("KAMATA_NO_ASAN_RULES", "camera_lockstep_k6_a"), True)
+    check("clang drops an equality pass", labelled("KAMATA_NO_CLANG_RULES", "assets_disc_equality"), True)
+    check("clang keeps the lockstep hashes", labelled("KAMATA_NO_CLANG_RULES", "camera_lockstep"), False)
+    check("clang keeps a unit test", labelled("KAMATA_NO_CLANG_RULES", "car_unit"), False)
     check("a ledger", areas(["docs/ledger/setup-ledger.tsv"]), {"sim"})
-    check("name menu_walk_W1_runner_grand_prix", areas_of_test_name(tables, "menu_walk_W1_runner_grand_prix"), ["menu"])
+    check("name menu_walk_W1", areas_of_test_name(tables, "menu_walk_W1"), ["menu"])
     check("name menu_negative_control", areas_of_test_name(tables, "menu_negative_control"), ["menu"])
     check("name assets_menu_tables", areas_of_test_name(tables, "assets_menu_tables"), ["menu"])
     check("name career_codec", areas_of_test_name(tables, "career_codec"), ["menu"])
@@ -483,10 +497,11 @@ def main(argv):
         code = run_ctest(a.preset, args, extra)
         # After ctest's own summary, so that the last lines of a log cannot be read as a run of the whole suite.
         if a.mode == "full":
-            sys.stderr.write("select_tests: mode full, preset %s: the whole suite of this preset ran.\n" % a.preset)
+            sys.stderr.write("select_tests: mode full, preset %s: every test this preset runs ran (the tests the preset leaves out by label, no-asan or no-clang, "
+                             "run in msvc-release).\n" % a.preset)
         else:
             sys.stderr.write("select_tests: mode %s, preset %s: a SELECTION ran, NOT the whole suite "
-                             "(scripts\\build.cmd msvc-release-v0 full runs it, once per pull request).\n" % (a.mode, a.preset))
+                             "(scripts\\release_check.ps1 runs the three presets in full, once per pull request or batch).\n" % (a.mode, a.preset))
         return code
     print(subprocess.list2cmdline(args))
     return 0

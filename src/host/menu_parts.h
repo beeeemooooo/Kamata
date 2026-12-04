@@ -7,7 +7,6 @@
 #include "career/record.h"
 #include "career/save_store.h"
 #include "host/sound_assets.h"
-#include "load/entry_reader.h"
 
 namespace kamata::host {
 
@@ -33,9 +32,6 @@ struct MenuParts {
   MenuSound* sound = nullptr;                // K8 A1: the menus' sound (null: the sound calls are counted and not played)
   const MenuTextBank* textBank = nullptr;    // K8 H1: the information line's texts
   bool logStates = false;                    // K8 H1: --menus-states
-  // K8: reads an archive entry for the music a screen starts late (the ending's track); empty: none. Called on the tick thread only (`MenuFlowScreen::loadMusic`, from a screen's entry): it reads the menus' own
-  // `MenuData::game`, which is not safe to share between threads and which no other thread reads once the menus are loaded (the scene painter opens a game of its own).
-  load::EntryReader readEntry;
   const MenuCarGate* carGate = nullptr;      // K8 G2: the garage's car loads wait for the scene painter's set (null: they do not wait)
   const TurntableFrames* turntableFrames = nullptr;   // playtest 4: the turntable paths' frame counts (`MenuData::turntableFrames`)
 };

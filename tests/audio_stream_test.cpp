@@ -1,9 +1,11 @@
 // The stream player of src/audio (docs/behaviour/audio-mixer.md 9): a stream pulled block by block plays the same as the whole decode, at its pitch, stops, ends and reports it,
 // picks its channel pair, and the commands of a bad slot or a missing entry are counted. A made-up stream; no byte of the game is in it.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "assets/sound/sample_block.h"
@@ -15,6 +17,7 @@
 #include "audio/stream_source.h"
 #include "check.h"
 #include "core/hash.h"
+#include "core/status.h"
 
 using namespace kamata;
 using namespace kamata::audio;
@@ -280,6 +283,76 @@ void badBytesAndANullSourceAreRefused() {
   CHECK(player.status()[0].state == StreamState::Idle);
 }
 
+// A reader over made-up bytes that counts its reads and can be made to fail from the n-th.
+class CountingReader final : public StreamEntryReader {
+ public:
+  explicit CountingReader(Bytes bytes) : bytes_(std::move(bytes)) {}
+  core::Outcome<std::uint64_t> size(std::uint32_t entry) override {
+    return entry == 1 ? core::Outcome<std::uint64_t>::success(bytes_.size()) : core::Outcome<std::uint64_t>::failure("no such entry");
+  }
+  core::Status read(std::uint32_t, std::uint64_t offset, std::span<std::uint8_t> out) override {
+    ++reads;
+    bytesRead += out.size();
+    if (failFrom != 0 && reads >= failFrom) return core::failed("read refused");
+    if (offset + out.size() > bytes_.size()) return core::failed("past the end");
+    std::copy_n(bytes_.begin() + static_cast<std::ptrdiff_t>(offset), out.size(), out.begin());
+    return core::done();
+  }
+  std::size_t reads = 0, bytesRead = 0, failFrom = 0;
+
+ private:
+  Bytes bytes_;
+};
+
+// The streamed feed gives the very blocks the whole decode gives, reads the entry in pieces of the read-ahead (not all at once, never past the end) and ends where the entry does.
+void streamedFeedMatchesWhole(std::uint32_t channels, std::size_t rows, std::size_t readAheadBytes, std::size_t expectedReads) {
+  const Bytes bytes = makeStream(channels, rows);
+  const assets::StreamPcm whole = assets::decodeWholeStream(bytes, channels).value;
+  auto reader = std::make_shared<CountingReader>(bytes);
+  auto feed = openStreamedEntry(reader, 1, channels, readAheadBytes);
+  CHECK(feed != nullptr && openStreamedEntry(reader, 2, channels, readAheadBytes) == nullptr);
+  if (!feed) return;
+  CHECK(reader->reads == 0);   // opening reads nothing
+  assets::StreamPcm got;
+  got.frames.resize(channels);
+  got.flags.resize(channels);
+  for (;;) {
+    const auto pulled = feed->next(assets::kStreamBlocksPerRun);   // one run per channel per pull, as the player does (its kPullBlocks)
+    CHECK(pulled.ok());
+    if (!pulled.ok() || pulled.value.frames.empty() || pulled.value.frames[0].empty()) break;
+    for (std::uint32_t c = 0; c < channels; ++c) {
+      got.frames[c].insert(got.frames[c].end(), pulled.value.frames[c].begin(), pulled.value.frames[c].end());
+      got.flags[c].insert(got.flags[c].end(), pulled.value.flags[c].begin(), pulled.value.flags[c].end());
+    }
+  }
+  CHECK(got.frames == whole.frames && got.flags == whole.flags && !whole.frames.empty());   // every channel's samples and flags are the whole decode's
+  CHECK(reader->reads == expectedReads && reader->bytesRead == bytes.size());                // each byte read once, in the pieces the read-ahead makes, the last one short
+}
+
+// The streamed feed gives the very blocks the whole decode gives, reads the entry in pieces of the read-ahead (not all at once, never past the end) and ends where the entry does.
+void aStreamedFeedDecodesTheSameInPieces() {
+  streamedFeedMatchesWhole(2, 40, 0x1000, 5);           // 40 rows of 0x200 bytes in pieces of 8 rows
+  streamedFeedMatchesWhole(2, 43, 0x1000, 6);           // the last piece is 3 rows
+  streamedFeedMatchesWhole(1, 25, 0x400, 7);            // mono: rows of 0x100 bytes, pieces of 4 rows, the last one row
+  streamedFeedMatchesWhole(4, 10, 0x1000 + 0x123, 3);   // four channels (rows of 0x400): a read-ahead that is not whole rows is rounded down to 4 rows: 4, 4, 2
+  streamedFeedMatchesWhole(2, 3, 0x10, 3);              // a read-ahead smaller than a row still reads one row at a time
+}
+
+void aStreamedFeedWhoseReadFailsReportsIt() {
+  auto reader = std::make_shared<CountingReader>(makeStream(2, 40));
+  reader->failFrom = 2;
+  auto feed = openStreamedEntry(reader, 1, 2, 0x1000);
+  CHECK(feed != nullptr);
+  if (!feed) return;
+  bool failed = false;
+  for (int pulls = 0; pulls < 200 && !failed; ++pulls) {
+    const auto got = feed->next(assets::kStreamBlocksPerRun);
+    failed = !got.ok();
+    if (got.ok() && (got.value.frames.empty() || got.value.frames[0].empty())) break;
+  }
+  CHECK(failed);
+}
+
 void aFailedStartDoesNotMarkTheReverbUsed() {
   // A start whose entry is missing, with its send on, only counts as missing and plays nothing (that the reverb stays unused is not observable but in its cost).
   TestStreams streams;
@@ -334,6 +407,8 @@ int main() {
   aStartReplacesAndAReverbSendIsHeard();
   aFeedThatFailsEndsItsSlotAndIsCounted();
   badBytesAndANullSourceAreRefused();
+  aStreamedFeedDecodesTheSameInPieces();
+  aStreamedFeedWhoseReadFailsReportsIt();
   aFailedStartDoesNotMarkTheReverbUsed();
   theMixedStreamHashIsStable();
   if (g_failures != 0) {

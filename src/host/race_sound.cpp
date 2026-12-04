@@ -89,6 +89,7 @@ std::string RaceSound::summary() const {
   text += std::string(1, '\n') + commandsLine(engine_.counts());
   if (const std::string n = notHandled(adapter_.counts()); !n.empty()) text += "; not handled: " + n.substr(0, n.size() - 2);
   if (const std::string i = ignoredBy(engine_.ignored()); !i.empty()) text += "; mixer ignored: " + i.substr(0, i.size() - 2);
+  if (engine_.ignored().streamFailed > 0) text += "; a music read from the disc failed: the slot ended, so the stream's progress the simulation read changed and this run is not reproducible";
   if (out_ != nullptr) text += "; device: " + std::to_string(out_->underruns()) + " underruns, " + std::to_string(out_->overruns()) + " overruns";
   return text;
 }

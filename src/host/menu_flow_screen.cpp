@@ -360,16 +360,6 @@ void MenuFlowScreen::endRaceSide() {
 
 // One tick of the registry's screen `row` outside the dispatcher (a race-side screen, an attract-list handler): the sound bracket (`sound`, null for none), the pads, the inputs and the caller's own words
 // (`words`, written after the inputs), the services and the kit, then the unbinds. The picture is the menus' frame again.
-void MenuFlowScreen::loadMusic(std::uint32_t id) {
-  if (parts_.sound == nullptr || !parts_.readEntry || parts_.sound->hasTrack(id)) return;
-  auto bytes = parts_.readEntry(id - 1);
-  if (!bytes.ok()) {
-    note("the music track " + std::to_string(id) + " did not read (" + bytes.error + "); it stays silent");
-    return;
-  }
-  parts_.sound->addTrack(id, std::move(bytes.value));
-}
-
 ui::menu::MenuResult MenuFlowScreen::runScreenTick(std::size_t row, const std::array<flow::PadWords, 2>& pads, flow::ScreenContext& context, MenuSound* sound, const std::function<void()>& words) {
   if (sound != nullptr) {
     sound->bind(&context.random);

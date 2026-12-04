@@ -16,6 +16,7 @@
 #include "host/hash_chain.h"
 #include "host/prepared_race.h"
 #include "load/disc_game.h"
+#include "sanitizer_budget.h"
 
 int g_failures = 0;
 
@@ -23,7 +24,8 @@ using namespace kamata;
 
 namespace {
 
-constexpr std::uint32_t kTicks = 300;
+// The chains are compared with each other (the stage's demo against the direct one), never with a stored hash, so 60 ticks under ASan prove the same equality.
+constexpr std::uint32_t kTicks = test::forSanitized<std::uint32_t>(300, 60);
 
 // The GPU side of the stage with no device: it counts what the stage asks of it, and the staged scenes alive (made on the loader's thread, destroyed wherever the stage frees them).
 class FakeGpu final : public host::SceneGpu {
@@ -75,6 +77,7 @@ std::uint64_t chainOf(host::RaceSession& session, std::uint32_t frameWord) {
 }  // namespace
 
 int main() {
+  test::announceShortForm("host_demo_cycle", "each demo's hash chain covers 60 ticks instead of 300");
   host::RaceOptions options;
   options.threads = 8;
   const std::string disc = host::discPath(options);

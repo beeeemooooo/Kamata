@@ -55,10 +55,10 @@
   "testPresets": [
     { "name": "msvc-debug", "configurePreset": "msvc-debug", "output": { "outputOnFailure": true } },
     { "name": "msvc-release", "configurePreset": "msvc-release", "output": { "outputOnFailure": true } },
-    { "name": "clangcl-release", "configurePreset": "clangcl-release", "output": { "outputOnFailure": true } },
+    { "name": "clangcl-release", "configurePreset": "clangcl-release", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "no-clang" } } },
     { "name": "msvc-profile", "configurePreset": "msvc-profile", "output": { "outputOnFailure": true } },
     { "name": "msvc-release-v0", "configurePreset": "msvc-release-v0", "output": { "outputOnFailure": true } },
     { "name": "clangcl-release-v0", "configurePreset": "clangcl-release-v0", "output": { "outputOnFailure": true } },
-    { "name": "msvc-asan", "configurePreset": "msvc-asan", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "timing" } } }
+    { "name": "msvc-asan", "configurePreset": "msvc-asan", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "timing|no-asan" } } }
   ]
 }

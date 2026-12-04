@@ -5,8 +5,9 @@
 # The disc is the user's and is not in the repository: KAMATA_DISC_FOLDER names the extracted files, KAMATA_DISC_CHD the CHD image.
 # With neither set the test is skipped (ctest shows it as skipped through SKIP_REGULAR_EXPRESSION), never passed.
 # -DPASSES=main (the default; test assets_course_assets_disc, every preset): one pass, the folder on eight threads when there is a folder, else the CHD on four threads.
-# -DPASSES=equality (test assets_course_assets_disc_equality, gate only, not registered under ASan): the passes main leaves out, each asserting the same constants: the folder on one
-# thread, and the CHD on four threads when a CHD is set too. Skipped with KAMATA_SKIP without a folder.
+# -DPASSES=equality (test assets_course_assets_disc_equality, gate only, not registered under ASan): the one pass main leaves out, asserting the same constants: the CHD on four threads
+# (the only CHD run of these two surveys). Skipped with KAMATA_SKIP without a CHD. The folder on one thread is not run (test cleanup 2026-12-04): the thread count's independence
+# is also asserted by assets_disc_equality's one-thread survey, assets_texture_oracle's 1, 2 and 3 thread decodes and assets_geometry_disc_equality.
 if(NOT PASSES)
   set(PASSES main)
 endif()
@@ -22,8 +23,8 @@ if(NOT folder AND NOT chd)
   message("KAMATA_SKIP: set KAMATA_DISC_FOLDER (the extracted disc) and/or KAMATA_DISC_CHD (the CHD image) to run the course assets tests")
   return()
 endif()
-if(PASSES STREQUAL "equality" AND NOT folder)
-  message("KAMATA_SKIP: the equality passes need KAMATA_DISC_FOLDER (the one-thread pass and the comparison with the CHD)")
+if(PASSES STREQUAL "equality" AND NOT chd)
+  message("KAMATA_SKIP: the equality pass reads the CHD: set KAMATA_DISC_CHD")
   return()
 endif()
 
@@ -60,11 +61,7 @@ if(PASSES STREQUAL "main")
     run_tool("animated props of the CHD" animated-props-survey ${chd} --threads 4 ${animated})
   endif()
 else()
-  run_tool("course assets of the folder, one thread" course-assets-survey ${folder} --threads 1 ${expected})
-  run_tool("animated props of the folder, one thread" animated-props-survey ${folder} --threads 1 ${animated})
-  if(chd)
-    run_tool("course assets of the CHD" course-assets-survey ${chd} --threads 4 ${expected})
-    run_tool("animated props of the CHD" animated-props-survey ${chd} --threads 4 ${animated})
-  endif()
+  run_tool("course assets of the CHD" course-assets-survey ${chd} --threads 4 ${expected})
+  run_tool("animated props of the CHD" animated-props-survey ${chd} --threads 4 ${animated})
 endif()
 message(STATUS "course assets tests (${PASSES}) OK")

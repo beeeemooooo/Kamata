@@ -1,9 +1,9 @@
 // kamata_menu_tests: the menus' test module (docs/K8_PLAN.md 3.6). It runs a screen's machine free, from the entry state the oracle's trace holds, under the trace's pad words, and compares what it makes with the
 // trace, tick by tick. No simulation, no disc, no GPU: the trace is data outside git and the executable is read only for the tables the kit takes as data.
 //
-//   kamata_menu_tests --walk W [--screen ID] [--from T --to T] [--first-diff] [--negative-control [--no-race-word-control] | --scene-control] [--list]
+//   kamata_menu_tests --walk W [--screen ID | --except ID,ID] [--from T --to T] [--first-diff] [--negative-control [--no-race-word-control] | --scene-control] [--list]
 //
-// W names a walk's table, tests/menu/walks/W.txt. The traces are under the folder KAMATA_MENU_TRACES; a row whose trace or executable is absent exits 77 (skipped, never passed); one that is there and unreadable
+// W names a walk's table, tests/menu/walks/W.txt; without --screen every row of it runs in this one process (a failing row prints its own line and message, and the run goes on). The traces are under the folder KAMATA_MENU_TRACES; a row whose trace or executable is absent exits 77 (skipped, never passed); one that is there and unreadable
 // exits 2. Exit 0: every row run passed (and for --negative-control, the plain row passed and each changed entry made it fail); 1: a row differs; 2: usage or a bad file.
 #include <algorithm>
 #include <chrono>
@@ -29,14 +29,14 @@ namespace {
 using namespace kamata::menutest;
 
 int usage(const char* why) {
-  std::fprintf(stderr, "kamata_menu_tests: %s\nusage: kamata_menu_tests --walk W [--screen ID] [--from T --to T] [--first-diff] [--negative-control [--no-race-word-control] | --scene-control] [--list]\n", why);
+  std::fprintf(stderr, "kamata_menu_tests: %s\nusage: kamata_menu_tests --walk W [--screen ID | --except ID,ID] [--from T --to T] [--first-diff] [--negative-control [--no-race-word-control] | --scene-control] [--list]\n", why);
   return 2;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string walkName, screen;
+  std::string walkName, screen, except;
   std::uint32_t from = 0, to = 0;
   bool haveFrom = false, haveTo = false, negative = false, sceneOnly = false, noRaceWord = false, list = false;
   for (int i = 1; i < argc; ++i) {
@@ -45,6 +45,7 @@ int main(int argc, char** argv) {
     else if (a == "--screen" && i + 1 < argc) screen = argv[++i];
     else if (a == "--from" && i + 1 < argc) from = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10)), haveFrom = true;
     else if (a == "--to" && i + 1 < argc) to = static_cast<std::uint32_t>(std::strtoul(argv[++i], nullptr, 10)), haveTo = true;
+    else if (a == "--except" && i + 1 < argc) except = std::string(",") + argv[++i] + ",";   // screens a whole-walk run leaves out (the CMake file says which and why)
     else if (a == "--first-diff") continue;   // the first difference is always what a failing row prints
     else if (a == "--negative-control") negative = true;
     else if (a == "--scene-control") negative = sceneOnly = true;
@@ -87,6 +88,7 @@ int main(int argc, char** argv) {
   int failures = 0, ran = 0, skipped = 0;
   for (const WalkRow& row : walk.rows) {
     if (!screen.empty() && row.screen != screen) continue;
+    if (!except.empty() && except.find("," + row.screen + ",") != std::string::npos) continue;
     RunOptions options;
     std::string skipWhy;
     if (!optionsOfRow(row, options, skipWhy)) {

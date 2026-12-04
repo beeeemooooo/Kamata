@@ -49,7 +49,7 @@ set(KAMATA_TIER_GATE_RULES
 # Names that are tier-data although they carry none of the data labels: heavy, or reading files outside the build tree.
 set(KAMATA_TIER_DATA_RULES
   "data ^career_real_saves$"         # reads the owner's saves from files outside the build tree (K8 C1a)
-  "data ^v0_"                        # the V0 harness (Fukami's generated code, preset -v0 only)
+  "data ^v0_"                        # the V0 harness (Fukami's generated code, KAMATA_FUKAMI_DIR only; no check runs it since 2026-12-04: Kamata is standalone)
   "data ^v1_"                        # lockstep and load comparison against the oracle's data
   "data _v0$"
   "data _lockstep"                   # lockstep tests (camera, select, cull, cinematic, facts, trails)
@@ -82,7 +82,7 @@ set(KAMATA_AREA_RULES
   "load,sim ^v1_load"                                          # the loader against the oracle's own load (v1_load, v1_load_dumps, v1_load_k6)
   "host,sim ^v1_replay_k6$"                                    # a replay file per K6 recording through kamata --race
   "sim ^v0_|^v1_|_v0$|_lockstep|^v4_"
-  "tools ^kamatatool_cli$|^kamatatool_draw_range$|^trail_cli$|^perf_cli$|^layering_selftest$"
+  "tools ^kamatatool_cli$|^trail_cli$|^perf_cli$|^layering_selftest$"
 )
 
 # --- Smoke rules -------------------------------------------------------------------------------------------------------------
@@ -92,16 +92,50 @@ set(KAMATA_AREA_RULES
 set(KAMATA_SMOKE_RULES
   "smoke ^assets_disc$"                                        # the whole archive surveyed once
   "smoke ^load_disc$"                                          # every course and race table loaded
-  "smoke ^v1_load$|^v1_course$|^v1_race_replay$"               # the loader's output against the oracle, a race replayed (preset -v0)
-  "smoke ^camera_lockstep$|^select_lockstep_race$"             # the simulation's facts against the oracle's, in every preset
+  "smoke ^v1_load$|^v1_course$|^v1_race_replay$"               # the loader's output against the oracle, a race replayed (KAMATA_FUKAMI_DIR only; no check sets it since 2026-12-04)
+  "smoke ^camera_lockstep$|^select_lockstep_race$"             # the simulation's facts against the oracle's (not under ASan: no-asan; ASan's `changed` runs the host's smoke tests instead)
   "smoke ^v4_sound_readback_r4$"                               # r4's sound through the host's own path
   "smoke ^v7_stream_stable$|^render_execute_gpu$"              # the command stream's hash; a frame on the GPU
   "smoke ^host_attract_timeline$"                              # the flow's screens in order over the disc
   "smoke ^menu_negative_control$"                              # the main menu's machine against the oracle's trace, then its perturbations (the menus' module; W1 main_menu's row has no test of its own)
 )
 
+# --- Per-preset exclusions ---------------------------------------------------------------------------------------------------
+# msvc-release runs every test once. The second compiler and the sanitiser only add something to the tests whose result they can change, so the rest carry a label that the
+# preset's test filter excludes (CMakePresets.json: msvc-asan excludes `timing|no-asan`, clangcl-release `no-clang`; test cleanup 2026-12-04, local/test-review.md 1.3).
+# The tier-quick unit tests are in no table: they run in every preset (assets_gs_bulk_unit, 16 to 52 s, is one of them: the review's cut for it is a smaller random count, not an exclusion). A rule here is "<label> <regex>" and the label is the table's own (the first word is kept for the shared format).
+
+# What a memory-error checker cannot see: pictures and shader maths on the GPU, footage, integer surveys of the disc's bytes (the decoders still run under ASan through assets_disc,
+# assets_geometry_disc, load_disc and every host test that loads a race), the menus' machines against the oracle's traces (13 menu_*_unit tests, menu_negative_control and the host_game_*
+# tests keep them), float hashes of runs that the host race tests run under ASan too, and timings.
+set(KAMATA_NO_ASAN_RULES
+  "no-asan ^menu_walk_"                                         # one process per walk of the menus' tables
+  "no-asan ^menu_scene_control_|^menu_negative_control_"        # the controls of single rows (menu_negative_control, the smoke test, stays)
+  "no-asan ^menus_v5$"                                          # the menus' picture against the oracle's frames
+  "no-asan ^render_reciprocal_sweep_gpu$"                       # the skin shader's division over every float: adapter maths
+  "no-asan ^host_menu_pixel_pins$|^host_rt_(lighting|mips)_shot$|^host_menu_sheen_shot$"   # pixel hashes of the adapter's rasteriser
+  "no-asan ^assets_course_assets_disc$|^assets_hud_disc$|^assets_texture_oracle$|^assets_menu_disc$|^scenery_disc$|^flyover_courses_disc$"   # surveys of the disc's bytes
+  "no-asan ^load_whole_time$"                                   # a timing of the loader
+  "no-asan ^v7_stream_stable$|^v4_sound_.*_r4$|^v4_cinematic_music_r4$"   # hashes of float output
+  "no-asan ^host_flow_owner_career$"                            # the whole flow to round 2 with the owner's drive, as host_flow_second_race runs it (125 s under ASan); the owner-career preset and music choice are checked in the release presets
+  "no-asan ^(camera|demo_camera|select|wheel)_lockstep"        # the simulation against the oracle's traces: the host race tests run the same code under ASan
+)
+
+# What a second compiler cannot change: integer and byte surveys, the passes that only repeat a survey on another thread count or source, the menus' state machines, pixels, windowed
+# runs and stage checks without float output of their own. The float hashes (lockstep, v4_*, v7_*, host_split_hash, host_race_*) stay.
+set(KAMATA_NO_CLANG_RULES
+  "no-clang _equality$"                                         # thread-count and CHD-versus-folder passes
+  "no-clang ^menu_walk_|^menu_scene_control_|^menu_negative_control_"
+  "no-clang ^menu_layer_unit$"
+  "no-clang ^load_whole_time$"
+  "no-clang ^assets_(disc|course_assets_disc|hud_disc|geometry_disc|menu_disc)$|^assets_texture_oracle$|^scenery_disc$"   # surveys of the disc's bytes
+  "no-clang ^render_reciprocal_sweep_gpu$|^menus_v5$"
+  "no-clang ^host_menu_pixel_pins$|^host_rt_(lighting|mips)_shot$|^host_menu_sheen_shot$"
+  "no-clang ^host_cinematic_stage$|^host_dev_win$|^host_player_stage$"
+)
+
 # The pass runs from the top directory, which does not see this directory's variables: hand the tables over as global properties.
-foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES)
+foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_NO_CLANG_RULES)
   set_property(GLOBAL PROPERTY ${_table} "${${_table}}")
 endforeach()
 
@@ -135,7 +169,7 @@ endfunction()
 
 # Runs deferred from the top directory, after every test of every directory exists. Appends labels; keeps the existing ones.
 function(kamata_declare_test_tiers)
-  foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES)
+  foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_NO_CLANG_RULES)
     get_property(${_table} GLOBAL PROPERTY ${_table})
   endforeach()
   _kamata_tier_directories(${CMAKE_SOURCE_DIR} _dirs)
@@ -180,6 +214,14 @@ function(kamata_declare_test_tiers)
           list(APPEND _add area-any)
           message(WARNING "Test ${_t} (${_tier}) matches no area rule in tests/TestTiers.cmake: it gets area-any and runs in every selection. Add a rule.")
         endif()
+      endif()
+      _kamata_rule_match("${KAMATA_NO_ASAN_RULES}" ${_t} _hit)
+      if(_hit)
+        list(APPEND _add no-asan)
+      endif()
+      _kamata_rule_match("${KAMATA_NO_CLANG_RULES}" ${_t} _hit)
+      if(_hit)
+        list(APPEND _add no-clang)
       endif()
       set_property(TEST ${_t} DIRECTORY ${_dir} APPEND PROPERTY LABELS ${_add})
     endforeach()

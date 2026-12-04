@@ -36,7 +36,6 @@
 #include "host/screen_picture.h"
 #include "host/sound_assets.h"
 #include "host/turntable_frames.h"
-#include "load/entry_reader.h"
 #include "ui/menu/machine/menu_machine.h"
 
 namespace kamata::host {
@@ -60,9 +59,6 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
     career::SaveStore* store = nullptr;   // the player's saved careers (`MenuContext::store`); null: a screen that saves behaves as if nothing could be saved
     MenuSound* sound = nullptr;           // the menus' sound (K8 A1): ticked once for every step of the screen, restarted with the menus, stopped when they end; null: the sound calls are counted and not played
     const MenuTextBank* textBank = nullptr;   // the information line's bank, followed to the layout block the machine installed; null: the line draws nothing
-    // K8: reads an archive entry for the music a screen starts late (the ending's track, `loadMusic`); empty: none. Called on the tick thread only (from a screen's entry, inside the tick): it reads the menus'
-    // own game files, which are not safe to share between threads and which no other thread reads once the menus are loaded (`MenuParts::readEntry`).
-    load::EntryReader readEntry;
     bool logStates = false;               // --menus-states: a line on standard error each time the machine's group, screen or state changes (to script a run with --press)
     const TurntableFrames* turntableFrames = nullptr;   // playtest 4: the turntable paths' frame counts; null: the status report keeps the intro's 0x4B0 (said once)
   };
@@ -88,8 +84,6 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
   const HostMenuServices& services() const { return services_; }
   // The ending's entry 900 overwrote the menus' heap: the loader the Grand Prix runner polls on its leave takes the original's 93 polls to be done (`HostMenuServices::reloadMenusAfterEnding`).
   void reloadMenusAfterEnding() { services_.reloadMenusAfterEnding(); }
-  // The sound is given the track `id` if it lacks it: its entry is read through `Parts::readEntry` (the ending's, when the ending starts). Said once on standard error when it cannot be read; the track is then silent.
-  void loadMusic(std::uint32_t id);
   std::uint64_t ticks() const { return ticks_; }
   // The screens the machine could not run (named once each): `Unported` results counted.
   std::uint64_t unported() const { return unportedCount_; }

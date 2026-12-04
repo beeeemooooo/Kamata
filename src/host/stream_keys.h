@@ -9,6 +9,7 @@ namespace kamata::host {
 inline constexpr std::uint32_t kClipKeyBase = 0x80000000u;
 
 constexpr std::uint32_t streamKeyOfEntry(std::uint32_t entry) { return entry; }
+constexpr std::uint32_t streamKeyToEntry(std::uint32_t key) { return key; }   // (an entry's key is the entry: `key < kClipKeyBase`)
 constexpr std::uint32_t streamKeyOfClip(std::uint32_t clip) { return kClipKeyBase + clip; }
 
 }  // namespace kamata::host

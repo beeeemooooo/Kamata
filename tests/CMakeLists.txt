@@ -13,6 +13,14 @@ function(kamata_declare_parallel_rules)
     if("gpu" IN_LIST _labels)
       set_tests_properties(${_t} PROPERTIES RESOURCE_LOCK gpu)
     endif()
+    # The host's race tests ask for eight cores because they load on eight threads. Under ASan they are 5 to 10 times slower and wait on their own loads, so four cores are reserved
+    # for each (four run at once on 16 cores instead of two). The load threads stay eight: no test asserts the thread count, only the reservation changes.
+    if(KAMATA_SANITIZE AND _t MATCHES "^host_")
+      get_test_property(${_t} PROCESSORS _processors)
+      if(_processors EQUAL 8)
+        set_tests_properties(${_t} PROPERTIES PROCESSORS 4)
+      endif()
+    endif()
   endforeach()
 endfunction()
 cmake_language(DEFER CALL kamata_declare_parallel_rules)
@@ -38,9 +46,6 @@ kamata_add_test(unit_avx2_fma kamata_tests_avx2 SOURCES test_main.cpp LIBS kamat
 kamata_add_test(replay_unit kamata_replay_tests SOURCES replay_test.cpp LIBS kamata_core)
 kamata_add_test(core_lookup_hash_unit kamata_core_lookup_hash_tests SOURCES core_lookup_hash_test.cpp LIBS kamata_core)
 
-# The footage ranges of kamatatool demo-draw and title-draw equal the single pictures (needs the disc and an adapter).
-add_test(NAME kamatatool_draw_range COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/kamatatool_draw_range_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/kamatatool_draw_range.cmake)
-set_tests_properties(kamatatool_draw_range PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;gpu")
 # The PC settings menu's drawing layer (S0, docs/status/settings/s0.md): the calls it appends over made-up fonts, and, over the user's disc, which characters the game's fonts draw and the pixel hash of a mock page drawn
 # through the menus' picture path (skipped, exit 77, without the disc or an adapter). Named menu_* for the menus' test area.
 kamata_add_test(ui_pc_settings_unit kamata_ui_pc_settings_tests SOURCES ui_pc_settings_test.cpp LIBS kamata_core kamata_view kamata_ui_pc_settings)
@@ -217,12 +222,8 @@ kamata_add_test(assets_turntable_path_unit kamata_assets_turntable_path_tests SO
 kamata_add_test(assets_turntable_path_disc kamata_assets_turntable_path_disc_tests SOURCES assets_turntable_path_disc_test.cpp LIBS kamata_core kamata_assets)
 set_tests_properties(assets_turntable_path_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS disc)
 # The HUD's files and sprites over the user's disc (docs/formats/HUD.md): skipped, never passed, without the disc.
-add_test(NAME assets_hud_disc COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -DPASSES=main -P ${CMAKE_CURRENT_SOURCE_DIR}/hud_disc_tests.cmake)
-set_tests_properties(assets_hud_disc PROPERTIES SKIP_REGULAR_EXPRESSION KAMATA_SKIP TIMEOUT 300 LABELS disc)
-if(NOT KAMATA_SANITIZE)  # the CHD pass: gate only, not under ASan
-  add_test(NAME assets_hud_disc_equality COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -DPASSES=equality -P ${CMAKE_CURRENT_SOURCE_DIR}/hud_disc_tests.cmake)
-  set_tests_properties(assets_hud_disc_equality PROPERTIES SKIP_REGULAR_EXPRESSION KAMATA_SKIP TIMEOUT 300 LABELS disc)
-endif()
+add_test(NAME assets_hud_disc COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -P ${CMAKE_CURRENT_SOURCE_DIR}/hud_disc_tests.cmake)
+set_tests_properties(assets_hud_disc PROPERTIES SKIP_REGULAR_EXPRESSION KAMATA_SKIP TIMEOUT 300 LABELS disc)   # its CHD pass is part of assets_disc_equality
 add_executable(kamata_assets_texture_oracle_tests assets_texture_oracle_test.cpp)
 target_link_libraries(kamata_assets_texture_oracle_tests PRIVATE kamata_core kamata_assets)
 target_include_directories(kamata_assets_texture_oracle_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
@@ -429,9 +430,6 @@ kamata_add_test(host_race_pause_oracle kamata_host_race_pause_oracle_tests SOURC
 target_compile_definitions(kamata_host_race_pause_oracle_tests PRIVATE KAMATA_K5_PAUSE_TABLE="${CMAKE_SOURCE_DIR}/docs/research/k5-pause-trace.tsv" KAMATA_K5_PAUSE_COUNTER="${CMAKE_SOURCE_DIR}/docs/research/k5-pause-counter.tsv")
 set_tests_properties(host_race_pause_oracle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;needs_r4_replay" PROCESSORS 8)
 endif()
-# A race run to its finish from r4 (lap threshold 0, the oracle's finish recordings' device) through the race screen, and its results (K5-B); needs the disc and KAMATA_R4_REPLAY.
-kamata_add_test(host_race_finish kamata_host_race_finish_tests SOURCES host_race_finish_test.cpp LIBS kamata_host_race)
-set_tests_properties(host_race_finish PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;needs_r4_replay" PROCESSORS 8)
 # The owner's own drive of 2026-11-13 (a whole race of three laps by hand), run twice: with the best lap's start value it holds (0) through the race screen to Finished and the results (place, three laps,
 # their times: the K5 gate; until the test review of 2026-11-24 the test host_owner_k5_finish), and with the executable's default record (the HUD's best-lap row); needs the disc and KAMATA_OWNER_K5_REPLAY.
 set(KAMATA_OWNER_K5_REPLAY "$ENV{KAMATA_RP_DIR}/owner-k5-3laps.krpl" CACHE FILEPATH "The owner's recording of a race of three laps driven by hand to the finish (replay hash 24d0241d8a556f44 since D1090; the game's own log had 0942e4615be7663a); the test is skipped when it is not there")

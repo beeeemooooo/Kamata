@@ -54,12 +54,6 @@ const char* nameOf(MusicCue cue) {
 
 }  // namespace
 
-SoundWants flowMusicWants() {
-  SoundWants wants;
-  wants.streams.push_back(kCinematicMusicEntry);
-  return wants;
-}
-
 MusicLevels cinematicMusicLevels(const sim::SoundData& data) {
   const std::int32_t word = data.streamOptions.trackLevels[kCinematicTrackLevel];
   const std::uint16_t scaled = static_cast<std::uint16_t>((word << 14) >> 16);   // `0x2A1010`

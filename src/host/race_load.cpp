@@ -52,8 +52,8 @@ core::Status loadFlowParts(load::DiscGame& game, const sim::SoundData& sound, bo
   auto cars = game.demoCars();
   if (!cars.ok()) return core::failed("the demo selector: " + cars.error);
   flow->demoCars = cars.value;
-  if (music) {   // the cinematic's music: its stream, in memory like the race's, and the levels the options give it
-    auto stream = loadSoundAssets(game.files(), flowMusicWants());
+  if (music) {   // the cinematic's music: its stream is read from the disc as it plays (no bank, no clip), and the levels the options give it
+    auto stream = loadSoundAssets(game.files(), SoundWants{});
     if (!stream.ok()) return core::failed("the cinematic's music: " + stream.error);
     flowMusic = FlowMusicParts{std::move(stream.value), cinematicMusicLevels(sound)};
   }
@@ -109,7 +109,7 @@ core::Outcome<RaceLoad> loadRace(const std::filesystem::path& disc, const RaceSt
 
   // The banks, streams and clips the sound tables name, in memory for the mixer.
   if (parts.soundAssets) {
-    auto sound = loadSoundAssets(game.value->files(), soundWantsOf(out.data->sound, start.config));
+    auto sound = loadSoundAssets(game.value->files(), soundWantsOf(out.data->sound));
     if (!sound.ok()) return Result::failure("the sound: " + sound.error);
     out.sound = std::move(sound.value);
   }

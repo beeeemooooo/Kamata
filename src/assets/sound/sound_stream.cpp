@@ -6,25 +6,47 @@
 
 namespace kamata::assets {
 
-core::Outcome<SoundStreamDecoder> SoundStreamDecoder::open(std::span<const std::uint8_t> bytes, std::uint32_t channels) {
+core::Outcome<SoundStreamDecoder> SoundStreamDecoder::make(std::uint64_t totalBytes, std::uint32_t channels) {
   using Result = core::Outcome<SoundStreamDecoder>;
   if (channels == 0) return Result::failure("a stream of no channel");
-  const std::size_t row = kStreamInterleaveBytes * channels;
-  if (bytes.empty()) return Result::failure("an empty stream");
-  if (bytes.size() % row != 0) {
-    return Result::failure("a stream of " + std::to_string(bytes.size()) + " bytes is not whole rows of " + std::to_string(channels) + " channels of 0x100 bytes");
+  const std::uint64_t row = kStreamInterleaveBytes * channels;
+  if (totalBytes == 0) return Result::failure("an empty stream");
+  if (totalBytes % row != 0) {
+    return Result::failure("a stream of " + std::to_string(totalBytes) + " bytes is not whole rows of " + std::to_string(channels) + " channels of 0x100 bytes");
   }
   SoundStreamDecoder decoder;
-  decoder.bytes_ = bytes;
   decoder.decoders_.resize(channels);
-  decoder.blocksPerChannel_ = bytes.size() / row * kStreamBlocksPerRun;
+  decoder.blocksPerChannel_ = static_cast<std::size_t>(totalBytes / row * kStreamBlocksPerRun);
   return Result::success(std::move(decoder));
 }
 
-core::Outcome<StreamPcm> SoundStreamDecoder::decodeNext(std::size_t blocks) {
+core::Outcome<SoundStreamDecoder> SoundStreamDecoder::open(std::span<const std::uint8_t> bytes, std::uint32_t channels) {
+  auto decoder = make(bytes.size(), channels);
+  if (decoder.ok()) decoder.value.bytes_ = bytes;
+  return decoder;
+}
+
+core::Outcome<SoundStreamDecoder> SoundStreamDecoder::openSized(std::uint64_t totalBytes, std::uint32_t channels) { return make(totalBytes, channels); }
+
+StreamByteRange SoundStreamDecoder::nextRange(std::size_t blocks) const {
+  const std::size_t count = std::min(blocks, blocksLeft());
+  if (count == 0) return {};
+  const std::uint64_t row = kStreamInterleaveBytes * decoders_.size();
+  const std::size_t firstRun = next_ / kStreamBlocksPerRun, lastRun = (next_ + count - 1) / kStreamBlocksPerRun;
+  return {firstRun * row, (lastRun + 1) * row};
+}
+
+core::Outcome<StreamPcm> SoundStreamDecoder::decodeNext(std::size_t blocks) { return decodeNext(blocks, bytes_, 0); }
+
+core::Outcome<StreamPcm> SoundStreamDecoder::decodeNext(std::size_t blocks, std::span<const std::uint8_t> window, std::uint64_t windowStart) {
   using Result = core::Outcome<StreamPcm>;
   if (failed_) return Result::failure("an earlier block of the stream was refused");
   const std::size_t count = std::min(blocks, blocksLeft());
+  const StreamByteRange needed = nextRange(count);
+  if (needed.end > needed.first && (needed.first < windowStart || needed.end > windowStart + window.size())) {
+    return Result::failure("the bytes " + std::to_string(needed.first) + " to " + std::to_string(needed.end) + " of the stream are not in the window given (" + std::to_string(windowStart) + " to " +
+                           std::to_string(windowStart + window.size()) + ")");
+  }
   StreamPcm out;
   out.frames.resize(decoders_.size());
   out.flags.resize(decoders_.size());
@@ -34,8 +56,8 @@ core::Outcome<StreamPcm> SoundStreamDecoder::decodeNext(std::size_t blocks) {
     for (std::size_t i = 0; i < count; ++i) {
       const std::size_t block = next_ + i;
       const std::size_t run = block / kStreamBlocksPerRun, inRun = block % kStreamBlocksPerRun;
-      const std::size_t at = (run * decoders_.size() + c) * kStreamInterleaveBytes + inRun * kSampleBlockBytes;
-      const std::span<const std::uint8_t, kSampleBlockBytes> source(bytes_.data() + at, kSampleBlockBytes);
+      const std::uint64_t at = (run * decoders_.size() + c) * kStreamInterleaveBytes + inRun * kSampleBlockBytes;
+      const std::span<const std::uint8_t, kSampleBlockBytes> source(window.data() + (at - windowStart), kSampleBlockBytes);
       const std::span<std::int16_t, kSampleBlockFrames> frames(out.frames[c].data() + i * kSampleBlockFrames, kSampleBlockFrames);
       const auto decoded = decoders_[c].decode(source, frames);
       if (!decoded.ok()) {

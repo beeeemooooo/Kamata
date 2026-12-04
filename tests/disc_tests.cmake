@@ -4,7 +4,7 @@
 # With neither set the test is skipped (ctest shows it as skipped through SKIP_REGULAR_EXPRESSION), never passed.
 # -DPASSES=main (the default; test assets_disc, every preset): every survey once, on the folder when there is a folder (disc-survey on four threads), else on the CHD.
 # -DPASSES=equality (test assets_disc_equality, gate only, not registered under ASan): the passes main leaves out, each asserting the same constants: disc-survey of the folder on one
-# thread; with a CHD too, disc-survey and five more surveys of the CHD (the course survey, reflection and smoke pictures, camera paths, sound banks) and disc-compare of the folder
+# thread; with a CHD too, disc-survey and six more surveys of the CHD (the course survey, reflection and smoke pictures, camera paths, sound banks, the HUD's files) and disc-compare of the folder
 # with the CHD. Skipped with KAMATA_SKIP without a folder.
 if(NOT PASSES)
   set(PASSES main)
@@ -15,6 +15,7 @@ endif()
 if(NOT TOOL)
   message(FATAL_ERROR "TOOL not set")
 endif()
+include(${CMAKE_CURRENT_LIST_DIR}/hud_disc_expected.cmake)   # the HUD survey's constants, shared with hud_disc_tests.cmake
 set(folder "$ENV{KAMATA_DISC_FOLDER}")
 set(chd "$ENV{KAMATA_DISC_CHD}")
 if(NOT folder AND NOT chd)
@@ -148,6 +149,7 @@ else()
     run_tool("smoke pictures of the CHD" smoke-art ${chd} ${smoke_expected})
     run_tool("camera paths of the CHD" camera-path-survey ${chd} ${camera_expected})
     run_tool("sound banks of the CHD" sound-survey ${chd} ${sound_expected})
+    run_tool("HUD files of the CHD" hud-art ${chd} ${hud_expected})
     # The files the folder holds (R5.STR, the filler of the disc, is not extracted).
     run_tool("folder and CHD hold the same bytes" disc-compare ${folder} ${chd}
              SYSTEM.CNF SLUS_200.02 R5.ALL IOPRP15.IMG MCMAN.IRX MCSERV.IRX PADMAN.IRX RSPU2DRV.IRX SIO2MAN.IRX)

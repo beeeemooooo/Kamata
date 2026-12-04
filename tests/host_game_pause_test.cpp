@@ -301,6 +301,12 @@ int raceRun(const host::RaceOptions& options) {
   // B1 (round 3): the pick is the game's word, which the race's loads hold (a Retry's set-up copies it), and the resume copied it into the race's track: the track the race plays is the pick, not the one it started with.
   CHECK(musicB.get() == 7 && stageB.session().state().race.trackChoice == 7);
   CHECK(!failureB.any());
+  CHECK(stageB.sound() != nullptr);   // the run has sound (a run without it would check nothing of the music)
+  if (stageB.sound() != nullptr) {   // the track the pause picked streams from the disc: nothing was missing, slot 0 plays it, and the race's sound holds no music entry
+    CHECK(stageB.sound()->ignored().missingStream == 0 && stageB.sound()->ignored().streamFailed == 0);
+    CHECK(stageB.sound()->streamStates()[0].state == audio::StreamState::Playing);
+    CHECK(stageB.sound()->heldStreamBytes() < 4 * 1024 * 1024);
+  }
   const std::uint64_t pauseCues = sound.cues() - cuesBefore;
   CHECK((stageB.sound() == nullptr || pauseCues >= 4) && sound.failure().empty());   // the opening (0xB), the cursor, the sound page's and the resume's cues were made on the menus' sound
   CHECK(sound.ignoredByMixer() == 0);   // every cue's sample was in memory: the lane carried the sound, not silence

@@ -5,13 +5,21 @@
 // Not safe to share between threads: a parallel reader opens one per worker.
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
+#include <vector>
 
 #include "assets/file_system.h"
 #include "assets/r5_archive.h"
 #include "assets/release.h"
 
 namespace kamata::assets {
+
+// The disc and the mod folders a game was opened from.
+struct GameSource {
+  std::filesystem::path disc;
+  std::vector<std::filesystem::path> mods;
+};
 
 class GameFiles {
  public:
@@ -28,9 +36,13 @@ class GameFiles {
   const ReleaseInfo& release() const { return *release_; }
   R5Archive& archive() { return *archive_; }
 
+  // What `open` was given, so that a reader on another thread (or one that must not share this object) can open the same game apart; empty for a game made by `fromFiles`.
+  const std::optional<GameSource>& source() const { return source_; }
+
  private:
   GameFiles() = default;
 
+  std::optional<GameSource> source_;
   std::unique_ptr<FileSystem> files_;
   const ReleaseInfo* release_ = nullptr;
   std::unique_ptr<R5Archive> archive_;

@@ -48,7 +48,6 @@ SoundWants menuSoundWants() {
   for (std::uint32_t team = 0; team < load::kTeamVoiceBankCount; ++team) wants.banks.push_back(load::kFirstTeamVoiceBank + 2 * team);
   wants.banks.push_back(load::kTitleBank);
   wants.banks.push_back(load::kLogoBank);
-  for (const std::uint32_t id : kMenuTracks) wants.streams.push_back(id - 1);
   return wants;
 }
 

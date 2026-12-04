@@ -1,4 +1,4 @@
-# The menus' test module (docs/K8_PLAN.md 3.6): one executable that runs a screen's machine against the oracle's menu trace, one ctest test per row of each walk's table except the rows listed below as covered by another row or a control (test trim 2026-11-24). It links the menus' libraries only
+# The menus' test module (docs/K8_PLAN.md 3.6): one executable that runs a screen's machine against the oracle's menu trace, one ctest test per walk table, which runs every row of it except the rows listed below as covered by another row or a control (test trim 2026-11-24). It links the menus' libraries only
 # (core, view, the kit); no simulation, no disc, no GPU. Traces are found by KAMATA_MENU_TRACES (the folder with one directory per trace); a row whose trace or executable is absent exits 77 (skipped, never passed).
 # The trace reader is a library of its own: lane R's layer test and the trace player link it (`#include "menu/trace_reader.h"`, tests/ on the include path).
 add_library(kamata_menu_trace STATIC trace_reader.cpp)
@@ -46,7 +46,7 @@ kamata_add_test(menu_gate_branches_unit kamata_menu_gate_branches_tests SOURCES 
 # K10: the pause's retire page, its arrows (the `RaceTriangle` requests) and QUIT GP's leave to the main menu through the Grand Prix runner (docs/status/k10/retire.md).
 kamata_add_test(menu_pause_retire_unit kamata_menu_pause_retire_tests SOURCES pause_retire_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
 
-# A row is `row <screen> <first tick> <last tick>` in walks/<walk>.txt: menu_walk_<walk>_<screen>.
+# A row is `row <screen> <first tick> <last tick>` in walks/<walk>.txt; the test of the walk is menu_walk_<walk>.
 # Rows are read from `walks/<walk>.txt` and from every `walks/<walk>.d/<screen>.txt` (one file per screen).
 # Rows that stay in the tables but get no test of their own (test review 2026-11-24, local/test-review-2026-11-24.md 3.1): each one's ticks are compared by another test, so its own test would add no assertion.
 #  - contained: its tick range lies inside a bigger row of the same trace with the same or stronger options (record, polls, card, mirror), which compares every one of its ticks.
@@ -65,8 +65,11 @@ set(_walk_rows_in_controls
   W42_results_dispatch W45_results_dispatch W46_results_dispatch W47_results_dispatch   # menu_negative_control_W42/45/46/47
   W42s_results_dispatch W43s_results_dispatch W44s_results_dispatch                     # menu_scene_control_W42s/43s/44s (W43s and W44s are also inside the W43 and W44 rows)
 )
+# One ctest test per walk (test cleanup 2026-12-04, local/test-review.md 2 #4): one process runs every row of the walk's table, which costs one trace and one executable image load
+# per walk instead of one per row (5.7 s of start-up per row under ASan), and a failing row still prints its own line and message. The rows named above are passed to the run as `--except`.
 file(GLOB _walk_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/walks/*.txt ${CMAKE_CURRENT_SOURCE_DIR}/walks/*.d/*.txt)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_walk_files})
+set(_walks_with_tests "")
 foreach(_file IN LISTS _walk_files)
   get_filename_component(_dir ${_file} DIRECTORY)
   get_filename_component(_dirname ${_dir} NAME)
@@ -81,12 +84,22 @@ foreach(_file IN LISTS _walk_files)
       set(_screen ${CMAKE_MATCH_1})
       if("${_walk}_${_screen}" IN_LIST _walk_rows_contained OR "${_walk}_${_screen}" IN_LIST _walk_rows_in_controls)
         list(APPEND _walk_rows_left_out "${_walk}_${_screen}")
+        list(APPEND _walk_except_${_walk} ${_screen})
         continue()
       endif()
-      add_test(NAME menu_walk_${_walk}_${_screen} COMMAND kamata_menu_tests --walk ${_walk} --screen ${_screen})
-      set_tests_properties(menu_walk_${_walk}_${_screen} PROPERTIES SKIP_RETURN_CODE 77 LABELS oracle-data)
+      list(APPEND _walks_with_tests ${_walk})
     endif()
   endforeach()
+endforeach()
+list(REMOVE_DUPLICATES _walks_with_tests)
+foreach(_walk IN LISTS _walks_with_tests)
+  set(_args --walk ${_walk})
+  if(_walk_except_${_walk})
+    string(REPLACE ";" "," _except "${_walk_except_${_walk}}")
+    list(APPEND _args --except ${_except})
+  endif()
+  add_test(NAME menu_walk_${_walk} COMMAND kamata_menu_tests ${_args})
+  set_tests_properties(menu_walk_${_walk} PROPERTIES SKIP_RETURN_CODE 77 LABELS oracle-data)
 endforeach()
 # A name in the two lists that matches no row (renamed or removed) is an error, not a silent no-op.
 foreach(_row IN LISTS _walk_rows_contained _walk_rows_in_controls)
