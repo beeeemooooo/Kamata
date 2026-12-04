@@ -4,11 +4,14 @@
 // does not see SDL. The only file of the windowed run that calls SDL.
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "core/outcome.h"
 #include "host/control_state.h"
 #include "host/display_event.h"
+#include "host/full_screen_mode.h"
+#include "host/overlay_keys.h"
 #include "host/pad_layout.h"
 #include "host/rumble.h"
 
@@ -18,8 +21,9 @@ class Window {
  public:
   // Starts SDL's video system and makes a window of `width` x `height` (pixels: the window is not made density-scaled, so the points SDL says are the pixels the swap chain
   // has), hidden; `fullScreen`: covering the display, borderless, at the desktop's size (`width` x `height` is then the size it takes when switched to a window). Alt+Enter or F11 switches between the two while it runs
-  // (`pump`), and the pointer is hidden in full screen. Fails with SDL's message.
-  static core::Outcome<std::unique_ptr<Window>> create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen);
+  // (`pump`), and the pointer is hidden in full screen. `mode` other than the desktop's: whenever the window is full screen, the display is switched to the mode it has nearest that size (the same or the next larger, at
+  // the desktop's refresh rate), and the full-screen window is that size; a display with no such mode keeps the desktop's (`fullScreenModeReport` says which). Fails with SDL's message.
+  static core::Outcome<std::unique_ptr<Window>> create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode);
   ~Window();
   Window(const Window&) = delete;
   Window& operator=(const Window&) = delete;
@@ -33,11 +37,30 @@ class Window {
   // Asks for a client area of `width` x `height` pixels and waits for the system to make it so (a hidden window too).
   void resize(std::uint32_t width, std::uint32_t height);
 
+  // One line on the full-screen mode `create` was asked for and what the display gave (the mode switched to, or why the desktop's is kept); empty when the desktop's was asked for.
+  const std::string& fullScreenModeReport() const;
+
+  // The full-screen mode from now on (settings plan S1b; `create`'s `mode`, kamata.ini `fullscreen_resolution`), at any time: a window that is full screen now has its display switched at once (its size follows: the loop remakes
+  // the swap chain and the recorders' sized parts as for a resize), one that is not takes it the next time it is full screen. Returns the report of what was asked and what the display gave (the same as `fullScreenModeReport`,
+  // which it replaces). The size is the display's own: a mode the display lacks keeps the desktop's, as in `create`.
+  const std::string& setFullScreenMode(FullScreenMode mode);
+
   // The operating system's handle of the window, opaque (`rhi::SwapchainDesc::nativeWindow`); null when SDL has none.
   void* nativeHandle() const;
 
   // Handles what the system has queued for the window (a gamepad plugged in or out too); true while the run goes on, false once the user closed the window or, when `escapeQuits`, pressed Escape.
   bool pump(bool escapeQuits);
+
+  // What `pump` saw of the settings menu's keys since the last call (host/overlay_keys.h): key and pad-button presses, and the d-pad's and the left stick's pushes, oldest first. F1 is `Select` unless
+  // `setBrowserOwnsF1` says the screen browser has it. Always collected, whether or not a menu is open: the host drops what no menu wants.
+  std::vector<OverlayKey> takeOverlayKeys();
+  // With `--browse` F1 belongs to the screen browser (`ControlState::browser`) and is not the menu's `Select`.
+  void setBrowserOwnsF1(bool owns);
+
+  // Full screen or a window, now (kamata.ini `fullscreen`; the same switch as Alt+Enter), and the size the window has when it is not full screen (kamata.ini `window_size`): a window changes its size at once, a full-screen
+  // one keeps it for the next time it is switched to a window. The loop follows the new size as it follows a resize.
+  void setFullScreen(bool on);
+  void setWindowedSize(std::uint32_t width, std::uint32_t height);
 
   // What `pump` saw of the display the window is on since the last call (it moved to another display, the display's mode or refresh changed, its scale changed), oldest first (K10 B6, D2001).
   std::vector<DisplayEvent> takeDisplayEvents();
@@ -52,6 +75,8 @@ class Window {
   // Tells the first gamepad's motors what to do, once a tick: what changed is sent to the platform by a thread of the window's (`RumbleSender`), the tick never waits for it, and the levels
   // are held until the next change. Nothing without a gamepad (or one that cannot vibrate), and the levels are zero while the window has no input focus.
   void rumble(const RumbleLevels& levels);
+
+  bool isFullScreen() const;
 
  private:
   Window() = default;

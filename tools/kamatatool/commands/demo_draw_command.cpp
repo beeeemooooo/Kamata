@@ -15,16 +15,20 @@
 #include "host/demo_plan.h"
 #include "host/demo_race.h"
 #include "host/prepared_race.h"
+#include "host/ray_tracing_load.h"
 #include "host/steady_clock.h"
 #include "load/disc_game.h"
 #include "render/frame/frame_recorder.h"
+#include "render/present/plan/pacer.h"
 #include "rhi/error.h"
 
 namespace kamata::tool {
 namespace {
 
 void printUsage() {
-  std::fputs("usage: kamatatool demo-draw <disc: CHD or folder> --tick N --out <file.png> [--demo N] [--size WxH] [--adapter name] [--no-debug] [--scene-parts N] [--scene-part-weight N]\n", stderr);
+  std::fputs("usage: kamatatool demo-draw <disc: CHD or folder> --tick N --out <file.png> [--demo N] [--size WxH] [--adapter name] [--no-debug] [--scene-parts N] [--scene-part-weight N] [--rt-lighting] [--ray-reflections] [--taa]\n", stderr);
+  std::fputs("       kamatatool demo-draw <disc> --ticks A-B --out <stem> [--demo N] [--size WxH] [--taa] ...: one run steps the demo once and writes the picture of every tick A to B to <stem>-<tick, 6 digits>.png (footage; developer only)\n", stderr);
+  std::fputs("  --taa: the temporal anti-aliasing of the deterministic race run (the picture interval is the tick's, 1/60 s), on consecutive ticks; its history is warmed up on the 4 ticks before the first picture (drawn, not written; a --tick N is warmed up the same way). Without it the temporal resolve is off, as it always was\n", stderr);
   std::fputs(kSceneOptionsUsage, stderr);
 }
 
@@ -46,41 +50,143 @@ bool demoPlanOf(const std::string& disc, std::uint32_t demoNumber, host::DemoPla
   return true;
 }
 
-}  // namespace
-
-int runDemoDraw(std::span<const std::string_view> args) {
-  // The demo's own option is `--tick N`; the rest is the shared shot options, to which the tick is handed as the field they call it.
-  std::vector<std::string> own;
+// What the command line asks for: the demo, the scene choice, the race's graphics switches, the pictures' ticks and the shared shot options.
+struct DemoDrawArgs {
   std::uint32_t demoNumber = 1;   // the demo of the attract loop, 1 to 7 in the selector's order
   SceneChoice scene;              // as the window's options: one list unless asked
+  host::RaceOptions race;
+  ShotOptions options;            // `from` to `field`: the ticks whose pictures are written (one unless `ranged`)
+  bool taa = false;               // --taa: the temporal resolve on consecutive ticks
+  bool ranged = false;            // --ticks A-B: a series of pictures, `--out` its stem
+};
+
+// False, with the usage printed, when the arguments are refused.
+bool parseDemoDrawArgs(std::span<const std::string_view> args, DemoDrawArgs& parsed) {
+  // The demo's own options are `--tick N` and `--ticks A-B`; the rest is the shared shot options, to which the tick is handed as the field they call it.
+  std::vector<std::string> own;
+  std::uint32_t firstTick = 0, lastTick = 0;
   for (std::size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "--rt-lighting") {   // the window's graphics switches: the demo as that setting draws it
+      parsed.race.lighting = render::Lighting::Rt;
+      continue;
+    }
+    if (args[i] == "--ray-reflections") {
+      parsed.race.rayReflections = true;
+      continue;
+    }
     if (args[i] == "--demo") {
-      if (i + 1 >= args.size() || !parseCount(args[i + 1], 1, 7, demoNumber)) {
+      if (i + 1 >= args.size() || !parseCount(args[i + 1], 1, 7, parsed.demoNumber)) {
         printUsage();
-        return kExitError;
+        return false;
       }
       ++i;
       continue;
     }
-    if (const SceneOptionRead read = readSceneOption(args, i, scene); read != SceneOptionRead::NotOne) {
+    if (args[i] == "--taa") {
+      parsed.taa = true;
+      continue;
+    }
+    if (args[i] == "--ticks") {
+      if (i + 1 >= args.size() || parsed.ranged || !parseRange(args[i + 1], firstTick, lastTick)) {
+        printUsage();
+        return false;
+      }
+      parsed.ranged = true;
+      ++i;
+      continue;
+    }
+    if (const SceneOptionRead read = readSceneOption(args, i, parsed.scene); read != SceneOptionRead::NotOne) {
       if (read == SceneOptionRead::Refused) {
         printUsage();
-        return kExitError;
+        return false;
       }
       continue;
     }
     own.emplace_back(args[i] == "--tick" && i + 1 < args.size() ? "--field" : std::string(args[i]));
   }
+  if (parsed.ranged) {   // the shared options call the last tick of a range the field and the first the `--from`
+    for (const std::string& part : {std::string("--field"), std::to_string(lastTick), std::string("--from"), std::to_string(firstTick)}) own.push_back(part);
+  }
   const std::vector<std::string_view> shared(own.begin(), own.end());
-  ShotOptions options;
-  if (!parseShotOptions(shared, options) || options.from != options.field) {
+  if (!parseShotOptions(shared, parsed.options) || (!parsed.ranged && parsed.options.from != parsed.options.field)) {
     printUsage();
+    return false;
+  }
+  parsed.race.width = parsed.options.width;
+  parsed.race.height = parsed.options.height;
+  parsed.race.temporal = parsed.taa;   // off unless --taa: the pictures and hashes of the single tick are what they were
+  return true;
+}
+
+// Steps the demo once and draws the ticks `options.from` to `options.field` (with `ranged`, each to its numbered file; else the one to `--out`). The exit code.
+int drawTicks(host::PreparedRace& prepared, const host::DemoPlan& plan, const DemoDrawArgs& parsed, const host::SteadyClock& clock) {
+  const ShotOptions& options = parsed.options;
+  const SceneChoice& scene = parsed.scene;
+  host::RaceSession& session = *prepared.session;
+  // With --taa the temporal history is made by the ticks before the first picture: they are drawn and not written.
+  constexpr std::uint32_t kWarmUpTicks = 4;
+  const std::uint32_t firstDrawn = !parsed.taa ? options.from : options.from > kWarmUpTicks ? options.from - kWarmUpTicks : 0;
+  try {
+    rhi::DeviceOptions device;
+    device.adapter = options.adapter;
+    device.debug = options.debug;
+    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    // The ray-tracing decision comes before the frames are built (they carry its record) and before the scene is uploaded, as in every race run.
+    const auto decided = host::chooseRayTracingFor(*prepared.frames, gpu->caps().rayQuery, /*refuseDowngrade=*/true);
+    if (!decided.ok()) {
+      std::fprintf(stderr, "kamatatool: %s\n", decided.error.c_str());
+      return kExitError;
+    }
+    render::FrameRecorder recorder(*gpu, prepared.frames->scene(), prepared.frames->hudArt().sheets, options.width, options.height, clock, render::deterministicAa());
+    recorder.setSceneParts(scene.parts, scene.minWeight);
+    if (decided.value.enabled) recorder.enableRayTracing(prepared.frames->scene(), decided.value, prepared.frames->rayTracingTable());
+    if (parsed.taa) recorder.setFixedPictureInterval(1.0f / static_cast<float>(render::kTicksPerSecond));   // the tick's share, as the deterministic race run sets it (reproducible)
+    const auto output = gpu->createTexture(shotOutputDesc(options, "demo-draw output"));
+    for (std::uint32_t tick = 0; tick <= options.field; ++tick) {
+      const auto stepped = session.stepDemo(host::demoTickInput(tick, plan.frameWord), false);
+      if (!stepped.ok() || (stepped.value && tick < options.field)) {
+        std::fprintf(stderr, "kamatatool: the demo %s at its tick %u\n", stepped.ok() ? "is over" : stepped.error.c_str(), tick);
+        return kExitError;
+      }
+      if (tick < firstDrawn) continue;
+      const auto stream = prepared.frames->build(session.previous(), session.current(), 1.0f);
+      if (!stream.ok()) {
+        std::fprintf(stderr, "kamatatool: %s\n", stream.error.c_str());
+        return kExitError;
+      }
+      const auto fence = stream.value != nullptr ? recorder.record(*stream.value, *output, rhi::UseCopySrc) : recorder.recordBlank(*output, rhi::UseCopySrc);
+      if (!fence.ok()) {
+        std::fprintf(stderr, "kamatatool: %s\n", fence.error.c_str());
+        return kExitError;
+      }
+      if (tick < options.from) continue;   // a warm-up tick
+      gpu->flush();
+      ShotOptions written = options;
+      if (parsed.ranged) written.out = seriesFile(options.out, tick);
+      const auto pixels = writeShot(*gpu, *output, written);
+      if (!pixels.ok()) {
+        std::fprintf(stderr, "kamatatool: %s\n", pixels.error.c_str());
+        return kExitError;
+      }
+      const view::ScreenFadeFact& fade = session.current().views[0].screenFade.fades[0];
+      std::printf("%s on %s: demo tick %u, %ux%u, fade alpha %u (%u, %u, %u), cars %d, pixel hash %s%s\n", written.out.c_str(), gpu->adapterName().c_str(), tick, options.width,
+                  options.height, static_cast<unsigned>(fade.alpha), static_cast<unsigned>(fade.colour[0]), static_cast<unsigned>(fade.colour[1]), static_cast<unsigned>(fade.colour[2]),
+                  static_cast<int>(session.current().views[0].carCount), core::toHex16(pixels.value).c_str(), stream.value == nullptr ? " (black: no camera)" : "");
+    }
+  } catch (const rhi::Error& e) {
+    std::fprintf(stderr, "kamatatool: %s\n", e.what());
     return kExitError;
   }
-  host::RaceOptions race;
-  race.width = options.width;
-  race.height = options.height;
-  race.temporal = false;
+  return kExitOk;
+}
+
+}  // namespace
+
+int runDemoDraw(std::span<const std::string_view> args) {
+  DemoDrawArgs parsed;
+  if (!parseDemoDrawArgs(args, parsed)) return kExitError;
+  const std::uint32_t demoNumber = parsed.demoNumber;
+  const ShotOptions& options = parsed.options;
   const host::SteadyClock clock;
   // The demo's plan: the selector's pick with the executable's table.
   host::DemoPlan plan;
@@ -88,52 +194,12 @@ int runDemoDraw(std::span<const std::string_view> args) {
   // The frame word at the demo's first tick is the flow's (the wait sets it); the oracle's four, from the attract's untouched loop, stand in for a picture with no flow (the later demos take the first's).
   constexpr std::uint32_t kOracleFrameWords[4] = {4602, 17002, 29402, 41807};
   plan.frameWord = kOracleFrameWords[demoNumber <= 4 ? demoNumber - 1 : 0];
-  auto prepared = host::prepareDemoRace(race, options.disc, clock, plan);
+  auto prepared = host::prepareDemoRace(parsed.race, options.disc, clock, plan);
   if (!prepared.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", prepared.error.c_str());
     return kExitError;
   }
-  host::RaceSession& session = *prepared.value.session;
-  for (std::uint32_t tick = 0; tick <= options.field; ++tick) {
-    const auto stepped = session.stepDemo(host::demoTickInput(tick, plan.frameWord), false);
-    if (!stepped.ok() || (stepped.value && tick < options.field)) {
-      std::fprintf(stderr, "kamatatool: the demo %s at its tick %u\n", stepped.ok() ? "is over" : stepped.error.c_str(), tick);
-      return kExitError;
-    }
-  }
-  const auto stream = prepared.value.frames->build(session.previous(), session.current(), 1.0f);
-  if (!stream.ok()) {
-    std::fprintf(stderr, "kamatatool: %s\n", stream.error.c_str());
-    return kExitError;
-  }
-  try {
-    rhi::DeviceOptions device;
-    device.adapter = options.adapter;
-    device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
-    render::FrameRecorder recorder(*gpu, prepared.value.frames->scene(), prepared.value.frames->hudArt().sheets, options.width, options.height, clock, render::deterministicAa());
-    recorder.setSceneParts(scene.parts, scene.minWeight);
-    const auto output = gpu->createTexture(shotOutputDesc(options, "demo-draw output"));
-    const auto fence = stream.value != nullptr ? recorder.record(*stream.value, *output, rhi::UseCopySrc) : recorder.recordBlank(*output, rhi::UseCopySrc);
-    if (!fence.ok()) {
-      std::fprintf(stderr, "kamatatool: %s\n", fence.error.c_str());
-      return kExitError;
-    }
-    gpu->flush();
-    const auto pixels = writeShot(*gpu, *output, options);
-    if (!pixels.ok()) {
-      std::fprintf(stderr, "kamatatool: %s\n", pixels.error.c_str());
-      return kExitError;
-    }
-    const view::ScreenFadeFact& fade = session.current().views[0].screenFade.fades[0];
-    std::printf("%s on %s: demo tick %u, %ux%u, fade alpha %u (%u, %u, %u), cars %d, pixel hash %s%s\n", options.out.c_str(), gpu->adapterName().c_str(), options.field, options.width,
-                options.height, static_cast<unsigned>(fade.alpha), static_cast<unsigned>(fade.colour[0]), static_cast<unsigned>(fade.colour[1]), static_cast<unsigned>(fade.colour[2]),
-                static_cast<int>(session.current().views[0].carCount), core::toHex16(pixels.value).c_str(), stream.value == nullptr ? " (black: no camera)" : "");
-  } catch (const rhi::Error& e) {
-    std::fprintf(stderr, "kamatatool: %s\n", e.what());
-    return kExitError;
-  }
-  return kExitOk;
+  return drawTicks(prepared.value, plan, parsed, clock);
 }
 
 }  // namespace kamata::tool

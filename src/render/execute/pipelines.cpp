@@ -7,7 +7,13 @@
 #include "render/frontend/scene.h"
 #include "rhi/error.h"
 
+#include "g_scene_lit_ps.h"
+#include "g_scene_lit_vs.h"
 #include "g_scene_ps.h"
+#include "g_scene_obj_ps.h"
+#include "g_scene_obj_rt_ps.h"
+#include "g_scene_obj_vs.h"
+#include "g_scene_rt_hits_ps.h"
 #include "g_scene_rt_ps.h"
 #include "g_scene_rt_vs.h"
 #include "g_scene_sref_ps.h"
@@ -27,6 +33,16 @@ constexpr rhi::VertexAttr kAttributes[] = {
     {"TEXCOORD", 0, rhi::VertexFormat::Float2, 0, 40},
     {"COLOR", 1, rhi::VertexFormat::Float3, 0, 48},
 };
+// The RT-lighting variant adds the baked light (render/raytrace/rt_bake.h: two float3 a vertex, in the buffer of slot 1, the same vertex index and base vertex as the scene's).
+constexpr rhi::VertexAttr kLightingAttributes[] = {
+    {"POSITION", 0, rhi::VertexFormat::Float3, 0, 0},
+    {"NORMAL", 0, rhi::VertexFormat::Float3, 0, 12},
+    {"COLOR", 0, rhi::VertexFormat::Float4, 0, 24},
+    {"TEXCOORD", 0, rhi::VertexFormat::Float2, 0, 40},
+    {"COLOR", 1, rhi::VertexFormat::Float3, 0, 48},
+    {"TEXCOORD", 1, rhi::VertexFormat::Float3, 1, 0},
+    {"TEXCOORD", 2, rhi::VertexFormat::Float3, 1, 12},
+};
 static_assert(sizeof(SceneVertex) == 60 && offsetof(SceneVertex, normal) == 12 && offsetof(SceneVertex, colour) == 24 && offsetof(SceneVertex, uv) == 40 && offsetof(SceneVertex, colourB) == 48);
 
 constexpr rhi::BlendDesc kNoWrite = {false, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendOp::Add, rhi::BlendOp::Add, 0};
@@ -35,18 +51,25 @@ constexpr rhi::BlendDesc kDarken = {true, rhi::BlendFactor::SrcAlpha, rhi::Blend
 
 // `rayTraced`: the ray-traced reflection variant of the scene shader (the environment passes of the cars and the scenery objects with ray-traced reflections on). `stencilFromShader`: the variant whose pixel shader
 // writes the stencil reference (SV_StencilRef: the pixels of alpha one or more get the mark bit, the others none; the draws that name it take neither band).
-rhi::GraphicsDesc baseDesc(bool rayTraced = false, bool stencilFromShader = false) {
+// `objects` (RT lighting L3): 1 the objects' light variant (the car-shaded passes), 2 the same with the ray-traced reflections of the environment passes.
+rhi::GraphicsDesc baseDesc(bool rayTraced = false, bool stencilFromShader = false, bool lighting = false, bool lightHits = false, int objects = 0) {
   rhi::GraphicsDesc d;
   d.layout = &kSceneLayout;
-  if (rayTraced) {
+  if (objects != 0) {   // the objects' light variant (L3): the scene's own vertex layout
+    d.vs = {"scene-obj-vs", rhi::ShaderStage::Vertex, g_scene_obj_vs, sizeof g_scene_obj_vs};
+    d.ps = objects == 2 ? rhi::ShaderRef{"scene-obj-rt-ps", rhi::ShaderStage::Pixel, g_scene_obj_rt_ps, sizeof g_scene_obj_rt_ps} : rhi::ShaderRef{"scene-obj-ps", rhi::ShaderStage::Pixel, g_scene_obj_ps, sizeof g_scene_obj_ps};
+  } else if (lighting) {   // the RT-lighting course variant (L2a): the baked light's second vertex buffer (kLightAttributes)
+    d.vs = {"scene-lit-vs", rhi::ShaderStage::Vertex, g_scene_lit_vs, sizeof g_scene_lit_vs};
+    d.ps = {"scene-lit-ps", rhi::ShaderStage::Pixel, g_scene_lit_ps, sizeof g_scene_lit_ps};
+  } else if (rayTraced) {
     d.vs = {"scene-rt-vs", rhi::ShaderStage::Vertex, g_scene_rt_vs, sizeof g_scene_rt_vs};
-    d.ps = {"scene-rt-ps", rhi::ShaderStage::Pixel, g_scene_rt_ps, sizeof g_scene_rt_ps};
+    d.ps = lightHits ? rhi::ShaderRef{"scene-rt-hits-ps", rhi::ShaderStage::Pixel, g_scene_rt_hits_ps, sizeof g_scene_rt_hits_ps} : rhi::ShaderRef{"scene-rt-ps", rhi::ShaderStage::Pixel, g_scene_rt_ps, sizeof g_scene_rt_ps};
   } else {
     d.vs = {"scene-vs", rhi::ShaderStage::Vertex, g_scene_vs, sizeof g_scene_vs};
     d.ps = stencilFromShader ? rhi::ShaderRef{"scene-sref-ps", rhi::ShaderStage::Pixel, g_scene_sref_ps, sizeof g_scene_sref_ps} : rhi::ShaderRef{"scene-ps", rhi::ShaderStage::Pixel, g_scene_ps, sizeof g_scene_ps};
   }
-  d.attrs = kAttributes;
-  d.attrCount = 5;
+  d.attrs = lighting ? kLightingAttributes : kAttributes;
+  d.attrCount = lighting ? 7 : 5;
   d.colorFormats[0] = kSceneColourFormat;
   d.colorFormats[1] = kSceneMotionFormat;
   d.colorFormats[2] = kSceneReactiveFormat;
@@ -121,7 +144,7 @@ rhi::BlendDesc blendOf(const BlendState& b) {
 }
 
 // The pipeline of one side of a state. `stencilFromShader`: the pixel shader writes the stencil reference (`PlannedStep::stencilFromShader`; never for the ray-traced variant of the shader).
-std::shared_ptr<rhi::Pipeline> makeStatePipeline(rhi::Device& device, const OutputState& state, StepSide side, bool rayTraced, bool stencilFromShader) {
+std::shared_ptr<rhi::Pipeline> makeStatePipeline(rhi::Device& device, const OutputState& state, StepSide side, bool rayTraced, bool stencilFromShader, bool lighting, bool lightHits, int objects) {
   bool writeColour = state.write.colour, writeAlpha = state.write.alpha, writeDepth = state.depth.write;
   if (side == StepSide::Failing) {
     switch (state.alphaTest.onFail) {
@@ -131,13 +154,17 @@ std::shared_ptr<rhi::Pipeline> makeStatePipeline(rhi::Device& device, const Outp
       case AlphaFail::RgbOnly: writeAlpha = writeDepth = false; break;
     }
   }
-  rhi::GraphicsDesc d = baseDesc(rayTraced, stencilFromShader);
+  rhi::GraphicsDesc d = baseDesc(rayTraced, stencilFromShader, lighting, lightHits, objects);
   d.depthStencil.depthFunc = compareOf(state.depth.compare);
   d.depthStencil.depthWrite = writeDepth;
   d.blend[0] = blendOf(state.blend);
   d.blend[0].writeMask = static_cast<std::uint8_t>((writeColour ? 0x7 : 0) | (writeAlpha ? 0x8 : 0));
   d.blend[1] = writeColour ? rhi::BlendDesc{false, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendOp::Add, rhi::BlendOp::Add, 0x3} : kNoWrite;
   d.blend[2] = writeColour ? rhi::BlendDesc{false, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendOp::Add, rhi::BlendOp::Add, 0x1} : kNoWrite;
+  if (lighting || objects != 0) {   // RT lighting L4: the light target (the shader's alpha says whether the pixel stores its light: 1 stores, 0 keeps what is there)
+    d.colorFormats[3] = kSceneLightFormat;
+    d.blend[3] = writeColour ? rhi::BlendDesc{true, rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::InvSrcAlpha, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendOp::Add, rhi::BlendOp::Add, 0xF} : kNoWrite;
+  }
   // The mark: written (the shader's reference replaces the bit) by a draw that writes the alpha and does not test the bit; a draw that tests it compares with the reference the shader gives
   // (set: one, clear: zero) and, if it marks, inverts the bit it passed on when that was clear (and leaves it when it was set). Marking without the alpha written, or writing the alpha without
   // marking after a test of the bit (except the character's below-one alphas, `WriteState::alphaBelowOne`), is not drawn by this function (the shadows have pipelines of their own, `makeShadowSteps`).
@@ -228,20 +255,27 @@ struct ShaderStencilRefRefused {};
 
 // Each material's steps (`planSteps`), the pipelines shared by equal output states. `stencilFromShader`: a band pair is one step whose pixel shader writes the stencil reference (not for the ray-traced variant of the shader,
 // which keeps the pair). Throws rhi::Error for a state the driver refuses, ShaderStencilRefRefused for one whose shader writes the reference.
-std::vector<PassSteps> makeMaterialSteps(rhi::Device& device, std::span<const Material> materials, std::vector<std::shared_ptr<rhi::Pipeline>>& owned, bool rayTraced = false, bool stencilFromShader = false) {
+std::vector<PassSteps> makeMaterialSteps(rhi::Device& device, std::span<const Material> materials, std::vector<std::shared_ptr<rhi::Pipeline>>& owned, bool rayTraced = false, bool stencilFromShader = false,
+                                         std::span<const float> lightingFactors = {}, bool lightHits = false, int objects = 0) {
   struct Made {
     OutputState state;
     StepSide side;
     bool stencilFromShader;
     rhi::Pipeline* pipeline;
   };
-  const bool fromShader = stencilFromShader && !rayTraced;
+  const bool lighting = !lightingFactors.empty();   // the RT-lighting variant: only the materials with a factor (the course's lit surfaces) get steps; the others stay the default's
+  const bool fromShader = stencilFromShader && !rayTraced && !lighting && objects == 0;
   std::vector<Made> cache;
   std::vector<PassSteps> all;
-  for (const Material& material : materials) {
+  for (std::size_t materialIndex = 0; materialIndex < materials.size(); ++materialIndex) {
+    const Material& material = materials[materialIndex];
     const OutputState& state = material.state.output;
-    const StepPlan plan = planSteps(state, fromShader);
     PassSteps steps;
+    if (lighting && !(materialIndex < lightingFactors.size() && lightingFactors[materialIndex] > 0.0f)) {
+      all.push_back(steps);
+      continue;
+    }
+    const StepPlan plan = planSteps(state, fromShader);
     for (unsigned i = 0; i < plan.count; ++i) {
       const PlannedStep& planned = plan.step[i];
       rhi::Pipeline* pipeline = nullptr;
@@ -250,7 +284,7 @@ std::vector<PassSteps> makeMaterialSteps(rhi::Device& device, std::span<const Ma
       }
       if (pipeline == nullptr) {
         try {
-          owned.push_back(makeStatePipeline(device, state, planned.side, rayTraced, planned.stencilFromShader));
+          owned.push_back(makeStatePipeline(device, state, planned.side, rayTraced, planned.stencilFromShader, lighting, lightHits, objects));
         } catch (const rhi::Error&) {
           if (planned.stencilFromShader) throw ShaderStencilRefRefused{};   // only a pipeline whose shader writes the reference says anything of the driver's support for that
           throw;
@@ -269,8 +303,17 @@ std::vector<PassSteps> makeMaterialSteps(rhi::Device& device, std::span<const Ma
 
 const rhi::Layout& sceneLayout() { return kSceneLayout; }
 
-void makeRtReflectionSteps(rhi::Device& device, std::span<const Material> materials, ScenePipelines& pipelines) {
-  pipelines.rtReflectionSteps = makeMaterialSteps(device, materials, pipelines.owned, /*rayTraced*/ true);
+void makeRtReflectionSteps(rhi::Device& device, std::span<const Material> materials, ScenePipelines& pipelines, bool lightHits) {
+  pipelines.rtReflectionSteps = makeMaterialSteps(device, materials, pipelines.owned, /*rayTraced*/ true, /*stencilFromShader*/ false, {}, lightHits);
+}
+
+void makeRtObjectSteps(rhi::Device& device, std::span<const Material> materials, bool withReflections, ScenePipelines& pipelines) {
+  if (pipelines.rtObjectSteps.empty()) pipelines.rtObjectSteps = makeMaterialSteps(device, materials, pipelines.owned, /*rayTraced*/ false, /*stencilFromShader*/ false, {}, false, 1);
+  if (withReflections && pipelines.rtObjectReflectSteps.empty()) pipelines.rtObjectReflectSteps = makeMaterialSteps(device, materials, pipelines.owned, /*rayTraced*/ true, /*stencilFromShader*/ false, {}, true, 2);
+}
+
+void makeRtLightingSteps(rhi::Device& device, std::span<const Material> materials, std::span<const float> factors, ScenePipelines& pipelines) {
+  pipelines.rtLightingSteps = makeMaterialSteps(device, materials, pipelines.owned, /*rayTraced*/ false, /*stencilFromShader*/ false, factors);
 }
 
 ScenePipelines makeScenePipelines(rhi::Device& device, std::span<const Material> materials) {

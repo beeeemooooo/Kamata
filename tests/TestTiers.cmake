@@ -36,6 +36,8 @@ set(KAMATA_TIER_GATE_RULES
   "gate ^host_gp_round_loads$"       # every course a Grand Prix loads, 91 races on the GPU
   "gate ^host_live_smoke$"           # the windowed run on a real adapter (owner, 2026-11-28: not with every change; the gate's full run and a fix to the windowed run, by hand)
   "gate ^host_live_device_loss$"     # the windowed run on a device removed for real (K10 review B2): a windowed run, so with host_live_smoke
+  "gate ^host_settings_hold_flow$"   # the settings hold in the menus' race of the flow: over a minute (S1, with host_live_smoke's pins)
+  "gate ^host_settings_hold$"        # the settings hold in a race (about 40 s): a windowed run, so with host_live_smoke; run it by hand after a change to the hold
   "gate ^host_fast_boot_determinism$"  # the windowed flow on one thread against host_live_smoke's pin
   "gate ^host_flow_owner_career$"    # the whole flow with the game's menus to round 2, twice
   "gate ^host_flow_second_race$"
@@ -73,13 +75,14 @@ set(KAMATA_AREA_RULES
   "ui,host ^host_cinematic|^host_attract_timeline|^host_.*flow"
   "ui ^cinematic_|^v0_logo|^v0_title"
   "ui,host ^view_adapter"                                      # src/host/view_adapter: the simulation's state into src/view's frames
+  "ui,host ^host_settings_menu_shot$"                          # the settings page's pixel hashes: src/ui/pc_settings draws it, src/host/live puts it over the picture
   "host ^host_"
   "rhi ^rhi_"
   "render ^render_|^v7_"
   "load,sim ^v1_load"                                          # the loader against the oracle's own load (v1_load, v1_load_dumps, v1_load_k6)
   "host,sim ^v1_replay_k6$"                                    # a replay file per K6 recording through kamata --race
   "sim ^v0_|^v1_|_v0$|_lockstep|^v4_"
-  "tools ^kamatatool_cli$|^trail_cli$|^perf_cli$|^layering_selftest$"
+  "tools ^kamatatool_cli$|^kamatatool_draw_range$|^trail_cli$|^perf_cli$|^layering_selftest$"
 )
 
 # --- Smoke rules -------------------------------------------------------------------------------------------------------------

@@ -48,6 +48,8 @@ run_tool(2 "usage: kamatatool loading-draw" loading-draw disc.chd --out x.png)  
 run_tool(2 "usage: kamatatool loading-draw" loading-draw disc.chd --counter 0 --out x.png)   # the counters start at 1
 run_tool(2 "usage: kamatatool menu-draw" menu-draw)                                   # no disc, trace or file
 run_tool(2 "usage: kamatatool menu-draw" menu-draw disc.chd --out x.png)              # no trace
+run_tool(2 "usage: kamatatool settings-check" settings-check)                         # no disc
+run_tool(2 "usage: kamatatool settings-check" settings-check disc.chd --size 0x0)     # a size that is none
 
 # oracle-replay over the files oracle_import_test --emit writes: the importer end to end.
 execute_process(COMMAND ${ORACLE_TESTS} --emit ${WORK} RESULT_VARIABLE rc)
@@ -102,6 +104,15 @@ run_tool(0 "same          1 files, 3 bytes" disc-compare ${WORK}/da ${WORK}/db x
 run_tool(1 "differs at byte 2" disc-compare ${WORK}/da ${WORK}/db y.txt)
 run_tool(1 "second disc" disc-compare ${WORK}/da ${WORK}/db z.txt)
 run_tool(1 "differs at byte 2" disc-compare ${WORK}/da ${WORK}/db)
+
+# The footage ranges of demo-draw and title-draw are refused before any disc is opened: A after B, no range, a range twice, a range with no output.
+run_tool(2 "demo-draw <disc" demo-draw ${WORK}/da --ticks 5-3 --out ${WORK}/r)
+run_tool(2 "demo-draw <disc" demo-draw ${WORK}/da --ticks 5 --out ${WORK}/r)
+run_tool(2 "demo-draw <disc" demo-draw ${WORK}/da --ticks 1-2 --ticks 3-4 --out ${WORK}/r)
+run_tool(2 "demo-draw <disc" demo-draw ${WORK}/da --ticks 1-2)
+run_tool(2 "title-draw <disc" title-draw ${WORK}/da --fields 3600-3590 --out ${WORK}/r)
+run_tool(2 "title-draw <disc" title-draw ${WORK}/da --fields 3600-3601)
+run_tool(2 "title-draw <disc" title-draw ${WORK}/da --fields 3000-3001 --out ${WORK}/r)
 
 run_tool(0 "replay-info <file.krpl>" help)
 run_tool(0 "animated-props-survey <disc>" help)

@@ -34,6 +34,7 @@ core::Vec4 tintOf(const Scene& scene, const view::PropFacts& props, const MeshIt
 void addPropDraws(CommandStream& stream, const Scene& scene, const view::PropFacts& props) {
   if (scene.props.places.empty()) return;
   stream.constants.push_back(frameLitConstants(stream.frame));   // the props are lit as the course is: by the scene's light
+  stream.constants.back().padding = kLitPropMark;
   const auto constants = static_cast<std::uint32_t>(stream.constants.size() - 1);
   for (const ScenePropPlace& place : scene.props.places) {
     const std::optional<std::uint32_t> part = propPartOf(place.kind, props);

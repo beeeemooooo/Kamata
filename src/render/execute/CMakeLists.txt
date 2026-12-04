@@ -33,3 +33,14 @@ kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/bac
 set_property(TARGET kamata_render_execute APPEND PROPERTY KAMATA_SHADER_SHARED_HEADERS ${CMAKE_SOURCE_DIR}/src/render/raytrace/shaders/rt_reflect.hlsli ${CMAKE_SOURCE_DIR}/src/render/raytrace/rt_layout.h)
 kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_5 g_scene_rt_vs DXC_ARGS -DKAMATA_RT_REFLECT=1)
 kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_rt_ps DXC_ARGS -DKAMATA_RT_REFLECT=1)
+# RT lighting (L2a, docs/status/rt/l2a.md): the same file compiled with KAMATA_RT_LIGHTING, which reads the course's baked light from a second vertex buffer; used for the course's textured surfaces only when RT lighting is on.
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_5 g_scene_lit_vs DXC_ARGS -DKAMATA_RT_LIGHTING=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_lit_ps DXC_ARGS -DKAMATA_RT_LIGHTING=1)
+# RT lighting (L2b): the reflection variant of the pixel shader whose hits on the course read the baked light (the vertex shader is the reflection variant's).
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_rt_hits_ps DXC_ARGS -DKAMATA_RT_REFLECT=1 -DKAMATA_RT_LIGHTING_HITS=1)
+# RT lighting L3 (docs/status/rt/l3.md): the objects' light. The same file compiled with KAMATA_RT_OBJECTS (plus the reflection variant's world position): the vertex shader of every car-shaded pass, and two pixel shaders,
+# without and with the ray-traced reflections of the environment passes (whose hits on the course read the baked light).
+set_property(TARGET kamata_render_execute APPEND PROPERTY KAMATA_SHADER_SHARED_HEADERS ${CMAKE_SOURCE_DIR}/src/render/raytrace/shaders/rt_object_light.hlsli ${CMAKE_SOURCE_DIR}/src/render/raytrace/shaders/rt_probe_layout.hlsli)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_vs vs_6_5 g_scene_obj_vs DXC_ARGS -DKAMATA_RT_OBJECTS=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_obj_ps DXC_ARGS -DKAMATA_RT_OBJECTS=1)
+kamata_bake_shader(kamata_render_execute ${CMAKE_CURRENT_SOURCE_DIR}/shaders/scene.hlsl main_ps ps_6_5 g_scene_obj_rt_ps DXC_ARGS -DKAMATA_RT_OBJECTS=1 -DKAMATA_RT_REFLECT=1 -DKAMATA_RT_LIGHTING_HITS=1)

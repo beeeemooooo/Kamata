@@ -295,6 +295,8 @@ struct SceneryRelease {
   std::uint32_t lampWords = 0;
   std::uint32_t beaconStep = 0, beaconHalfTurn = 0, beaconX = 0, beaconZ = 0, beaconFullTurn = 0, beaconArm = 0, beaconFacing = 0;
   std::uint32_t beaconColour = 0;   // the beacon's colour record: four words (each below 256), red, green, blue and the disc's centre alpha (`0x302F30`: 255, 255, 255, 128)
+  // (gp-relative) The first of the twelve consecutive floats the positional sound of the objects reads (`0x2A1CE0`, `0x2A1DA0`: `sim::ScenerySoundFactors`), `n` bytes below the global pointer (scenery-objects.md 7.2).
+  std::uint32_t soundWords = 0;
 };
 
 // The executable's words that one 3D shot's character reads when the shot starts (`0x234300`, `0x235BA8`; docs/formats/CINEMATIC.md 5.3): the tables are release data (their addresses), which of them a shot takes is

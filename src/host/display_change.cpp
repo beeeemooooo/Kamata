@@ -2,6 +2,7 @@
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace kamata::host {
 
@@ -53,6 +54,7 @@ std::string describeDisplayEvents(std::uint32_t events) {
   add(DisplayEvent::MovedToOtherDisplay, "moved to another display");
   add(DisplayEvent::ModeChanged, "mode or refresh changed");
   add(DisplayEvent::ScaleChanged, "scale changed");
+  add(DisplayEvent::PacingChanged, "rate or variable refresh changed");
   return text;
 }
 
@@ -70,7 +72,15 @@ core::Outcome<PresenterSetup> presenterSetupFor(const PacingRequest& request, co
   config.latencyPeriods = made.ownClock() ? 0 : displayLatency;   // a display-timed picture waits in the compositor; one on the own clock is not waited for
   config.unpaced = made.unpaced;
   config.earlyStart = made.presentation == Presentation::OwnClock;   // the swap chain's wait paces the loop there; a variable-refresh panel's tearing presents keep the clock's slots
-  if (!made.ownClock()) config.refreshFallback = refreshFallbackOf(fallbackPacing());   // the compositor's period is believed only while the pictures bear it out
+  if (!made.ownClock()) {
+    config.refreshFallback = refreshFallbackOf(fallbackPacing());   // the compositor's period is believed only while the pictures bear it out
+    // A fixed display of 120 Hz or more whose pictures keep missing flips steps down to the even rates below it (render-present.md 5g). Windows proper only: under Wine or Proton the grid is not the display's
+    // (5b), and its own measurements of missed flips are not these. `--rate`, `--vrr`, `--fast-forward` and the deterministic runs are own-clock or never get here.
+    if (!request.underWine) {
+      std::vector<render::Pacing> lower = lowerRates(made.pacing);
+      if (!lower.empty()) config.rateLadder = render::RateLadder{std::move(lower), presentMode(Presentation::OwnClock), true};
+    }
+  }
   return Result::success(std::move(setup));
 }
 

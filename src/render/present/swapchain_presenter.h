@@ -19,8 +19,10 @@
 // The presenter does not know the flip times (the RHI gives none): PresentMon is the arbiter of pacing, the frame log's actual-time column stays 0.
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "core/clock.h"
+#include "render/present/plan/rate_stepper.h"
 #include "render/present/plan/refresh_monitor.h"
 #include "render/present/plan/refresh_snap.h"
 #include "render/present/presenter.h"
@@ -35,6 +37,14 @@ struct RefreshFallback {
   Pacing pacing;
   rhi::PresentMode mode = rhi::PresentMode::NoSync;
   bool earlyStart = false;   // as `SwapchainPresenterConfig::earlyStart`
+};
+
+// The even rates a display-timed run can step down to (`RateStepper`; render-present.md 5g): for each level below the configured pacing's pictures to a tick, a Fixed pacing on the program's own timeline whose period
+// is that many display periods, presented in `mode`. The configured pacing is the top level; a level is left for the next only at the start of a tick, so that the simulation's 60 ticks a second do not change.
+struct RateLadder {
+  std::vector<Pacing> lower;   // one per level below the top (framesPerTick descending, each a divisor of the top's)
+  rhi::PresentMode mode = rhi::PresentMode::NoSync;
+  bool earlyStart = true;      // as `SwapchainPresenterConfig::earlyStart`: the swap chain's wait paces the pictures on the own timeline
 };
 
 struct SwapchainPresenterConfig {
@@ -55,6 +65,9 @@ struct SwapchainPresenterConfig {
   // Set: on `Display` timing the compositor's period is checked against the real time between pictures, and when it is not the display's the presenter switches to this.
   // Empty: the compositor is believed.
   std::optional<RefreshFallback> refreshFallback;
+  // Set: on `Display` timing with a Fixed pacing of two or more pictures to a tick, the presenter steps down these levels when its pictures keep missing flips, and back up when the GPU has room.
+  // Empty: the pacing is kept whatever the pictures do.
+  std::optional<RateLadder> rateLadder;
 };
 
 class SwapchainPresenter final : public Presenter {
@@ -78,6 +91,14 @@ class SwapchainPresenter final : public Presenter {
   // (`rebasePacer`); the picture count goes on. After a switch it retunes the fallback's own-clock pacing; it never puts a display's pacing on the own timeline. (A new display is `rearm`.)
   void changePacing(const Pacing& pacing);
 
+  // The time a picture took from its start to the GPU's end of it (`FrameLogRecord::gpuEndFromStartNs`), told by the loop's log when the GPU has finished it (a few pictures late). The refresh check and the rate
+  // ladder read it as the machine's own time for a picture; never told, they decide on what the presenter sees alone.
+  void noteGpuCost(core::Nanoseconds cost);
+
+  // The pictures to a tick in force (the configured pacing's, or the ladder's level it stepped to).
+  // (For the tests and the run's report; the loop does not read it.)
+  std::uint32_t picturesPerTick() const { return active_.pacing.framesPerTick; }
+
   std::uint64_t pictures() const { return state_.frame; }         // decided so far
   std::uint64_t latencyTimeouts() const { return timeouts_; }     // latency waits that timed out
   std::uint64_t occludedPresents() const { return occluded_; }    // presents the system took and showed nothing of
@@ -100,6 +121,8 @@ class SwapchainPresenter final : public Presenter {
   core::Nanoseconds predictDisplay(const rhi::DisplayTiming& timing);
   core::Nanoseconds nextOnTimeline();
   void switchToFallback();
+  void applyStep();       // the rate ladder's pending move, at the start of a tick
+  void observeSteps();    // the picture just presented, for the rate ladder
   void configure(const SwapchainPresenterConfig& config);   // config_ and active_ from `config`, after checking it
 
   rhi::Swapchain& chain_;
@@ -115,8 +138,12 @@ class SwapchainPresenter final : public Presenter {
   core::Nanoseconds lastStart_ = 0, lastReported_ = 0;
   bool lastWaited_ = false, lastDisplayTimed_ = false;
   RefreshMonitor monitor_;
-  std::optional<PacingEvent> pendingEvent_;   // told with the next picture
+  std::vector<PacingEvent> pendingEvents_;    // told with the next pictures, one each, oldest first (a step and a refresh notice can fall in one picture)
   bool switchPending_ = false;                // a Reject to apply before the next picture is timed
+  RateStepper stepper_;                       // off unless the config has a ladder and a Fixed pacing on the display's timing; off for good after a refresh switch
+  std::uint32_t stepTarget_ = 0;              // the level (pictures to a tick) the stepper decided on and the presenter has not reached yet: a move waits for the start of a tick
+  std::optional<core::Nanoseconds> capStart_;   // `Pacing::minPicturePeriod`: the last picture's slot on the cap's grid
+  core::Nanoseconds capLast_ = 0;               // when the last picture really started (the floor, `Pacing::tightestPicturePeriod`, counts from it)
   core::Nanoseconds rejectedPeriod_ = 0, measuredPeriod_ = 0;
   std::uint64_t timeouts_ = 0, occluded_ = 0, synthetic_ = 0;
 };

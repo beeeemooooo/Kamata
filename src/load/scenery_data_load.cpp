@@ -141,6 +141,29 @@ core::Status readLampsAndBeacon(const assets::ReleaseInfo& release, const assets
   return core::done();
 }
 
+// The twelve floats of the positional sound (scenery-objects.md 7.2), in the order the code reads them from gp - 0x6CDC: for each word the volume's factor, then (except words 1 and 4, whose pitch
+// factor is the code's 1.0) the pitch's, then the helicopter's second voice's two volume factors. A release whose offset leaves no room for twelve words below the global pointer is refused.
+constexpr std::uint32_t kSoundFactorWords = 12;
+core::Status readSoundFactors(const assets::ReleaseInfo& release, const assets::ExecutableImage& image, sim::ScenerySoundFactors& sound) {
+  if (release.scenery.soundWords < 4 * (kSoundFactorWords - 1)) return core::failed("scenery data: the release names no room for the positional sound's twelve factors below the global pointer");
+  assets::ImageReader reader(image);
+  std::uint32_t below = release.scenery.soundWords;
+  const auto next = [&] {
+    const float value = reader.f32(release.loader.globalPointer - below);
+    below -= 4;
+    return value;
+  };
+  constexpr float kCodeRatio = 1.0f;   // `lui 0x3F80` in the cases of words 1 and 4
+  for (std::size_t word = 0; word < sound.volumeScale.size(); ++word) {
+    sound.volumeScale[word] = next();
+    sound.pitchRatio[word] = word == 1 || word == 4 ? kCodeRatio : next();
+  }
+  sound.secondStartScale = next();
+  sound.secondFollowScale = next();
+  if (!reader.status().ok()) return core::failed("scenery data: " + reader.status().error);
+  return core::done();
+}
+
 }  // namespace
 
 core::Outcome<sim::SceneryData> loadSceneryData(const assets::ReleaseInfo& release, const assets::ExecutableImage& image, std::span<const std::uint8_t> pack, const SceneryRequest& request) {
@@ -177,6 +200,7 @@ core::Outcome<sim::SceneryData> loadSceneryData(const assets::ReleaseInfo& relea
   data.angleStart = reader.f32(release.scenery.sharedAngle);
   if (!reader.status().ok()) return fail(reader.status().error);
   if (const auto s = readLampsAndBeacon(release, image, request, data); !s.ok()) return Result::failure(s.error);
+  if (const auto s = readSoundFactors(release, image, data.sound); !s.ok()) return Result::failure(s.error);
   return Result::success(std::move(data));
 }
 

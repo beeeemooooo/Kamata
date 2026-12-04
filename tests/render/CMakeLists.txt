@@ -8,6 +8,8 @@ kamata_add_test(layer2d_unit kamata_render_frontend_tests SOURCES frontend_units
   LIBS kamata_render_frontend kamata_sim)
 # K9 RT1: the ray-traced world's CPU side (the geometry table, the frame's instances from the facts, the padding, the hash); links the raytrace module for the list's fill, makes no device.
 kamata_add_test(render_rt_unit kamata_render_rt_tests SOURCES rt_unit_test.cpp LIBS kamata_render_frontend kamata_render_raytrace)
+# RT lighting L2a (docs/status/rt/l2a.md): the course's normals, the sun at load and the lamp grid; disc-free, no device.
+kamata_add_test(render_rt_lighting_unit kamata_render_rt_lighting_tests SOURCES rt_lighting_test.cpp LIBS kamata_render_frontend)
 # K9 RT1 on the GPU: a tiny scene's structure built and compacted, a frame with ray tracing on and its check picture, the stream's refusals, the world retired under frames in flight (debug layer on; 77: no ray queries).
 add_executable(kamata_rt_gpu_tests rt_gpu_test.cpp)
 target_link_libraries(kamata_rt_gpu_tests PRIVATE kamata_tool_frame_submit kamata_render_execute kamata_render_raytrace kamata_render_frontend kamata_rhi kamata_core)
@@ -21,6 +23,9 @@ kamata_large_stack(kamata_render_frontend_tests)
 # docs/status/k8/memory.md P1: each texture's rectangle, the union over its samplers, and why one is kept whole.
 # D65: the animated props' textures in the scene: the mesh items that read a patch split off in draw order, each variant cut to the box those triangles read, every board held, the refusals, the choice.
 kamata_add_test(render_scene_animation_unit kamata_scene_animation_tests SOURCES scene_animation_test.cpp LIBS kamata_render_frontend)
+kamata_add_test(render_material_signals_unit kamata_material_signals_tests SOURCES material_signals_test.cpp LIBS kamata_render_frontend)
+kamata_add_test(render_material_table_unit kamata_material_table_tests SOURCES material_table_test.cpp LIBS kamata_render_frontend kamata_render_raytrace)
+target_compile_definitions(kamata_material_table_tests PRIVATE KAMATA_MATERIALS_DIR="${CMAKE_SOURCE_DIR}/docs/materials")
 kamata_add_test(render_texture_crop_unit kamata_texture_crop_tests SOURCES texture_crop_test.cpp LIBS kamata_render_frontend)
 # The same piece: a course texture expanded in a rectangle (assets::expandTextureRect) is the whole expansion cut, and its translucency read from the indices is the expansion's.
 kamata_add_test(assets_texture_rect_unit kamata_texture_rect_tests SOURCES texture_rect_test.cpp LIBS kamata_render_frontend)

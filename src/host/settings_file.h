@@ -55,6 +55,12 @@ SettingsSettled settleSettings(const std::filesystem::path& file, bool createMis
 // Sets `key` in `section` of the file (made from the defaults when it is missing), keeping its other lines; written beside it and renamed over it.
 core::Status writeSetting(const std::filesystem::path& file, std::string_view section, std::string_view key, std::string_view value);
 
+// Several values at once (the settings menu's close, S4): the file is read once, every value set in it, and the file replaced once (one atomic rewrite, so one wait on a busy file, not one for each).
+struct SettingWrite {
+  std::string section, key, value;
+};
+core::Status writeSettings(const std::filesystem::path& file, const std::vector<SettingWrite>& writes);
+
 // A path setting (UTF-8) as a path: relative to `base` (the ini's folder) unless it is absolute; empty stays empty.
 std::filesystem::path resolveSettingPath(const std::filesystem::path& base, const std::string& path);
 

@@ -1,5 +1,6 @@
 #include "host/pacing_choice.h"
 
+#include <optional>
 #include <utility>
 
 namespace kamata::host {
@@ -33,7 +34,39 @@ core::Outcome<PacingChoice> uncappedFor(const PacingRequest& request, const Comp
   return core::Outcome<PacingChoice>::success(std::move(choice));
 }
 
+// `--vrr` on a panel whose top rate the compositor reports (owner, 2026-12-01): the uncapped path (pictures as fast as the machine draws them, each interpolated to its own time, presented with tearing so that
+// the panel shows each at once), capped a little under the panel's top so that it never leaves its variable-refresh range. The cap is `kVrrCapPercent` of the top rate. Not for a panel whose capped rate would be
+// under the game's 60 (the game would run slow at that rate: such a panel keeps the Fixed pacing at its top) nor for one the pacer cannot pace at all (the caller then fails as before).
+std::optional<PacingChoice> variableRefreshFor(const CompositorTiming& compositor) {
+  render::DisplayDescription top;
+  top.refreshPeriod = compositor.period;
+  top.variableRefresh = true;
+  top.fastestPeriod = compositor.period;
+  if (!compositor.valid || !render::choosePacing(top).ok()) return std::nullopt;
+  const core::Nanoseconds cap = (compositor.period * 100 + kVrrCapPercent - 1) / kVrrCapPercent;   // rounded up: never above the percentage
+  if (cap > render::kNanosecondsPerSecond / render::kTicksPerSecond) return std::nullopt;
+  PacingChoice choice;
+  choice.pacing = render::uncappedPacing(cap, compositor.period);   // the average cap, and no pair of pictures closer than the panel's own period
+  choice.presentation = Presentation::OwnClockTearing;
+  choice.description = "variable refresh: pictures as fast as the machine draws them, no faster than " + std::to_string(render::kNanosecondsPerSecond / cap) + " a second (" + std::to_string(kVrrCapPercent) +
+                       " % of the panel's " + std::to_string((render::kNanosecondsPerSecond + compositor.period / 2) / compositor.period) + ") so that the panel stays in its variable-refresh range, presented with tearing";
+  return choice;
+}
+
 }  // namespace
+
+std::vector<render::Pacing> lowerRates(const render::Pacing& top) {
+  std::vector<render::Pacing> lower;
+  if (top.kind != render::PacingKind::Fixed || top.framesPerTick < 2 || top.framePeriod <= 0) return lower;
+  for (std::uint32_t pictures = top.framesPerTick - 1; pictures >= 1; --pictures) {
+    if (top.framesPerTick % pictures != 0) continue;
+    render::Pacing level = render::fixedPacing(pictures);
+    level.framePeriod = top.framePeriod * (top.framesPerTick / pictures);   // that many of the display's own periods: the own timeline keeps step with the flips
+    level.catchUp = true;   // a level below is what the machine could do: the flips it still misses cost no game time (the tick stays 60 a second)
+    lower.push_back(level);
+  }
+  return lower;
+}
 
 bool wantsTearing(const PacingRequest& request) { return request.variableRefresh || request.fastForward || request.rate.isUncapped(); }
 
@@ -73,6 +106,9 @@ core::Outcome<PacingChoice> choosePacingFor(const PacingRequest& request, const 
     return Result::success(std::move(fast));
   }
   if (request.rate.isUncapped()) return uncappedFor(request, compositor);
+  if (request.variableRefresh && request.rate.isDisplay()) {   // an explicit `--rate N --vrr` keeps N as the top of the range (below)
+    if (std::optional<PacingChoice> capped = variableRefreshFor(compositor)) return Result::success(std::move(*capped));
+  }
   PacingChoice choice;
   core::Nanoseconds period = 0;   // the display's period, or for a variable-refresh panel the top of its range
   bool ownClock = true;

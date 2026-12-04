@@ -12,6 +12,11 @@ inline constexpr std::size_t kScenerySkeletonCount = 5;  // the pack's skeleton 
 inline constexpr std::uint32_t kScenerySkeletonFirstEntry = 0x14;
 inline constexpr std::size_t kSceneryRotorBones = 3;     // the skeleton of the type with rotors: the body and the two rotors
 
+// The positional sound's words (scenery-objects.md 7.2; `0x2A1CE0` has six cases): word 2 is always followed by word 3 (`0x23A290` and `0x239740` call each word twice for the types with two voices),
+// word 4 is named by no type and returns at once, word 5 is the birds' one-shot.
+inline constexpr std::size_t kScenerySoundWordCount = 6;
+inline constexpr std::int32_t kSceneryRotorsWord = 0, kSceneryTwoVoicesWord = 2, kScenerySecondVoiceWord = 3, kSceneryUnusedWord = 4, kSceneryOneShotWord = 5;
+
 enum class SceneryMotion : std::uint8_t {
   None,
   Rotors,      // type 0: bones 1 and 2 spin (3.4)
@@ -28,6 +33,7 @@ struct SceneryType {
   std::uint8_t texture = 0;      // the pack entry of the type's texture chain
   bool environment = false;      // drawn again with the environment (sky) pass
   SceneryMotion motion = SceneryMotion::None;
+  std::int8_t soundWord = -1;    // the slot's sound word (+0x50, `0x239B20`; -1 for none): what `0x23A290` hands the positional sound `0x2A1DA0` (scenery_sound.h; word 2 sounds word 3 too)
 
   [[nodiscard]] constexpr bool exists() const { return parts != 0; }
 };
@@ -46,11 +52,11 @@ inline constexpr std::array<std::array<bool, kSceneryWingPicks>, 2> kSceneryWing
     {false, false, false, true, false, false, false, true, false, false, false, true, false, false, false}}};
 
 inline constexpr std::array<SceneryType, kSceneryTypeCount> kSceneryTypes = {{
-    /* 0 helicopter  */ {0, 3, 0x00, 1, true, SceneryMotion::Rotors},
-    /* 1 aeroplane   */ {1, 4, 0x06, 2, true, SceneryMotion::None},
-    /* 2 bird        */ {2, 5, 0x0B, 3, false, SceneryMotion::WingsFirst},
-    /* 3             */ {3, 1, 0x10, 4, true, SceneryMotion::None},
-    /* 4             */ {3, 3, 0x11, 5, true, SceneryMotion::None},
+    /* 0 helicopter  */ {0, 3, 0x00, 1, true, SceneryMotion::Rotors, 0},
+    /* 1 aeroplane   */ {1, 4, 0x06, 2, true, SceneryMotion::None, 1},
+    /* 2 bird        */ {2, 5, 0x0B, 3, false, SceneryMotion::WingsFirst, 5},
+    /* 3             */ {3, 1, 0x10, 4, true, SceneryMotion::None, 2},
+    /* 4             */ {3, 3, 0x11, 5, true, SceneryMotion::None, 2},
     /* 5             */ {3, 1, 0x14, 6, true, SceneryMotion::None},
     /* 6             */ {3, 1, 0x15, 7, true, SceneryMotion::None},
     /* 7             */ {3, 1, 0x16, 8, true, SceneryMotion::None},
@@ -62,7 +68,7 @@ inline constexpr std::array<SceneryType, kSceneryTypeCount> kSceneryTypes = {{
     /* 13            */ {3, 1, 0x21, 0xC, true, SceneryMotion::None},
     /* 0xE to 0x11: no start */ {}, {}, {}, {},
     /* 0x12          */ {3, 1, 0x46, 9, true, SceneryMotion::None},
-    /* 0x13 aeroplane (night) */ {1, 4, 0x47, 0x13, true, SceneryMotion::None},
+    /* 0x13 aeroplane (night) */ {1, 4, 0x47, 0x13, true, SceneryMotion::None, 1},
 }};
 
 // The most parts any type draws (the view's room for them is checked against it).

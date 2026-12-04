@@ -28,6 +28,9 @@ struct FrameSource {
   std::array<FrameCarDraw, kFrameCars> cars;
 };
 
+// The assets of course `courseIndex` with one car of each model the release has (the colour entry `colour` (the first by default) and the number `number`): the cars' textures of every model, for the material sheets and the material table. No car facts.
+core::Outcome<assets::RenderAssets> loadAssetsOfAllModels(const std::filesystem::path& disc, std::size_t courseIndex, unsigned threads, std::int32_t colour = 0, std::uint32_t number = 1);
+
 // `cars` holds each frame car's model build. Makes the assets of course number `courseIndex` (the position in the release's course list) and of cars of the models 0, 1 and 2 (the first
 // colour entry and the numbers 1 to 3: a car without a number fails at level 2, docs/status/k3-r2c.md), on `threads` threads. Fails with the message of the first thing that cannot be read.
 core::Outcome<FrameSource> loadFrameSource(const std::filesystem::path& disc, std::size_t courseIndex, unsigned threads);

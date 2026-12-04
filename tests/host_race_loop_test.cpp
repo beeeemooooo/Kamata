@@ -4,15 +4,18 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "check.h"
 #include "fixed_demo_source.h"
 #include "flow/flow.h"
 #include "hold_screen.h"
 #include "host/demo_flow_screen.h"
+#include "host/hold_script.h"
 #include "host/lead_in.h"
 #include "host/screen_picture.h"
 #include "host/prepared_race.h"
@@ -39,7 +42,11 @@ class FakePacer final : public render::FramePacer {
     return timing;
   }
   void endFrame() override { ++shown; }
-  void resume() override { ++resumes; }
+  void resume() override {
+    ++resumes;
+    if (rebases) state_ = render::rebasePacer(state_);   // as the real pacer does: the next picture starts a tick
+  }
+  bool rebases = false;
   unsigned shown = 0, resumes = 0;
   std::uint32_t ticksOwed = 1;
 
@@ -89,7 +96,11 @@ class CountingLog final : public host::FrameLogger {
 // A host that is scripted by the number of calls to `follow`: minimised for calls [minimiseFrom, minimiseTo), a resize at call `resizeAt`; the user ends the run at the pump of
 // picture `endAt` (never when 0).
 struct ScriptedHost final : host::LoopHost {
-  bool pump(std::uint64_t pictures, bool) override { return endAt == 0 || pictures < endAt; }
+  bool pump(std::uint64_t pictures, bool) override {
+    if (afterPump) afterPump();   // what holds the run does it here, as the live host's pump does (race_loop.h)
+    return endAt == 0 || pictures < endAt;
+  }
+  std::function<void()> afterPump;
   core::Outcome<host::SizeFollow> follow() override {
     const unsigned call = calls++;
     if (call >= minimiseFrom && call < minimiseTo) return core::Outcome<host::SizeFollow>::success({host::SizeKind::Minimised, 0, 0});
@@ -97,6 +108,7 @@ struct ScriptedHost final : host::LoopHost {
     return core::Outcome<host::SizeFollow>::success({});
   }
   void idle() override { ++idles; }
+  void hold(bool held) override { holdChanges.push_back(held); }
   bool suspended() override {   // no input focus for the calls [suspendFrom, suspendTo) of this question, which the loop asks once an iteration
     const unsigned call = suspendCalls++;
     return call >= suspendFrom && call < suspendTo;
@@ -107,6 +119,7 @@ struct ScriptedHost final : host::LoopHost {
   }
   unsigned calls = 0, idles = 0, controlSamples = 0, minimiseFrom = 0, minimiseTo = 0, resizeAt = UINT32_MAX, suspendCalls = 0, suspendFrom = 0, suspendTo = 0;
   std::uint64_t endAt = 0;
+  std::vector<bool> holdChanges;   // each change of the run's hold the loop told the host of, in order
 };
 
 constexpr std::uint64_t kTicks = 40;
@@ -118,10 +131,14 @@ struct Run {
   CountingSink sink;
   CountingLog log;
   FakePacer pacer;
+  std::optional<host::HoldPlan> holdPlan;   // the run is held as `--settings-hold` does (host/hold_script.h)
   core::Outcome<host::LoopTotals> totals = core::Outcome<host::LoopTotals>::failure("not run");
 };
 
 bool run(Run& r, bool playedByHand, host::LeadIn* lead = nullptr) {
+  host::RunHold hold;
+  std::optional<host::HoldScript> holdScript;
+  if (r.holdPlan) holdScript.emplace(hold, *r.holdPlan);
   host::RaceOptions options;
   options.threads = 8;
   const core::CounterClock clock;
@@ -129,8 +146,9 @@ bool run(Run& r, bool playedByHand, host::LeadIn* lead = nullptr) {
   CHECK(prepared.ok());
   if (!prepared.ok()) return false;
   host::RaceStage stage(std::move(prepared.value), nullptr, false);   // freed when the run is done
+  if (holdScript) r.host.afterPump = [&] { holdScript->advance(lead != nullptr ? lead->ticks() : stage.ticks()); };
   const host::RaceLoop loop{.race = &stage, .pacer = r.pacer, .sink = r.sink, .host = r.host, .log = r.log, .clock = clock, .limit = kTicks,
-                            .playedByHand = playedByHand, .lead = lead};
+                            .playedByHand = playedByHand, .lead = lead, .hold = &hold};
   r.totals = host::runRaceLoop(loop);
   CHECK(r.totals.ok());
   r.soundTicks = stage.sound() != nullptr ? stage.sound()->ticks() : 0;
@@ -364,6 +382,31 @@ int main() {
   if (!run(unfocused, true)) return 1;
   const host::LoopTotals& u = unfocused.totals.value;
   CHECK(unfocused.host.idles == 15 && u.ticks == kTicks && u.pictures == s.pictures && u.replay.value() == s.replay.value() && unfocused.host.controlSamples == kTicks && unfocused.pacer.shown == s.pictures);
+
+  // The hold (host/run_hold.h, settings plan S1) is invisible to the race: held at tick 20 for 15 pictures, the run steps no tick and samples no control in them, draws the 15 pictures, tells the host once when it is held
+  // and once when it is let go, and re-bases the pacer once; the ticks, the replay hash and the sound blocks are the steady run's.
+  Run holding;
+  holding.holdPlan = host::HoldPlan{20, 15};
+  holding.pacer.rebases = true;
+  if (!run(holding, true)) return 1;
+  const host::LoopTotals& h = holding.totals.value;
+  // (The pacer is re-based on release, so the rest of the tick the hold began in is not drawn: a tick's pictures at most fewer than the steady run's and the held ones.)
+  CHECK(h.ticks == kTicks && h.replay.value() == s.replay.value() && holding.soundTicks == kTicks && h.pictures + 4 >= s.pictures + 15 && h.pictures <= s.pictures + 15 && holding.sink.draws == h.pictures);
+  CHECK(holding.host.holdChanges == std::vector<bool>({true, false}) && holding.pacer.resumes == 1 && holding.host.controlSamples == kTicks && holding.pacer.shown == h.pictures);
+  // Each holder has a reason of its own: the developer's script letting go does not release a hold the menu has on, and the other way round.
+  host::RunHold reasons;
+  reasons.hold(host::RunHold::Reason::Menu);
+  reasons.hold(host::RunHold::Reason::Developer);
+  reasons.release(host::RunHold::Reason::Developer);
+  CHECK(reasons.held() && reasons.held(host::RunHold::Reason::Menu) && !reasons.held(host::RunHold::Reason::Developer));
+  reasons.release(host::RunHold::Reason::Menu);
+  CHECK(!reasons.held());
+  // A hold that is never let go (the window is closed while the menu is up) ends as the user's end does.
+  Run heldToTheEnd;
+  heldToTheEnd.holdPlan = host::HoldPlan{5, 1000000};
+  heldToTheEnd.host.endAt = 100;
+  if (!run(heldToTheEnd, true)) return 1;
+  CHECK(heldToTheEnd.totals.value.verdict.stoppedByUser && heldToTheEnd.totals.value.ticks < kTicks && heldToTheEnd.host.holdChanges == std::vector<bool>({true}));
 
   // The user ending the run: the verdict says so, and the pictures drawn before it are the ones counted.
   Run ending;

@@ -61,8 +61,24 @@ void startEvent(SceneryPool& pool, const SceneryData& data, std::size_t index, s
   pool.slot[index] = static_cast<std::uint8_t>(place);
 }
 
+// The type's sound word, and word 3 after word 2 (`0x239740` and `0x23A290` make each call twice for word 2: the types with two voices). `sounds` is null for a run with no sound.
+void stopSound(ScenerySoundCalls* sounds, std::int32_t type) {
+  const std::int32_t word = kSceneryTypes[static_cast<std::size_t>(type)].soundWord;
+  if (sounds == nullptr || word < 0) return;
+  sounds->stop(word);
+  if (word == kSceneryTwoVoicesWord) sounds->stop(kScenerySecondVoiceWord);
+}
+
+void emitSound(ScenerySoundCalls* sounds, const SceneryObject& object) {
+  const std::int32_t word = kSceneryTypes[static_cast<std::size_t>(object.type)].soundWord;
+  if (sounds == nullptr || word < 0) return;
+  const core::Vec4& place = object.bones[0].world.row[3];   // the slot's bone 0 world matrix, its last row (+4 then +0x90)
+  sounds->emit(word, place);
+  if (word == kSceneryTwoVoicesWord) sounds->emit(kScenerySecondVoiceWord, place);
+}
+
 // 0x239740's loop over the events, in table order.
-void stepEvents(SceneryPool& pool, const SceneryData& data, const SceneryInput& in) {
+void stepEvents(SceneryPool& pool, const SceneryData& data, const SceneryInput& in, ScenerySoundCalls* sounds) {
   const std::size_t code = lapCode(in);
   for (std::size_t i = 0; i < data.events.size(); ++i) {
     const SceneryEvent& event = data.events[i];
@@ -70,6 +86,7 @@ void stepEvents(SceneryPool& pool, const SceneryData& data, const SceneryInput& 
       if (event.ranged && !inRanges(event, in.node)) {
         pool.active[i] = false;
         pool.objects[pool.slot[i]].alive = false;
+        stopSound(sounds, pool.objects[pool.slot[i]].type);
       }
       continue;
     }
@@ -199,15 +216,17 @@ bool stepObject(SceneryPool& pool, SceneryObject& object, const SceneryData& dat
   return ended;
 }
 
-// 0x23A290's loop: by type, then by slot, every live object's step unless the game holds the pads; a timed object whose animation ended is freed and its event's flag cleared.
-void stepObjects(SceneryPool& pool, const SceneryData& data, bool paused) {
+// 0x23A290's loop: by type, then by slot, every live object's step unless the game holds the pads, then its sound; a timed object whose animation ended is freed, its event's flag cleared and its sound stopped.
+void stepObjects(SceneryPool& pool, const SceneryData& data, bool paused, ScenerySoundCalls* sounds) {
   for (std::int32_t type = 0; type < static_cast<std::int32_t>(kSceneryTypeCount); ++type) {
     for (SceneryObject& object : pool.objects) {
       if (!object.alive || object.type != type) continue;
       const bool ended = !paused && stepObject(pool, object, data);
+      emitSound(sounds, object);
       if (ended && !object.ranged) {
         object.alive = false;
         pool.active[static_cast<std::size_t>(object.event)] = false;
+        stopSound(sounds, object.type);
       }
     }
   }
@@ -246,9 +265,7 @@ void stepBeacon(SceneryBeaconState& beacon, const SceneryBeacon& constants) {
   beacon.turned = true;
 }
 
-}  // namespace
-
-void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput& in) {
+void stepField(SceneryPool& pool, const SceneryData& data, const SceneryInput& in, ScenerySoundCalls* sounds) {
   if (in.reset) {
     pool.active.fill(false);
     pool.slot.fill(0);
@@ -261,11 +278,17 @@ void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput&
     pool.angle = data.angleStart;
     pool.random.state = in.randomState;
   }
-  stepEvents(pool, data, in);
-  stepObjects(pool, data, in.paused);
+  stepEvents(pool, data, in, sounds);
+  stepObjects(pool, data, in.paused, sounds);
   stepLamps(pool, data, in);
   if (data.beacon.present && !in.paused) stepBeacon(pool.beacon, data.beacon);
 }
+
+}  // namespace
+
+void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput& input, ScenerySoundCalls& sounds) { stepField(pool, data, input, &sounds); }
+
+void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput& input) { stepField(pool, data, input, nullptr); }
 
 void lightScenery(SceneryPool& pool, const LightData& light) {
   if (light.nodeCount == 0) return;

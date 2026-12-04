@@ -1,9 +1,10 @@
 #pragma once
 // The pacing of a windowed run (docs/behaviour/host-race.md 4): the rate asked for (`--rate`: the program's own clock), else the compositor's refresh, else, when the compositor
-// gives none, 60 a second on the program's own clock. With `--vrr` the clock is always the program's own and the rate (or the compositor's period) is the top of the panel's range.
+// gives none, 60 a second on the program's own clock. With `--vrr` the clock is always the program's own: the pictures come as fast as the machine draws them, capped at `kVrrCapPercent` of the compositor's top rate (an explicit `--rate N` is the top of the range, as before).
 // A pure function of its values, so it is tested with no window. It also says how the pictures are presented, so the one description is the whole of the pacing.
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/clock.h"
 #include "core/outcome.h"
@@ -45,6 +46,10 @@ struct PacingRequest {
 bool wantsTearing(const PacingRequest& request);
 std::string tearingRefusal(const PacingRequest& request);
 
+// `--vrr`: the pictures are capped at this percentage of the panel's top rate (owner, 2026-12-01: capped a little under it so that the panel never leaves its variable-refresh range). A sleep-timed cap overshoots by
+// a fraction of a millisecond now and then; at 240 Hz one period is 4.17 ms, so 3 % (0.13 ms) leaves more than the sleep's error, where "3 fps less" (1.25 %) would not. 97 % is 232 a second at 240 Hz, 139 at 144 (the description says them rounded down).
+constexpr std::int64_t kVrrCapPercent = 97;
+
 // What the compositor says of the display (`rhi::DisplayTiming`): whether it said anything, and the refresh period.
 struct CompositorTiming {
   bool valid = false;
@@ -65,5 +70,9 @@ core::Outcome<PacingChoice> choosePacingFor(const PacingRequest& request, const 
 // (`Presentation::OwnClock`), and with `Pacing::catchUp`, so that the ticks of the pictures the display could not show are still stepped (render-present.md 5b). Catch-up is decided by one rule, `catchesUp` in pacing_choice.cpp, applied to every pacing made there. Used for
 // a display below 60 Hz and for a compositor whose reported period the pictures do not bear out (`render::RefreshFallback`).
 PacingChoice fallbackPacing();
+
+// The even rates below a Fixed display pacing of two or more pictures to a tick (render-present.md 5g): for each divisor of its pictures to a tick below it, largest first, a Fixed pacing whose period is that many of
+// the display's periods (240 Hz: 120 and 60; 180: 60; 360: 180, 120 and 60), with catch-up. Empty for any other pacing (one picture to a tick, Accumulated, Uncapped).
+std::vector<render::Pacing> lowerRates(const render::Pacing& top);
 
 }  // namespace kamata::host

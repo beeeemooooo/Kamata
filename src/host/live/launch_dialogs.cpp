@@ -91,6 +91,8 @@ void showLaunchMessage(const std::string& title, const std::string& body, bool e
 
 bool askLaunchQuestion(const std::string& title, const std::string& body) { return ask(title, body, MB_YESNO | MB_ICONWARNING) == IDYES; }
 
+bool askLaunchNotice(const std::string& title, const std::string& body) { return ask(title, body, MB_YESNO | MB_ICONINFORMATION) == IDYES; }
+
 bool SystemDiscSetupUi::welcome(const fs::path& target) {
   const std::string text = "To play, Kamata needs the game's files from your own disc: Ridge Racer V for the PlayStation 2, the USA release (SLUS-20002), as a CHD disc image.\n\n"
                            "Kamata checks the image, then unpacks the files once (about 650 MB) into\n    " + utf8Of(target) +
@@ -128,6 +130,10 @@ DiscExtraction SystemDiscSetupUi::showProgress(const std::function<DiscExtractio
 
 void showLaunchMessage(const std::string& title, const std::string& body, bool error) { std::fprintf(stderr, "%s%s: %s\n", error ? "error: " : "", title.c_str(), body.c_str()); }
 bool askLaunchQuestion(const std::string& title, const std::string& body) {
+  std::fprintf(stderr, "%s: %s\n", title.c_str(), body.c_str());
+  return false;
+}
+bool askLaunchNotice(const std::string& title, const std::string& body) {
   std::fprintf(stderr, "%s: %s\n", title.c_str(), body.c_str());
   return false;
 }

@@ -2,14 +2,21 @@
 
 #include <SDL3/SDL.h>
 
+#include <atomic>
 #include <string>
 
 #include "audio/timing.h"
 
 namespace kamata::host::live {
 
+namespace {
+constexpr std::uint32_t kHoldLaneFrames = 4096;   // a power of two: 85 ms, room for a menu's cue
+}
+
 struct SoundDevice::Impl {
   AudioRing* ring = nullptr;
+  AudioRing lane{kHoldLaneFrames, 0};   // what the device plays while the run is held (`hold`)
+  std::atomic<bool> held{false};
   SDL_AudioStream* stream = nullptr;
   bool started = false;
 
@@ -21,7 +28,7 @@ struct SoundDevice::Impl {
     std::size_t left = additional > 0 ? static_cast<std::size_t>(additional) / sizeof(std::int16_t) : 0;
     while (left > 0) {
       const std::size_t samples = left < kChunkSamples ? left : kChunkSamples;
-      self->ring->read(std::span<std::int16_t>(chunk, samples));
+      (self->held.load(std::memory_order_relaxed) ? self->lane : *self->ring).read(std::span<std::int16_t>(chunk, samples));
       SDL_PutAudioStreamData(stream, chunk, static_cast<int>(samples * sizeof(std::int16_t)));
       left -= samples;
     }
@@ -51,6 +58,10 @@ void SoundDevice::pause(bool paused) {
   if (paused) SDL_PauseAudioStreamDevice(impl_->stream);
   else SDL_ResumeAudioStreamDevice(impl_->stream);
 }
+
+void SoundDevice::hold(bool held) { impl_->held.store(held, std::memory_order_relaxed); }
+
+AudioRing& SoundDevice::holdLane() { return impl_->lane; }
 
 SoundDevice::~SoundDevice() {
   if (!impl_) return;

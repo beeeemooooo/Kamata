@@ -25,6 +25,7 @@
 #include "sim/sound_ramp_stage.h"
 #include "sim/sound_record.h"
 #include "sim/sound_stream_flow.h"
+#include "sim/sound_mode.h"
 #include "sim/sound_tables.h"
 #include "sim/sound_voice.h"
 #include "sim/sound_voice_stage.h"
@@ -32,7 +33,6 @@
 
 namespace kamata::sim {
 
-inline constexpr std::int8_t kSoundModeReplay = 1, kSoundModeEnded = -1;  // 0x1E37440: 1 from 0x29A4B8 (as the two-player split mixes), 0xFF from 0x29A4E0
 inline constexpr std::int32_t kReplayRampFrames = 0x1E, kReplayFadeOutRampFrames = 0x6E;
 inline constexpr std::int32_t kReplayStopFade = 10;                       // the fade-out's counter at which the handler ends the sound (0x2162A8)
 inline constexpr std::int32_t kStoppedRamps = 3;                          // 0x29F2E0: the ramps 0 to 2 lose their active byte (0x294D00)

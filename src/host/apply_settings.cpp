@@ -13,6 +13,7 @@ void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const G
     if (!given.vrr) o.vrr = settings.vrr;
   }
   if (!given.adapter) o.adapter = settings.adapter;
+  o.fullScreenMode = settings.fullScreenMode;   // the ini's alone (no command-line switch); it matters only when the window is full screen, at the start or after Alt+Enter
   if (!given.sound) o.sound = settings.sound;
   if (!given.rumble) o.rumble = settings.rumble;
   if (!given.padLayout) o.padLayout = settings.padLayout;
@@ -21,7 +22,11 @@ void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const G
   if (!o.fastForward) {   // a fast-forward run is nobody's to look at: the K9 keys are not the ini's there, as in a run nobody plays
     if (!given.rayShadows) o.rayShadows = settings.rayShadows;
     if (!given.rayReflections) o.rayReflections = settings.rayReflections;
-    if (!given.antiAliasing) o.antiAliasing = settings.antiAliasing;
+    if (!given.lighting) o.lighting = settings.lighting;
+    if (!given.antiAliasing && !given.temporal) {   // anti_aliasing names both; a switch for either wins over the whole key
+      o.antiAliasing = settings.antiAliasing;
+      o.temporal = settings.temporal;
+    }
     if (!given.frameLatency && settings.frameLatency != FrameLatencySetting::Auto) o.frameLatency = {settings.frameLatency, FrameLatencySource::Ini};   // auto stays the default's
   }
   if (!given.size) {
@@ -34,6 +39,7 @@ void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const G
 void carryGraphicsChoices(const RaceOptions& options, render::Settings& settings) {
   settings.rayShadows = options.rayShadows;
   settings.rayReflections = options.rayReflections;
+  settings.lighting = options.lighting;
 }
 
 render::AntiAliasing carriedAntiAliasing(const RaceOptions& options) {

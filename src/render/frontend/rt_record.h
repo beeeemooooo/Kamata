@@ -13,6 +13,7 @@
 namespace kamata::render {
 
 class RtCourseOccluder;
+struct RtLightingBake;
 
 // What the ray-traced world is built with: on when either ray-tracing setting is (`rtOptionsOf`).
 struct RtOptions {
@@ -20,9 +21,13 @@ struct RtOptions {
   unsigned carLevels = 1;   // the levels of detail of a car that get structures: 1 is the nearest only (a car's instances then use it whatever its level), up to `assets::geometry::kCarLodLevels`
   bool shadows = false;      // the ray-traced sun shadows and local lights (RT2)
   bool reflections = false;  // the ray-traced reflections (RT3)
+  bool rtLighting = false;   // RT piece S: the ray-traced look (`Settings::lighting` is `Rt`); it implies `shadows`. Only the load's decision (`chooseRayTracing`) leaves it set: a device with no ray queries gets no options at all
+  std::shared_ptr<const RtLightingBake> bake;   // L2a: what the load-time bake is given (rt_lighting.h); set by the load's decision with `rtLighting`, null otherwise (nothing is made, rule R-2)
 };
 inline RtOptions rtOptionsOf(const Settings& settings) {
-  return {settings.rayShadows || settings.rayReflections, 1, settings.rayShadows, settings.rayReflections};
+  const bool rtLighting = settings.lighting == Lighting::Rt;
+  const bool shadows = settings.rayShadows || rtLighting;
+  return {shadows || settings.rayReflections, 1, shadows, settings.rayReflections, rtLighting};
 }
 
 // What a race scene's load decided beyond the options, and the one thing its frames settle (K9 RT2), carried by the scene's frame builder and given to every frame of it: the course's triangles on the CPU for the per-car
@@ -34,6 +39,12 @@ struct RtSceneState {
   bool litCourse = false;
   bool sunChosen = false;
   core::Vec4 sun;
+  // RT lighting L2a: the sun was derived at load (`sunChosen` is then set from the start: the frames and the bake use one sun); `firstFrameSun` is what the per-frame rule chose on the first frame outside a tunnel, kept to prove
+  // the two agree (`firstFrameSunKnown`).
+  bool sunSeeded = false;
+  core::Vec4 gameSun;   // L3: with `sunSeeded`, the game's own sun as the load chose it; `sun` is then the lowered sun every RT-lit thing uses (the bake, the objects, the frames' shadow pass)
+  bool firstFrameSunKnown = false;
+  core::Vec4 firstFrameSun;
 };
 
 enum class RtKind : std::uint8_t { Course, Car, Prop, Scenery };
@@ -61,6 +72,7 @@ struct RtInstance {
 constexpr std::uint32_t rtOwnerOf(RtKind kind, std::uint16_t object, std::uint16_t part) {
   return (static_cast<std::uint32_t>(kind) << 30) | (static_cast<std::uint32_t>(part & 0x3FFFu) << 16) | object;
 }
+constexpr RtKind rtOwnerKind(std::uint32_t owner) { return static_cast<RtKind>(owner >> 30); }   // (the top two bits; the object shader reads the same bits, `LG_OWNER_KIND_SHIFT`)
 
 // One local light (K9 RT2 part 2; Kamata's addition, rt_light_values.h): a point (`cosOuter` -2) or a spot (a unit `direction`, full strength inside `cosInner`, none outside `cosOuter`) with `colour` already scaled by its
 // strength and the game's on/off level. 48 bytes, the layout the GPU reads (`rt_lights.hlsl`).
@@ -84,7 +96,10 @@ struct RayTracingFrame {
   core::Vec4 sun;
   // RT3: the materials the animated chains change this frame (`SceneAnimation::choose`): a hit reads a geometry row's base material and takes the one named here (base, then what the frame draws it as); only those that differ.
   std::vector<std::pair<std::uint32_t, std::uint32_t>> animatedMaterials;
-  std::vector<RtLight> lights;   // RT2 part 2: the frame's local lights (at most `kRtMaxLights`), with shadows on; empty when none is on
+  std::vector<RtLight> lights;   // RT2 part 2: the frame's local lights (at most `kRtMaxCarLights`), with shadows on; empty when none is on
+  // RT lighting L3: the frame's cars, props and scenery objects are lit by Kamata's light (`addRtObjectLight`: RT lighting with a bake): the one decision, the frontend's. The executor takes the objects' light variant of the
+  // car-shaded passes for such a frame and refuses it if it holds no owner of that light. Hashed only when set (a frame of `lighting = game` hashes as before).
+  bool objectsLit = false;
 };
 
 }  // namespace kamata::render

@@ -16,6 +16,7 @@ constexpr std::int32_t kFreeLaps = 9;   // a lap threshold is a plain number of 
 
 // The numbers are the recordings' start blocks (see the header); the laps of the oval and of the free run are the 3 the recordings hold (the oval's screen writes 3; the free run has no end by laps) and the
 // 99 Trial's 99 is its mode's.
+// The Grand Prix entries here are round 0 races (`--mode`), so their final-round word (`RaceConfig::rampWord`) is 0; the menus' rounds set it in menu_race_start.cpp.
 constexpr std::array<RaceModeEntry, 10> kModes{{
     {.slug = "grand-prix", .mode = RaceMode::GrandPrix, .classWord = 0, .group = 2, .sub = 0, .reverseAllowed = true, .timeOfDayAllowed = true,
      .minLaps = 1, .maxLaps = kFreeLaps, .cars = 14, .computerCars = 13, .players = 1, .checkpointRace = false},

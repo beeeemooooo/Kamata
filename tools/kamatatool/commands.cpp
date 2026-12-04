@@ -22,6 +22,8 @@
 #include "commands/frame_hash_command.h"
 #include "commands/rt_size_command.h"
 #include "commands/gate_v7_command.h"
+#include "commands/materials_command.h"
+#include "commands/rt_split_command.h"
 #include "commands/geometry_oracle_command.h"
 #include "commands/geometry_survey_command.h"
 #include "commands/maths_fingerprint_command.h"
@@ -49,6 +51,7 @@
 #include "commands/sound_survey_command.h"
 #include "commands/replay_info_command.h"
 #include "commands/results_shot_command.h"
+#include "commands/settings_check_command.h"
 #include "commands/scenery_facts_command.h"
 #include "commands/save_dump_command.h"
 #include "commands/trail_command.h"
@@ -56,7 +59,9 @@
 namespace kamata::tool {
 
 std::span<const Command> commands() {
-  static constexpr std::array<Command, 52> kCommands = {{
+  static constexpr std::array<Command, 55> kCommands = {{
+      {"rt-split", "<disc> [--group G] [--out file.tsv]", "RT plan L1: do a course's day, evening and night variants share geometry; the colour ratio per texture where they do; the vertex colours' spread within a texture; area-weighted course normals split at 30 and 45 degrees", runRtSplit},
+      {"materials", "signals <disc> [--course N | --all] [--out file.tsv] [--threads N] | sheets <disc> (--course N | --all) --out <dir> [--cars] [--threads N] | table <disc> (--course N | --all) [--check] | table <disc> --car-roles <out.tsv>", "RT plan M0 to M3: classify each course texture by the game's own signals (sky, glass redraws, billboards, glares, environment pass, cut-out alpha) and print a TSV of every key and a summary of keys settled and left; or write contact sheets (PNG) of the keys left, of the facade pages and of the cars' textures; or merge signals and labels into the runtime table and print its counts and unclassified keys (M3)", runMaterials},
       {"save-dump", "<file>", "print the structure of the game's save or Kamata's career file (counts only) and check the codec's round trip", runSaveDump},
       {"save-presets", "<disc> <folder>", "write the four career presets (new, mid, all, ending) as the game's file and Kamata's file, over the new record's defaults of the disc's executable", runSavePresets},
     {"save-import", "<game save> <career file>", "write a card's game save as Kamata's career file (a scratch career for --save)", runSaveImport},
@@ -90,7 +95,7 @@ std::span<const Command> commands() {
        "make every course's animated props textures (the props file's 24 chains: a 28 x 12 and a 96 x 64 patch); print the keys each patch changes, the variants and their bytes; with --out write the patches' pictures as PNGs", runAnimatedPropsSurvey},
       {"frame-census", "<disc> [course index]", "list the distinct draw states of a course's passes 0 and 1 and its sky", runFrameCensus},
       {"frame-hash", "<disc> [--course N] [--threads N] [--frames N] [--expect key=value]...", "prepare a course's scene and print the hashes of the scene and of the command streams of a few frames", runFrameHash},
-      {"frame-draw", "<disc> --out <file.png> [--course N] [--adapter name] [--size WxH] [--hud | --hud-only] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--rt-view distance|instance|material --rt-out <file.png>] [--no-debug]", "draw one frame of a course offscreen through the frontend and the executor and write it as a PNG; --hud puts the owner's race HUD over it (ComposePass), --hud-only draws the HUD alone", runFrameDraw},
+      {"frame-draw", "<disc> --out <file.png> [--course N] [--adapter name] [--size WxH] [--hud | --hud-only] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--rt-view distance|instance|material|materials --rt-out <file.png>] [--no-debug]", "draw one frame of a course offscreen through the frontend and the executor and write it as a PNG; --hud puts the owner's race HUD over it (ComposePass), --hud-only draws the HUD alone", runFrameDraw},
       {"rt-size", "<disc> [--course N] [--adapter name] [--instances N] [--iterations N] [--debug] | <disc> --survey", "K9 RT0 sizing: bottom-level acceleration structures over a course's and a car's scene geometry (memory, compaction, GPU build times) and a top-level rebuild; --survey lists every course's triangles by class", runRtSize},
       {"hud-art", "<disc> [--kind N] [--out folder] [--expect key=value]...", "compose the HUD files of each kind and count the sprite sheets they write; with --out write them as PNGs", runHudArt},
       {"reflection-art", "<disc> [--out folder] [--expect key=value]...", "play each course's reflection-picture file and read the three pictures; with --out write them as PNGs", runReflectionArt},
@@ -112,6 +117,7 @@ std::span<const Command> commands() {
       {"menu-art", "<disc> [--trace menu.kmtr] [--out folder] [--expect key=value]...", "read what the menus keep as data (sprite table, fonts, colour table, layout, 3D letters) and print counts and a digest", runMenuArt},
       {"menu-mode-picture", "<disc> --item N --frame F --out file.png [--raw]", "decode one mode picture of the menu carousel (run-length indices and palette of entry 682) and write it as a PNG", runMenuModePicture},
       {"menu-draw", "<disc> --trace menu.kmtr --tick N --out file.png [--size WxH] [--mode-picture item,frame[,swap]] [--adapter name] [--no-debug]", "draw the oracle's own menu calls of one tick through the layer builder on the GPU and write them as a PNG", runMenuTraceDraw},
+      {"settings-check", "<disc> [--fonts-out table.md] [--out page.png] [--size WxH] [--expect-hash H] [--adapter name] [--no-debug]", "check which characters the menus' fonts and the information line's glyphs draw, and with --out draw a mock page of the PC settings menu's own labels through the menus' picture path (PNG, pixel hash)", runSettingsCheck},
       {"results-shot", "<disc> --replay file.krpl --out file.png [--laps N] [--size WxH] [--shots T1,T2,...] [--adapter name] [--no-debug]", "run a replay's race to its end, then the game's own results (K8 H4) over the menus' state with idle pads, and draw the results' ticks as the window draws them (PNG)", runResultsShot},
       {"cinematic-survey", "<disc> [--threads N] [--expect key=value]...", "read the opening cinematic's script, shot tables, city pack and camera tracks; play the script into its timeline and check the nine anchors measured on the running game", runCinematicSurvey},
       {"cinematic-run", "<disc> [--skip-at N] [--expect key=value]...", "run the opening cinematic's screen over the disc's script, tables and camera tracks; print the ticks it reaches (set-up from the game's 360), the 3D tick counts and the camera poses' orthonormality; --skip-at N presses Start at the game's tick N", runCinematicRun},

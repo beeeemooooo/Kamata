@@ -66,6 +66,8 @@ struct SoundData {
   // nothing, so no voice, handle, queue slot or sound event is made, and no draw of the C library's generator is spent on a voice, and the set-up starts no sound.
   bool enabled = false;
   bool hasTable() const { return enabled; }
+  // Whether the positional sounds (the cars', the scenery's) run: the run has a table and the cars' constants were loaded (the V1 layer's data has a table and no constants).
+  bool hearsPlaces() const;
   std::vector<SoundEntry> entries;
   RampLevels rampLevels{};             // what the countdown raises the sound ramps to (0x299388): the loader's tables, and the options' selectors with the game's defaults (sound_ramp_levels.h)
   std::uint32_t stereo = 1;            // the options' stereo word (gp - 0x6330): the loader reads it from the executable's data (1 there); zero makes the mixer take each voice's two levels as their mean
@@ -96,6 +98,8 @@ struct SoundData {
   std::array<SoundRange, kSoundRangeSelectors * kSoundRangeDirections> ranges{};
 };
 
+inline bool SoundData::hearsPlaces() const { return hasTable() && cars.loaded != 0; }
+
 struct SimData {
   std::array<CarSpec, kSpecCount> specs;
   std::array<Handling, kSpecCount> handlings;  // the handling record of each specification (its part of the record in the original)
@@ -109,9 +113,9 @@ struct SimData {
   std::array<LineUpLimits, kClassSpecCount> lineUp;       // the catch-up limits of a computer driver of each class (the duel, Battle Royal and Pac-Man)
   std::int32_t classCount = 0;                            // the first word of the table of classes: how many cars the demo's line-up takes
   std::int32_t introLength = 0;                           // the end frame of the last shot of the race's camera path: how long the race-start flyover is (intro_clock.h; under 30, as in a state no loader made, the flyover never ends)
-  // Test options: nothing a menu race sets (the loader leaves them off).
+  // Test options: nothing a menu race sets (the loader leaves them off); the host sets `autodrive` only for the developer's --autodrive (a race nobody plays and nothing records).
   struct Testing {
-    bool autodrive = false;  // the oracle's RRV_ORACLE_AUTODRIVE: the player's car is driven by the autopilot with full throttle in game modes 2 to 4 (PlayerStepWorld::autodrive)
+    bool autodrive = false;  // the oracle's RRV_ORACLE_AUTODRIVE and the developer's --autodrive: the player's car is driven by the autopilot with full throttle in game modes 2 to 4 (PlayerStepWorld::autodrive)
   } testing;
   std::uint8_t timeLimitMinutes = 0;                      // the first byte of the table hub +0x384 names: the minutes of the races that are timed (assumed)
   SoundData sound;

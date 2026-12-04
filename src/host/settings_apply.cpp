@@ -1,0 +1,60 @@
+#include "host/settings_apply.h"
+
+#include <string_view>
+
+#include "host/player_settings.h"
+#include "host/settings_schema.h"
+
+namespace kamata::host {
+
+namespace {
+
+// The result of a live call: `Now` when it worked, else the restart and why.
+Applied outcomeOf(const core::Status& status, std::string& report) {
+  if (status.ok()) return Applied::Now;
+  report = status.error;
+  return Applied::AfterRestart;
+}
+
+// The live call of a setting whose value has been read into `value`; `Applied::AfterRestart` with an empty report for a setting that has none.
+Applied callFor(LiveSettings& live, std::string_view name, const PlayerSettings& value, RunPacing& pacing, std::string& report) {
+  if (name == "display.fullscreen") return outcomeOf(live.setFullScreen(value.fullScreen), report);
+  if (name == "display.window_size") return outcomeOf(live.setWindowSize(value.windowWidth, value.windowHeight), report);
+  if (name == "display.fullscreen_resolution") {
+    report = live.setFullScreenMode(value.fullScreenMode);
+    return Applied::Now;
+  }
+  if (name == "controls.pad_layout") return outcomeOf(live.setPadLayout(value.padLayout), report);
+  if (name == "controls.rumble") return outcomeOf(live.setRumble(value.rumble), report);
+  if (name == "display.rate") {
+    if (value.rate.isUncapped()) {
+      report = "uncapped takes a restart";
+      return Applied::AfterRestart;
+    }
+    const Applied applied = outcomeOf(live.setPacing(value.rate, pacing.variableRefresh), report);
+    if (applied == Applied::Now) pacing.rate = value.rate;
+    return applied;
+  }
+  return Applied::AfterRestart;   // VRR and the rest: a restart
+}
+
+}  // namespace
+
+Applied applyChange(LiveSettings* live, const SettingsRow& row, const std::string& written, bool setByCommandLine, RunPacing& pacing, std::string& report) {
+  const std::string name = settingName(row.section, row.key);
+  report.clear();
+  if (live == nullptr) return Applied::AfterRestart;
+  if (setByCommandLine) {
+    report = "a command-line switch sets it for this run";
+    return Applied::AfterRestart;
+  }
+  PlayerSettings value;
+  std::string why;
+  if (!readSettingValue(row.section, row.key, written, value, why)) {   // (a value the row offers always reads: `rowProblems` checks it)
+    report = why;
+    return Applied::AfterRestart;
+  }
+  return callFor(*live, name, value, pacing, report);
+}
+
+}  // namespace kamata::host

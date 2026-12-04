@@ -52,6 +52,13 @@ struct SceneryBeaconState {
   core::Mat4 world;
 };
 
+// What the positional sound (`0x2A1DA0`, scenery_sound.h) keeps between fields, which no other code reads: the place each sound word last sounded at (0x1D9C810, 16 bytes a word) and the pitch slide
+// words 2 and 3 share (gp - 0x6290; word 2's start clears it, word 3 lowers it). Held with the pool, on the view side; the step itself never touches it (D2038).
+struct ScenerySoundMemory {
+  std::array<core::Vec4, kScenerySoundWordCount> lastPlaces{};
+  std::int32_t slide = 0;
+};
+
 struct SceneryPool {
   std::array<SceneryObject, kSceneryPool> objects;
   std::array<bool, kSceneryPool> active{};                  // the game's flag of each event (`0x1D68F60`): started and not stopped
@@ -60,6 +67,7 @@ struct SceneryPool {
   bool started = false;                                     // the angle and the random stream have been taken from the data and the state
   core::LibraryRandomStream random{0};
   SceneryBeaconState beacon;
+  ScenerySoundMemory sound;
 };
 
 // What the step reads of the race: car 0's node and lap (`0x1DB2C6C`, `0x1DB2CB4`), the lap threshold (`0x1DBFD0C`), the race mode (`0x1DBFCE0`), the course's sub (the hub's +0x1C, `Race::courseSub`),
@@ -75,9 +83,26 @@ struct SceneryInput {
   std::uint32_t randomState = 0;
 };
 
-// One field of `0x239740`: the reset, then the events in table order (stop, start), then every live object's keyframe step in type order and slot order, then `0x23A968`'s lamps (which show, 4.2) and the
-// beacon's turn (4.4). A course with no events does nothing. Throws `SimFault`
+// The sound calls of the step (scenery-objects.md 7.1): `0x23A290` hands every live object's sound word (`SceneryType::soundWord`, and word 3 after word 2) and its bone 0's world translation to `emit`
+// (`0x2A1DA0`) after the object's step, also in a field the game holds the pads; `stop` (`0x2A2398`) is called for the word (and word 3 after word 2) of a timed object whose animation ended (`0x23A290`)
+// and of a ranged event that left its ranges (`0x239740`). The reset does not stop. The implementation is the sound's (scenery_sound_stage.h); the step knows no sound.
+class ScenerySoundCalls {
+ public:
+  virtual void emit(std::int32_t word, const core::Vec4& place) = 0;
+  virtual void stop(std::int32_t word) = 0;
+
+ protected:
+  ScenerySoundCalls() = default;
+  ScenerySoundCalls(const ScenerySoundCalls&) = default;
+  ScenerySoundCalls& operator=(const ScenerySoundCalls&) = default;
+  ~ScenerySoundCalls() = default;
+};
+
+// One field of `0x239740`: the reset, then the events in table order (stop, start), then every live object's keyframe step in type order and slot order (each followed by its sound calls on `sounds`),
+// then `0x23A968`'s lamps (which show, 4.2) and the beacon's turn (4.4). A course with no events does nothing. Throws `SimFault`
 // for race mode 8 (not ported) and for a start on a course sub the event has no light node for (0 to 2: the game would carry the last one it read).
+void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput& input, ScenerySoundCalls& sounds);
+// The same field with no sound: a run that has none (scenery_sound_stage.h), and the tests of the pictures' side.
 void stepScenery(SceneryPool& pool, const SceneryData& data, const SceneryInput& input);
 
 // What lights each live object (2.2): `sceneryLight` of the course's light at the object's node. A course with no light (`nodeCount` 0) leaves the objects unlit. Throws `SimFault` for a node outside the light.

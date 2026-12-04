@@ -52,7 +52,7 @@ core::Status makeFolderOf(const fs::path& file) {
 
 #ifdef _WIN32
 // Another process (a virus scanner, the search indexer, a cloud-sync client) may hold a file of ours for a few milliseconds without FILE_SHARE_DELETE or write sharing; the open or the move then fails with one
-// of these errors although nothing is wrong. They are retried a short, bounded time (10 retries, 10 to 50 ms apart: 400 ms at the most per call); any other error, and a lock that outlasts that, fails as before.
+// of these errors although nothing is wrong. They are retried a short, bounded time (40 retries, 10 to 50 ms apart: about 1.9 s at the most per call; a scanner held a test's file past 400 ms); any other error, and a lock that outlasts that, fails as before.
 // Access denied is also what a read-only file or a folder in the way gives for good, so it is retried only when `held` (the file the call needs) exists as a plain writable file.
 bool transientFileError(DWORD error, const fs::path& held) {
   if (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION) return true;
@@ -64,7 +64,7 @@ bool transientFileError(DWORD error, const fs::path& held) {
 // Runs `attempt` (it returns 0 on success, else the Windows error) again while it fails with a transient error on `held`; returns the last error.
 template <class Attempt>
 DWORD retryWhileBusy(const fs::path& held, Attempt attempt) {
-  constexpr int kRetries = 10;
+  constexpr int kRetries = 40;
   DWORD error = attempt();
   for (int retry = 0; retry < kRetries && error != 0 && transientFileError(error, held); ++retry) {
     Sleep(static_cast<DWORD>(std::min(10 * (retry + 1), 50)));

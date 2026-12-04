@@ -20,10 +20,13 @@
 #include "host/live/live_run.h"
 #include "host/live/menus_shot.h"
 #include "host/live/portable_launch.h"
+#include "host/live/update_launch.h"
 #include "host/live/user_data.h"
 #include "host/options.h"
 #include "host/prepared_race.h"
 #include "host/race_command.h"
+#include "host/settings_file.h"
+#include "host/settings_menu.h"
 
 namespace {
 
@@ -71,20 +74,25 @@ RunEnd run(int argc, char** argv, kamata::host::live::LaunchFiles& files) {
     std::fprintf(stderr, "kamata: %s\n", settled.error.c_str());
     return {kRaceExitError, policy.showDialogs};
   }
+  live::UpdateCheck updateCheck;   // asks GitHub for the latest release on its own thread while the disc is set up; answered just before the run starts (host/live/update_launch.h)
+  updateCheck.start(run, policy, files.settings);
   applyPlayerSettings(run, files.settings, line.value.given);   // kamata.ini where the command line said nothing, in a run played by hand (host/apply_settings.h)
   if (const auto disc = live::setUpRunDisc(files, run, policy, droppedChd); !disc.ok()) {
     std::fprintf(stderr, "kamata: %s\n", disc.error.c_str());
     return {kRaceExitError, policy.showDialogs};
   }
+  if (policy.playerFiles && !run.headless) run.settingsMenu = settingsMenuSetupOf(files.root.folder / kSettingsFileName, files.settings.settingsShown, line.value.given);   // the in-game settings menu (Select or F1), over the ini beside the exe
   if (run.debugCameraCycle) {
     std::printf("debug: the camera button (V, the gamepad's North button) cycles the race camera's modes%s\n", run.replay.empty() ? "" : " (not in a race run from a replay file)");
   }
+  if (run.autodrive) std::printf("autodrive: the game's autopilot drives the player's car with full throttle (ours, --autodrive; not in any recording)\n");
   if (run.devWinKey) std::printf("developer: --dev-win-key is on: F9 in a race ends it as a win in first place (the race is not recorded; docs/status/k8/v8-dev-win.md)\n");
   if (run.headless) return {runHeadlessRace(run)};
   RunEnd end;
   end.showDialogs = policy.showDialogs;
   end.arguments.assign(args.begin(), args.end());
   live::FailureSlot slot;
+  updateCheck.finish(files.root.folder / kSettingsFileName, files.settings.updateNotified);   // the question, if a newer release is out, before the window opens
   if (run.menus && run.shot) end.code = live::runMenusShot(run, slot);   // the game's menus alone on the deterministic run (K8 H0)
   else end.code = run.deterministic ? live::runDeterministic(run, slot) : live::runLive(run, slot);
   end.failure = std::move(slot.report);

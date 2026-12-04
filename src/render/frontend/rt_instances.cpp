@@ -6,6 +6,7 @@
 #include "render/frontend/detail/car_slots.h"
 #include "render/frontend/prop_parts.h"
 #include "render/frontend/rt_frame.h"
+#include "render/frontend/rt_lighting.h"
 #include "render/frontend/rt_occluder.h"
 
 namespace kamata::render {
@@ -83,7 +84,7 @@ std::array<core::Vec4, kRtTintCount> propTints(const view::PropFacts& props) {
 
 }  // namespace
 
-RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHasRayQuery) {
+RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHasRayQuery, const view::LightFacts* startLight, const std::vector<MaterialClass>* textureClasses, const std::vector<RtTunnelNode>* tunnelNodes) {
   RtChoice choice;
   const RtOptions asked = rtOptionsOf(settings);
   // Nothing asked, or no course geometry to trace (a menu's or the title's scene: the executor's check refuses a course instance with no geometry): off, with no message. (The table is made once more by the scene's
@@ -92,7 +93,8 @@ RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHas
   auto table = std::make_shared<const RtGeometryTable>(buildRtGeometry(scene, 1));
   if (!table->variantOf(RtKind::Course, 0, 0, 0)) return choice;
   if (!deviceHasRayQuery) {
-    choice.downgrade = "ray tracing is off: the adapter has no ray queries (DXR 1.1)";
+    choice.downgrade = asked.rtLighting ? "lighting is game: the adapter has no ray queries (DXR 1.1), so the ray-traced lighting is off"
+                                        : "ray tracing is off: the adapter has no ray queries (DXR 1.1)";
     return choice;
   }
   choice.options = asked;
@@ -101,6 +103,7 @@ RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHas
     choice.state.occluder = RtCourseOccluder::make(scene, *table);
     for (const SceneBlockLamps& block : scene.courseLamps) choice.state.litCourse = choice.state.litCourse || !block.lamps.empty();
   }
+  if (asked.rtLighting) choice.options.bake = makeLightingBake(scene, startLight, choice.state, textureClasses, tunnelNodes);   // (L2a: the course's normals are written into the scene here and only here, before it is uploaded; it needs the lit course's kind above)
   if (asked.reflections) choice.reflectionMipBytes = addReflectionMips(scene);   // (RT3: the course's pictures get their mips here and only here, before anything is uploaded)
   return choice;
 }
@@ -119,10 +122,13 @@ core::Status addRayTracingInstances(CommandStream& stream, const Scene& scene, c
         const view::TableColour& c = drawn.cars[i].tableColours[t];
         tints[t] = {static_cast<float>(c.red), static_cast<float>(c.green), static_cast<float>(c.blue), static_cast<float>(c.alpha)};
       }
-      shadeSince(out, first, pushLit(stream, detail::carConstantsOf(drawn.camera, drawn.cars[i], drawn.cars[i].pose, scene.reflection, stream.frame)), tints);
+      const std::uint32_t carLit = pushLit(stream, detail::carConstantsOf(drawn.camera, drawn.cars[i], drawn.cars[i].pose, scene.reflection, stream.frame));
+      if (carLit != kRtNoLit) stream.constants[carLit].rtOwner = rtOwnerOf(RtKind::Car, static_cast<std::uint16_t>(i), 0);   // (a mirror ray's hit on a car gets the car's sun scale like the car itself; the shader reads a surface's own owner only)
+      shadeSince(out, first, carLit, tints);
     }
   }
-  const std::uint32_t propLit = shade && !scene.props.places.empty() ? pushLit(stream, detail::frameLitConstants(stream.frame)) : kRtNoLit;   // the props are lit as the course is: by the scene's light
+  const std::uint32_t propLit = shade && !scene.props.places.empty() ? pushLit(stream, detail::frameLitConstants(stream.frame)) : kRtNoLit;
+  if (propLit != kRtNoLit) stream.constants[propLit].padding = kLitPropMark;   // the props are lit as the course is: by the scene's light
   for (const ScenePropPlace& place : scene.props.places) {   // the game's rule for which part a place draws is not a visibility test
     if (const std::optional<std::uint32_t> part = propPartOf(place.kind, drawn.props)) out.instances.push_back({RtKind::Prop, static_cast<std::uint16_t>(*part), 0, 0, place.pose});
   }

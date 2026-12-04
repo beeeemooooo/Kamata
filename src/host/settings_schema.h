@@ -25,6 +25,15 @@ IniDocument repairedSettings(std::string_view text);
 // file an older Kamata made so shows the settings added since. Returns the keys added, in the schema's order.
 std::vector<std::string> addMissingSettings(IniDocument& doc);
 
+// The schema's keys, in its order (the one list of settings: the settings menu's rows are made from it, host/settings_rows.h), each with the value a fresh file writes.
+struct SchemaKey {
+  std::string_view section, key, defaultValue;
+};
+std::vector<SchemaKey> schemaKeys();
+
+// Reads `value` as [section] `key` does into `into`: false with `why` set when the value does not read, or when the schema has no such key.
+bool readSettingValue(std::string_view section, std::string_view key, const std::string& value, PlayerSettings& into, std::string& why);
+
 // The text of a fresh `kamata.ini`: every key at its default, each with a comment saying what it does and which command-line switch wins over it.
 std::string defaultSettingsText();
 

@@ -45,7 +45,8 @@ void stepSilentRaceTick(SimState& state, const SimData& data, const PadSetups& s
 // A run that follows the picture's side too (K3 S4, docs/behaviour/draw-select.md 1): after the tick the race camera (`stepCamera`) and the draw selection
 // (`stepDrawSelection`) run, in the original's order, and the cars the draw handed to the car pass get their particle permission (`grantParticles`), the one word of the
 // state the draw writes and the next tick's update reads, and the cars' light trails get their entries (`stepLightTrails`: the levels and the ring's counter are the update's state too). The camera and the selection are held beside the state (`ViewRun`, view_run.h) and read data beside `SimData`
-// (`ViewData`), so `stepRaceTick` and the K1 hashes stay what they were.
+// (`ViewData`), so `stepRaceTick` and the K1 hashes stay what they were. The scenery's positional sound (`stepSceneryWithSound`, D2038) also writes the state's sound and draws its library generator:
+// a run without the view side (`stepRaceTick` alone, `v1_replay_playback --diff-sim-only`'s twin) differs from a viewed run in `SimState::sound` and `libraryRandom` by design.
 
 // Whether `stepView` runs for this state: not for a demo or a replay (`Race::silence` nonzero). A demo has `stepDemoRaceTick`; a tick of a playing replay is given `stepReplayView` by `stepViewedRaceTick` (replay_run.h).
 inline bool isViewed(const SimState& state) { return state.race.silence == 0; }

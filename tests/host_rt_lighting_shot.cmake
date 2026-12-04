@@ -1,0 +1,51 @@
+# The ray-traced look (`lighting = rt`, `--rt-lighting`) on a real race, the GPU test the RT feature's accepted debt named (1.1.0 release prep): a deterministic `--shot` over the user's disc with the debug layer
+# on must bake the course's light, light its materials through the course pipeline, find the sun the load derived equal to the one the first frame outside a tunnel chose, and give another picture than the
+# game's own lighting at the same tick. Exit 77 with no disc, no adapter or no ray queries.
+#   -DKAMATA=<exe> -DWORK=<dir>
+if(NOT DEFINED ENV{KAMATA_DISC_CHD} AND NOT DEFINED ENV{KAMATA_DISC_FOLDER})
+  message(STATUS "no disc: skipped")
+  cmake_language(EXIT 77)
+endif()
+file(MAKE_DIRECTORY "${WORK}")
+set(_tick 600)   # in the open on the first course: the sun check needs a frame outside a tunnel
+
+execute_process(COMMAND "${KAMATA}" --race --shot ${_tick} --out "${WORK}/rt.png" --rt-lighting --debug
+                RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+message(STATUS "${_out}${_err}")
+if(_err MATCHES "no graphics device:")
+  message(STATUS "no adapter could run the renderer: skipped")
+  cmake_language(EXIT 77)
+endif()
+if(_out MATCHES "ray tracing is off" OR _err MATCHES "adapter has no ray queries")   # (a --shot refuses the request on such an adapter instead of dropping it)
+  message(STATUS "the adapter has no ray queries: skipped")
+  cmake_language(EXIT 77)
+endif()
+if(NOT _rc EQUAL 0)
+  message(FATAL_ERROR "kamata --race --shot --rt-lighting --debug exited ${_rc}")
+endif()
+string(REGEX MATCH "RT lighting bake: ([0-9]+) vertices" _bake "${_out}")
+if(NOT CMAKE_MATCH_1 OR CMAKE_MATCH_1 LESS 1)
+  message(FATAL_ERROR "the course's light was not baked: ${_bake}")
+endif()
+string(REGEX MATCH "([0-9]+) of ([0-9]+) materials lit by the course pipeline" _lit "${_out}")
+if(NOT CMAKE_MATCH_1 OR CMAKE_MATCH_1 LESS 1)
+  message(FATAL_ERROR "no material was lit by the course pipeline: ${_lit}")
+endif()
+string(REGEX MATCH "RT lighting sun check:[^\n]*-> ([A-Za-z ]+)" _sun "${_out}")
+if(NOT CMAKE_MATCH_1 STREQUAL "equal")
+  message(FATAL_ERROR "the sun of the load and of the first frame were not found equal: ${_sun}")
+endif()
+string(REGEX MATCH "pixel hash ([0-9a-f]+)" _rtHash "${_out}")
+set(_rtHash "${CMAKE_MATCH_1}")
+
+execute_process(COMMAND "${KAMATA}" --race --shot ${_tick} --out "${WORK}/game.png"
+                RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+if(NOT _rc EQUAL 0)
+  message(FATAL_ERROR "kamata --race --shot (the game's lighting) exited ${_rc}: ${_out}${_err}")
+endif()
+string(REGEX MATCH "pixel hash ([0-9a-f]+)" _gameHash "${_out}")
+set(_gameHash "${CMAKE_MATCH_1}")
+if(NOT _rtHash OR NOT _gameHash OR _rtHash STREQUAL _gameHash)
+  message(FATAL_ERROR "the ray-traced look gave the game's picture (rt ${_rtHash}, game ${_gameHash})")
+endif()
+message(STATUS "rt lighting: ${_bake}; ${_lit}; sun equal; pictures rt ${_rtHash} game ${_gameHash}")

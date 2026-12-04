@@ -36,7 +36,7 @@ class IniDocument {
   };
   std::vector<Entry> entries() const;
 
-  // Sets `key` in `section` to `value`: the existing line is rewritten in place, else a line is added at the end of the section, else the section is added at the end of the file. A line that is added
+  // Sets `key` in `section` to `value`: the existing line (the last one when the key is written twice, the one `value` reads) is rewritten in place, else a line is added at the end of the section, else the section is added at the end of the file. A line that is added
   // has `comment` (a whole comment line, empty: none) just above it.
   void set(std::string_view section, std::string_view key, std::string_view value, std::string_view comment = {});
 
@@ -46,10 +46,11 @@ class IniDocument {
   // Makes line `line` (1 is the first) a comment: "; " before its text, so it no longer counts. Nothing for a line the document does not have.
   void commentOut(std::size_t line);
 
-  // The text, LF line ends, ending with a line end.
+  // The text, ending with a line end: the one the parsed file's first line ended with (CRLF stays CRLF), LF for a document that had none.
   std::string text() const;
 
  private:
+  bool crlf_ = false;
   struct Line {
     std::string text;      // as read (without its line end), or as rewritten by `set`
     std::string section;   // the section the line is in ("" before the first)

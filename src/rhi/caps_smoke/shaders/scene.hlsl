@@ -46,7 +46,7 @@ struct PSOut {
 
 PSOut main_ps(VSOut i)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, heapBase + i.tex);
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(heapBase + i.tex));   // per instance: one wave of pixels can cover several instances
     PSOut o;
     o.color = t.SampleLevel(gPointClamp, float2(0.5, 0.5), mip) * i.tint;
     o.vector = float2(0.25, -0.5);

@@ -53,12 +53,21 @@ float4x4 loadMatrix(ByteAddressBuffer fc, uint offset)
     return float4x4(asfloat(fc.Load4(offset)), asfloat(fc.Load4(offset + 16)), asfloat(fc.Load4(offset + 32)), asfloat(fc.Load4(offset + 48)));
 }
 
+#ifdef KAMATA_RT_OBJECTS
+#include "render/raytrace/shaders/rt_object_light.hlsli"   // (RT lighting L3: the objects' light; this variant only)
+#endif
+
 struct VSIn {
     float3 position : POSITION;
     float3 normal : NORMAL;
     float4 colour : COLOR;
     float2 uv : TEXCOORD0;
     float3 colourB : COLOR1;   // a billboard corner's second colour (zero elsewhere)
+#ifdef KAMATA_RT_LIGHTING
+    // RT lighting (L2a, docs/status/rt/l2a.md): the course's baked light, from the second vertex buffer: the light of the side the vertex's stored normal points to, then of the opposite side.
+    float3 lightFront : TEXCOORD1;
+    float3 lightBack : TEXCOORD2;
+#endif
 };
 
 // The opening cinematic's character: a row (a mesh vertex) names the slot of its skinned vertex and the flags of what the table gives in its normal's first two floats (render::setCharacterSlot).
@@ -81,8 +90,11 @@ struct VSOut {
     float3 carLight : TEXCOORD4;     // a car's draws: the brightness and the reflected direction of the vertex, which the game computes per vertex and the chip interpolates
     float3 carReflection : TEXCOORD5;
     float carFarSide : TEXCOORD6;     // an environment surface of types 6 and 7: 1 at a vertex whose reflected direction does not face the map (e.z not below zero), 0 elsewhere
-#ifdef KAMATA_RT_REFLECT
-    float3 worldPosition : TEXCOORD7; // (the look checkpoint's ray-traced reflection variant only: the surface's place in the world)
+#if defined(KAMATA_RT_REFLECT) || defined(KAMATA_RT_OBJECTS)
+    float3 worldPosition : TEXCOORD7; // (the look checkpoint's ray-traced reflection variant and RT lighting's object variant only: the surface's place in the world)
+#endif
+#ifdef KAMATA_RT_OBJECTS
+    float3 sunLight : TEXCOORD8;      // (RT lighting L3: a car-shaded draw's sun term, n.L times the sun's colour, per vertex: the pixel shader multiplies it by the shadow ray's answer)
 #endif
 };
 
@@ -115,6 +127,9 @@ VSOut main_vs(VSIn v)
     }
     float4 p = float4(v.position, 1.0);
     float4 pBefore = p;   // the same vertex in the last frame (a billboard's corners turn with the camera)
+#ifdef KAMATA_RT_LIGHTING
+    float3 bakedLight = float3(1.0, 1.0, 1.0);   // (the course's light of the side that faces the camera, chosen below)
+#endif
     VSOut o;
     o.colour = v.colour;
     if (gMode == MODE_MENU_FLOOR && v.colourB.x != 0.0) o.colour.a = max(v.colourB.y - gTint.w, 0.0) / 128.0;   // the floor tile's fade (`0x257F00`): the colour entry's alpha byte less the tile's step (the draw's tint alpha), held at 0
@@ -130,7 +145,7 @@ VSOut main_vs(VSIn v)
         o.colour.rgb = lerp(v.colour.rgb, v.colourB, weight);
     }
     if (gMode == MODE_SKY) {
-#ifdef KAMATA_RT_REFLECT
+#if defined(KAMATA_RT_REFLECT) || defined(KAMATA_RT_OBJECTS)
         o.worldPosition = float3(0, 0, 0);
 #endif
         o.pos = mul(p, loadMatrix(fc, FC_SKY));
@@ -141,13 +156,19 @@ VSOut main_vs(VSIn v)
     } else {
         const TransformGpu t = transforms[gTransform];
         const float4 world = mul(p, t.world);
-#ifdef KAMATA_RT_REFLECT
+#if defined(KAMATA_RT_REFLECT) || defined(KAMATA_RT_OBJECTS)
         o.worldPosition = world.xyz;
 #endif
         o.pos = mul(world, loadMatrix(fc, FC_VIEW_PROJECTION));
         o.clipNow = mul(world, loadMatrix(fc, FC_UNJITTERED));
         o.clipBefore = mul(mul(pBefore, t.previousWorld), loadMatrix(fc, FC_PREVIOUS_UNJITTERED));
         o.normal = (materials[gMaterial].flags & MAT_BILLBOARD) != 0 ? float3(0, 0, 0) : mul(float4(v.normal, 0.0), t.world).xyz;
+#ifdef KAMATA_RT_LIGHTING
+        // Each vertex takes the baked light of the side that faces the camera, by its own normal and place (so the choice does not depend on the sign of the stored normal, which a strip's alternating winding leaves arbitrary);
+        // the chip then interpolates the chosen values.
+        const float3 toEye = asfloat(fc.Load4(FC_CAMERA)).xyz - world.xyz;
+        bakedLight = dot(o.normal, toEye) >= 0.0 ? v.lightFront : v.lightBack;
+#endif
         if (gMode == MODE_SWEEP) {
             // The turntable sweep (VU0 program 0x60, docs/behaviour/menus/status_report.md, "The turntable sweep"): S = clamp((world (M / scalar)).x + 0.5, -10000, 10000), T from y; the program hands the chip (S, T, 1) times Q, so the chip
             // interpolates them with perspective, as here. Rows 0 and 1 of the draw's constants are the matrix's first two columns. The material clamps the read to the picture's edge.
@@ -157,6 +178,12 @@ VSOut main_vs(VSIn v)
         }
     }
     o.carLight = float3(1.0, 1.0, 1.0);
+#ifdef KAMATA_RT_OBJECTS
+    o.sunLight = float3(0.0, 0.0, 0.0);
+#endif
+#ifdef KAMATA_RT_LIGHTING
+    if (gMode == MODE_WORLD) o.carLight = bakedLight;   // (this variant draws the course's world surfaces only)
+#endif
     o.carReflection = float3(0.0, 0.0, -1.0);
     o.carFarSide = 0.0;
     if (gMode == MODE_CAR || gMode == MODE_ENV) {
@@ -165,9 +192,23 @@ VSOut main_vs(VSIn v)
         StructuredBuffer<LitGpu> litVertex = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
         const LitGpu c = litVertex[gLit];
         const float3 n = normalize(o.normal);
+#ifdef KAMATA_RT_OBJECTS
+        // RT lighting L3 (rt_object_light.hlsli): the probe of this draw's transform and the object's nearest lamps are the ambient; the sun's n.L is kept apart for the pixel's shadow ray. The lit constants' lights are the frontend's
+        // (`addRtObjectLight`: the one sun, or none); their ambient is not read.
+        const uint rtBase = c.rtSet - 1u;
+        StructuredBuffer<RtProbeGpu> probes = KAMATA_HEAP(RtProbeGpu, rtBase + RT_SLOT_PROBES);
+        const RtProbeGpu probe = probes[gTransform];
+        float3 sun = float3(0.0, 0.0, 0.0);
+        for (uint k = 0; k < min(c.lightCount, 4u); ++k) sun += max(dot(n, c.lightDirection[k].xyz), 0.0) * c.lightColour[k].xyz;
+        float3 probeLight = rtProbeLight(probe, n);
+        if ((c.rtOwner >> LG_OWNER_KIND_SHIFT) == LG_OWNER_CAR) probeLight *= lerp(RT_CAR_PROBE_OPEN_SCALE, 1.0, probe.cube[0].w);   // a car's probe light (owner's "car sheen"): `kRtCarProbeOpenScale` in the open, 1 in a tunnel (the probe's own tunnelness)
+        o.carLight = probeLight + rtLampLight(rtBase, probe, o.worldPosition, n);
+        o.sunLight = sun;
+#else
         float3 brightness = c.ambient.xyz;
         for (uint k = 0; k < min(c.lightCount, 4u); ++k) brightness += max(dot(n, c.lightDirection[k].xyz), 0.0) * c.lightColour[k].xyz;
         o.carLight = brightness;
+#endif
         o.carReflection = n.x * c.row0.xyz + n.y * c.row1.xyz + n.z * c.row2.xyz;
         o.carFarSide = ((materials[gMaterial].flags & MAT_FRONT_ONLY) != 0 && (asuint(o.carReflection.z) >> 31) == 0u) ? 1.0 : 0.0;   // the game's test is the sign flag: a negative zero counts as facing the map
     }
@@ -261,6 +302,9 @@ struct PSOut {
     float4 colour : SV_Target0;
     float2 motion : SV_Target1;
     float reactive : SV_Target2;
+#if defined(KAMATA_RT_LIGHTING) || defined(KAMATA_RT_OBJECTS)
+    float4 light : SV_Target3;   // RT lighting L4: the light the albedo was multiplied by (rgb) and whether it counts (a: 1 stores, 0 keeps what is there); the dynamic light's pass reads it (rt_dynamic.hlsl)
+#endif
 #ifdef KAMATA_STENCIL_REF
     uint stencil : SV_StencilRef;   // the stencil mark of the pixel (K10 draw steps): the bit the picture's alpha carries, which the pipeline's Replace writes
 #endif
@@ -309,6 +353,9 @@ PSOut overlayOut(float3 rgb)
     o.colour = float4(rgb, 0.0);
     o.motion = float2(0.0, 0.0);
     o.reactive = 0.0;
+#if defined(KAMATA_RT_LIGHTING) || defined(KAMATA_RT_OBJECTS)
+    o.light = float4(0.0, 0.0, 0.0, 0.0);
+#endif
 #ifdef KAMATA_STENCIL_REF
     o.stencil = 0;   // (no pipeline with this shader draws a halo or a glare)
 #endif
@@ -357,6 +404,20 @@ PSOut glarePixel(VSOut i)
 #include "render/raytrace/shaders/rt_reflect.hlsli"
 #endif
 
+#ifdef KAMATA_RT_OBJECTS
+bool rtCarOwner(uint owner) { return (owner >> LG_OWNER_KIND_SHIFT) == LG_OWNER_CAR; }
+
+// A soft shoulder on the brightest channel: unchanged up to `knee`, then it approaches `ceiling` (the slope is 1 at the knee and falls smoothly); the other channels scale with it, so the colour is kept.
+float3 rtShoulder(float3 c, float knee, float ceiling)
+{
+    const float m = max(c.r, max(c.g, c.b));
+    if (m <= knee) return c;
+    const float room = ceiling - knee;
+    const float held = knee + room * (1.0 - exp(-(m - knee) / room));
+    return c * (held / m);
+}
+#endif
+
 PSOut main_ps(VSOut i)
 {
     if (gMode == MODE_HALO) return haloPixel(i);
@@ -366,6 +427,10 @@ PSOut main_ps(VSOut i)
     const MaterialGpu m = materials[gMaterial];
 
     const bool isCar = gMode == MODE_CAR || gMode == MODE_ENV;
+#if defined(KAMATA_RT_LIGHTING) || defined(KAMATA_RT_OBJECTS)
+    // (RT lighting L4: what the light target takes from this pixel: an opaque pixel the variant does not light stores zero, so the dynamic light's pass leaves it alone; a blended draw and the environment passes keep what is there)
+    float4 rtLight = float4(0.0, 0.0, 0.0, ((materials[gMaterial].flags & MAT_BLENDED) != 0 || gMode == MODE_ENV) ? 0.0 : 1.0);
+#endif
     StructuredBuffer<LitGpu> lits = KAMATA_HEAP(LitGpu, gHeapBase + SCENE_SLOT_LIT);
     const LitGpu lit = lits[isCar ? gLit : 0];
     const bool textured = (m.flags & MAT_TEXTURED) != 0;
@@ -379,9 +444,36 @@ PSOut main_ps(VSOut i)
         if ((m.flags & MAT_PAINT) != 0) base = gTint;   // the table colour: its alpha is the vertex alpha of these blocks
         else if ((m.flags & MAT_LIT) != 0) base.rgb *= gTint.rgb;
     }
+#ifdef KAMATA_RT_OBJECTS
+    // RT lighting L3: a prop (the props' lit constants carry `padding` 1, `kLitPropMark`) is baked in the game, its vertex colour carrying its light, as the course's does; like the course (docs/status/rt/l1.md) its
+    // albedo is the texture times the class factor and ALL its light is Kamata's. A table-coloured block (a signal lamp: MAT_PAINT), a decal and a billboard keep the game's colour.
+    const bool propLit = gMode == MODE_CAR && lit.padding == LG_PROP_MARK && textured && (m.flags & (MAT_PAINT | MAT_BILLBOARD)) == 0u && (m.passShade & PASS_DECAL) == 0u;
+    if (propLit) base.rgb = float3(1.0, 1.0, 1.0);
+    if (isCar && ((m.flags & MAT_LIT) != 0 || propLit)) {
+#else
     if (isCar && (m.flags & MAT_LIT) != 0) {
+#endif
         // Each car is lit with its own light (the game lights a car by where it is on the course), per vertex.
+#ifdef KAMATA_RT_OBJECTS
+        {
+            // RT lighting L3: the probe and the lamps (per vertex) plus the sun, which a ray from this pixel decides, times the material's class factor (the course's; 1 where it has none).
+            const uint rtBase = lit.rtSet - 1u;
+            const float3 geometric = cross(ddx(i.worldPosition), ddy(i.worldPosition));
+            float visible = 1.0;
+            if (dot(i.sunLight, i.sunLight) > 0.0) {
+                const float3 toCamera = asfloat(fc.Load4(FC_CAMERA)).xyz - i.worldPosition;
+                const float3 gn = dot(geometric, geometric) > 1e-20 ? normalize(geometric) : normalize(i.normal);
+                const float3 faced = dot(gn, i.normal) >= 0.0 ? gn : -gn;
+                visible = rtSunVisibility(rtBase, i.worldPosition, faced, normalize(lit.lightDirection[0].xyz), length(toCamera), RT_OBJECT_SUN_BIAS, RT_OBJECT_SUN_BIAS_PER_DISTANCE);
+            }
+            StructuredBuffer<float> factors = KAMATA_HEAP(StructFloat, rtBase + RT_SLOT_FACTORS);
+            const float classFactor = factors[gMaterial];
+            rtLight = float4(i.carLight + i.sunLight * visible, gMode == MODE_CAR ? 1.0 : 0.0);   // (the light before the class factor: the dynamic light's pass scales the colour by (L + D) / L, so the factor cancels)
+            base.rgb *= (i.carLight + i.sunLight * visible) * (classFactor > 0.0 ? classFactor : 1.0);
+        }
+#else
         base.rgb *= i.carLight;
+#endif
     }
 
     // MODE_SWEEP (the turntable sweep) takes the world path below: its material is decal with the texel's alpha and unlit, so the colour is the picture's black and the alpha its alpha, which the pipeline's
@@ -404,7 +496,23 @@ PSOut main_ps(VSOut i)
 #else
         const float3 reflection = environmentMap(lit, mapPoint);
 #endif
+#ifdef KAMATA_RT_OBJECTS
+        // RT lighting (owner, 2026-12-01: "cars a bit too reflective, mirror like", "car sheen is a bit too high, some look almost white"): the reflection is weighted by the lit constants' `ambient.w` (`kRtCarReflectionScale`),
+        // rising to `RT_CAR_FRESNEL_CEILING` at grazing angles (Fresnel, power 5; both rise to 1 in a tunnel), and a car's reflection goes through a soft shoulder (docs/status/rt/car-sheen.md).
+        const float3 toEyeEnv = asfloat(fc.Load4(FC_CAMERA)).xyz - i.worldPosition;
+        const float facingEnv = saturate(abs(dot(normalize(i.normal), normalize(toEyeEnv))));
+        StructuredBuffer<RtProbeGpu> probesEnv = KAMATA_HEAP(RtProbeGpu, (lit.rtSet - 1u) + RT_SLOT_PROBES);
+        const float tunnelness = probesEnv[gTransform].cube[0].w;   // (the probe's own: 1 inside a tunnel, 0 in the open)
+        const float headOn = lerp(lit.ambient.w, 1.0, tunnelness);
+        const bool carOwner = rtCarOwner(lit.rtOwner);   // (a scenery object's environment pass keeps the weight the CPU gave it and the full Fresnel rise)
+        const float grazing = lerp(carOwner ? RT_CAR_FRESNEL_CEILING : 1.0, 1.0, tunnelness);   // (>= headOn: the values assert it)
+        const float weightEnv = lerp(headOn, grazing, pow(1.0 - facingEnv, 5.0));
+        if (lit.decal != 0) rgb = saturate(reflection * weightEnv);
+        else if (carOwner) rgb = rtShoulder(reflection * weightEnv * base.rgb, RT_CAR_REFLECTION_KNEE, RT_CAR_REFLECTION_CEILING);
+        else rgb = saturate(reflection * weightEnv * base.rgb);
+#else
         rgb = lit.decal != 0 ? saturate(reflection) : saturate(reflection * base.rgb);
+#endif
         alpha = 1.0;
     } else {
         // The texture function and the alpha the pixel carries (As): decal takes the texel's colour, modulate multiplies it by the vertex's (the chip's modulate: 0x80 is one and the result is held at one);
@@ -413,7 +521,17 @@ PSOut main_ps(VSOut i)
             const float4 texel = sampleTexture(m, i.uv);
             const bool decal = (m.passShade & PASS_DECAL) != 0;
             const bool hasTextureAlpha = (m.passShade & PASS_TEXTURE_ALPHA) != 0;
+#ifdef KAMATA_RT_LIGHTING
+            // RT lighting (L2a): the albedo is the texel times the draw's tint (the class factor, `gTint`), the light the vertex shader chose from the baked stream; the alpha test, the fog and the decal rule are the game's (below).
+            rgb = decal ? texel.rgb : saturate(texel.rgb * gTint.rgb * i.carLight);
+            if (!decal) rtLight = float4(i.carLight, 1.0);
+#else
             rgb = decal ? texel.rgb : saturate(texel.rgb * base.rgb);
+#ifdef KAMATA_RT_OBJECTS
+            // RT lighting (owner, 2026-12-01, "car sheen is a bit too high"): a car's lit paint is held under a ceiling by a soft shoulder instead of the hard clip (props and scenery keep the clip).
+            if (!decal && gMode == MODE_CAR && rtCarOwner(lit.rtOwner) && (m.flags & MAT_LIT) != 0) rgb = rtShoulder(texel.rgb * base.rgb, RT_CAR_PAINT_KNEE, RT_CAR_PAINT_CEILING);
+#endif
+#endif
             alpha = hasTextureAlpha ? (decal ? texel.a : saturate(texel.a * base.a)) : saturate(base.a);
         } else {
             rgb = saturate(base.rgb);
@@ -446,6 +564,9 @@ PSOut main_ps(VSOut i)
     }
 
     PSOut o;
+#if defined(KAMATA_RT_LIGHTING) || defined(KAMATA_RT_OBJECTS)
+    o.light = rtLight;
+#endif
     o.colour = float4(rgb, alpha);
     // The motion vector in texture units (x right, y down), from the surface now to where it was in the last frame (the temporal upscalers' convention).
     const float2 now = i.clipNow.xy / i.clipNow.w;

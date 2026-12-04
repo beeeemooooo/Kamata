@@ -167,6 +167,17 @@ void raceUnit() {
   choice = {2, 0, 2, 0, 10, 0, 0, 0};
   start = host::raceStartOfMenus(choice, record, kNoCars);
   CHECK(start.ok() && start.value.config.checkpointRace == 1 && start.value.config.lapThreshold == 10);   // class 2 is the oval's checkpoint race
+  CHECK(start.ok() && start.value.config.rampWord == 0);   // round 0 of class 2: not the final
+  // The final-round word (the runner's state 6): round 3 of any class, and class 4's only round (public issue 2: the won final's replay plays the win's theme)
+  for (std::uint32_t cls = 0; cls <= 5; ++cls) {
+    for (std::uint32_t round = 0; round <= 3; ++round) {
+      start = host::raceStartOfMenus({2, 0, cls, round, 3, 0, 0, 0}, record, kNoCars);
+      const std::uint32_t want = round == 3 || (cls == 4 && round == 0) ? 1u : 0u;
+      CHECK(start.ok() && start.value.config.rampWord == want);
+    }
+  }
+  start = host::raceStartOfMenus({.course = 2, .classId = 4, .laps = 3, .mode = 2}, record, kNoCars);
+  CHECK(start.ok() && start.value.config.rampWord == 0);   // other modes: 0 (0x213C18)
   start = host::raceStartOfMenus({2, 0, 0, 0, 3, 0, 0, 0, 7}, record, kNoCars);
   CHECK(start.ok() && start.value.config.trackChoice == 7);   // the course card's music is the race's track (playtest 3)
   start = host::raceStartOfMenus({2, 0, 0, 0, 3, 0, 0, 0, -1}, record, kNoCars);

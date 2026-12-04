@@ -1,6 +1,6 @@
 # Presentation (K3 plan 3.5, R4): the pacer's decisions are pure (plan/: integer time, no graphics API, built under the simulation's float rules so that V7 can
 # compare timings on both compilers); the Presenter interface and the presenters that stand behind it link the RHI.
-add_library(kamata_render_pacer STATIC plan/pacer.cpp plan/refresh_monitor.cpp plan/refresh_snap.cpp)
+add_library(kamata_render_pacer STATIC plan/pacer.cpp plan/refresh_monitor.cpp plan/rate_stepper.cpp plan/refresh_snap.cpp)
 target_include_directories(kamata_render_pacer PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(kamata_render_pacer PUBLIC kamata_core)
 kamata_sim_target(kamata_render_pacer)

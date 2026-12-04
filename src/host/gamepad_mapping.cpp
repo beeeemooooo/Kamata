@@ -35,6 +35,7 @@ void applyFirstGamepad(const GamepadReading& pad, PadLayout layout, ControlState
   state.throttle = std::max({state.throttle, pad.south ? kFullPressure : std::uint8_t{0}, analog ? pressureOf(pad.rightTrigger) : std::uint8_t{0}});
   state.brake = std::max({state.brake, pad.west ? kFullPressure : std::uint8_t{0}, analog ? pressureOf(pad.leftTrigger) : std::uint8_t{0}});
   state.start = state.start || pad.start;
+  state.select = state.select || pad.back;
   state.confirm = state.confirm || pad.south;
   state.back = state.back || pad.north;   // the game's cancel is Triangle (0x20FA88: pressed & 0x10), as its view button in a race
   state.l1 = state.l1 || pad.leftShoulder;

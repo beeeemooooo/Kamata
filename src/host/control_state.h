@@ -38,6 +38,7 @@ struct ControlState {
   bool triangle = false;    // the race's view button
   bool square = false;      // the menus' Square (the pause's sound page enters its edit mode with it: K8 H3): the X key, the gamepad's west button
   bool lookBack = false;    // the race's look-back button (the pad's L2): the C key, a gamepad's L2 or R2 (Circle in the analog layout)
+  bool select = false;      // the pad's Back/Select button, or F1 (not with --browse, where F1 is the browser's): opens and closes the settings menu (ours). The window reads its press from the event queue (`OverlayKey::Select`); no game screen reads this
   bool devWin = false;      // the developer's win key (F9, ours; a level, as the keys are): only a race stage of a run started with `--dev-win-key` reads it (host/race_stage.h)
   BrowserKeys browser;      // the screen browser's keys (a developer's mode: only `kamata --menus --browse` reads them)
   SecondPad second;         // the second player's keys (the window fills them from the keyboard's second half; a two-player race reads them)

@@ -18,6 +18,7 @@
 #include "commands/sound_race_render_command.h"
 #include "commands/sound_script.h"
 #include "core/hash.h"
+#include "core/wav_bytes.h"
 #include "file_io.h"
 #include "wav_file.h"
 
@@ -107,7 +108,7 @@ int runSoundRender(std::span<const std::string_view> args) {
   }
 
   const Rendered rendered = renderScript(script.value, samples, ArchiveStreams(*game.value));
-  const auto written = writeFile(std::string(args[2]), wavBytes(rendered.samples, 2, audio::kSampleRate));
+  const auto written = writeFile(std::string(args[2]), core::wavBytes(rendered.samples, 2, audio::kSampleRate));
   if (!written.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", written.error.c_str());
     return kExitError;

@@ -12,6 +12,7 @@
 #include "command.h"
 #include "commands/audio_compare.h"
 #include "core/hash.h"
+#include "core/wav_bytes.h"
 #include "file_io.h"
 #include "host/hash_chain.h"
 #include "host/options.h"
@@ -73,7 +74,7 @@ int runSoundRaceRender(std::span<const std::string_view> args) {
       return kExitError;
     }
   }
-  const auto written = writeFile(std::string(args[3]), wavBytes(mix, 2, audio::kSampleRate));
+  const auto written = writeFile(std::string(args[3]), core::wavBytes(mix, 2, audio::kSampleRate));
   if (!written.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", written.error.c_str());
     return kExitError;

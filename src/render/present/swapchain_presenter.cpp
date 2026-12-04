@@ -19,6 +19,21 @@ void SwapchainPresenter::configure(const SwapchainPresenterConfig& config) {
   active_.mode = config_.mode;
   active_.earlyStart = config_.earlyStart;
   active_.unpaced = config_.unpaced;
+  capStart_.reset();
+  stepTarget_ = 0;
+  stepper_ = RateStepper();
+  if (config_.rateLadder) {
+    if (config_.source == TimingSource::Display && config_.pacing.kind == PacingKind::Fixed) stepper_ = RateStepper(config_.pacing.framesPerTick, config_.pacing.framePeriod);
+    // The levels have one source of truth, the stepper's: the ladder must be exactly the divisors of the top's pictures to a tick below it, largest first, on the display's own period.
+    std::vector<std::uint32_t> wanted;   // (a ladder on a pacing that cannot step, an own timeline or one picture to a tick, is ignored)
+    for (std::uint32_t pictures = stepper_.enabled() ? stepper_.top() - 1 : 0; pictures >= 1; --pictures) {
+      if (stepper_.top() % pictures == 0) wanted.push_back(pictures);
+    }
+    const auto& lower = config_.rateLadder->lower;
+    bool same = !stepper_.enabled() || lower.size() == wanted.size();
+    for (std::size_t k = 0; same && stepper_.enabled() && k < lower.size(); ++k) same = lower[k].framesPerTick == wanted[k] && lower[k].framePeriod == stepper_.periodAt(wanted[k]);
+    if (!same) throw std::invalid_argument("the swap chain presenter's rate ladder is not the divisors of the pacing's pictures to a tick, each on the display's period");
+  }
 }
 
 void SwapchainPresenter::rearm(const SwapchainPresenterConfig& config) {
@@ -26,7 +41,7 @@ void SwapchainPresenter::rearm(const SwapchainPresenterConfig& config) {
   configure(config);
   monitor_ = RefreshMonitor();
   switchPending_ = false;
-  pendingEvent_.reset();
+  pendingEvents_.clear();
   rejectedPeriod_ = measuredPeriod_ = 0;
   lastOccluded_ = false;
   state_ = rebasePacer(state_, before, active_.pacing);   // the same pictures to a tick: the tick under way is finished, not cut short
@@ -63,6 +78,20 @@ core::Nanoseconds SwapchainPresenter::predictDisplay(const rhi::DisplayTiming& t
   if (active_.pacing.kind == PacingKind::Uncapped) {
     // No grid and no slot: the picture is timed by the moment it starts. A present that is not shown returns at once, so while the window is occluded the loop is held to the game's own rate.
     if (lastOccluded_) clock_.sleepUntil(clock_.now() + kNanosecondsPerSecond / kTicksPerSecond);
+    if (const core::Nanoseconds least = active_.pacing.minPicturePeriod; least > 0) {   // a cap (`--vrr`)
+      // The picture starts on the cap's grid: `least` after the last one's slot (a sleep that overshoots does not add up), and never sooner than `tightest` after the last start (the overshoot of one sleep
+      // must not make a pair of pictures faster than the panel can show). A late picture starts at once and the grid restarts from it: no burst follows a stall.
+      const core::Nanoseconds now = clock_.now();
+      if (capStart_) {
+        const core::Nanoseconds grid = *capStart_ + least;
+        const core::Nanoseconds due = std::max(grid, capLast_ + active_.pacing.tightestPicturePeriod);
+        if (now < due) clock_.sleepUntil(due);
+        capStart_ = now < grid ? grid : now;
+      } else {
+        capStart_ = now;
+      }
+      capLast_ = clock_.now();
+    }
     return clock_.now();
   }
   if (active_.source == TimingSource::Synthetic || lastOccluded_ || !timing.valid) {
@@ -86,7 +115,39 @@ void SwapchainPresenter::switchToFallback() {
   state_ = rebasePacer(state_);
   timelineStarted_ = false;
   switchPending_ = false;
+  stepper_ = RateStepper();   // the pictures are on the own clock at the game's rate now: nothing to step
+  stepTarget_ = 0;
   snap_ = {};
+}
+
+// The ladder's move at the start of a tick (the next picture is the tick's own, `state_.phase` 0): the level's pacing, on the display's timing again for the top, on the own timeline for the levels below.
+// Every move restarts the pacer at a tick and the timeline, as a refresh switch does.
+void SwapchainPresenter::applyStep() {
+  const std::uint32_t target = stepTarget_;
+  stepTarget_ = 0;
+  const std::uint32_t from = active_.pacing.framesPerTick;
+  const core::Nanoseconds before = active_.pacing.framePeriod;
+  if (target == config_.pacing.framesPerTick) {
+    const RateStepper kept = stepper_;   // (its hold and flap memory belong to the run, not to the configuration)
+    configure(config_);   // the top level: the configuration's own (display timing, its present mode)
+    stepper_ = kept;
+    monitor_ = RefreshMonitor();   // the refresh check starts afresh on the display's timing: nothing it saw before the step applies
+  } else {
+    for (const Pacing& level : config_.rateLadder->lower) {
+      if (level.framesPerTick != target) continue;
+      active_.pacing = level;
+      active_.source = TimingSource::Synthetic;
+      active_.mode = config_.rateLadder->mode;
+      active_.earlyStart = config_.rateLadder->earlyStart;
+      active_.unpaced = false;
+    }
+  }
+  state_ = rebasePacer(state_);
+  timelineStarted_ = false;
+  snap_ = {};
+  capStart_.reset();
+  stepper_.restartWindow();
+  pendingEvents_.push_back(PacingEvent{target < from ? PacingEventKind::SteppedDown : PacingEventKind::SteppedUp, before, active_.pacing.framePeriod});
 }
 
 FrameTiming SwapchainPresenter::beginFrame() {
@@ -94,6 +155,7 @@ FrameTiming SwapchainPresenter::beginFrame() {
   if (!waited) ++timeouts_;
   const core::Nanoseconds started = clock_.now();
   if (switchPending_) switchToFallback();
+  else if (stepTarget_ != 0 && state_.phase == 0) applyStep();
   const rhi::DisplayTiming timing = active_.source == TimingSource::Display ? chain_.displayTiming() : rhi::DisplayTiming{};
   lastStart_ = started;
   lastWaited_ = waited;
@@ -103,11 +165,27 @@ FrameTiming SwapchainPresenter::beginFrame() {
   const PacerStep step = advancePacer(active_.pacing, state_, predicted);
   state_ = step.next;
   FrameTiming result = step.timing;
-  if (pendingEvent_) {
-    result.event = *pendingEvent_;
-    pendingEvent_.reset();
+  if (!pendingEvents_.empty()) {
+    result.event = pendingEvents_.front();
+    pendingEvents_.erase(pendingEvents_.begin());
   }
   return result;
+}
+
+void SwapchainPresenter::observeSteps() {
+  if (!stepper_.enabled() || stepTarget_ != 0) return;   // a move waits for its tick
+  if (lastOccluded_) {   // a window that is not shown has no flips to miss: the pictures it holds back are not a window's
+    stepper_.restartWindow();
+    return;
+  }
+  if (stepper_.observe(lastStart_) != RateMove::None) stepTarget_ = stepper_.picturesPerTick();
+}
+
+void SwapchainPresenter::noteGpuCost(core::Nanoseconds cost) {
+  // The refresh check reads the cost as the machine's reason for long intervals only where the ladder can act on them (steps to a rate the machine holds): a run with no ladder (60, 144, 165 Hz, Wine, a
+  // display with no level below) that the cost excused would stay on the display-timed path at the pictures' speed, where the old rejection kept the game at 60 ticks a second on the own clock.
+  if (stepper_.enabled()) monitor_.noteCost(cost);
+  stepper_.noteCost(cost);
 }
 
 rhi::Texture& SwapchainPresenter::target() {
@@ -120,6 +198,7 @@ void SwapchainPresenter::endFrame() {
   const core::Nanoseconds body = clock_.now() - lastStart_;   // the CPU time of the picture up to the present call: not the present, nor the GPU
   lastOccluded_ = chain_.present(active_.mode) == rhi::PresentStatus::Occluded;
   if (lastOccluded_) ++occluded_;
+  observeSteps();
   if (!config_.refreshFallback || active_.source != TimingSource::Display) return;
   RefreshObservation picture;
   picture.started = lastStart_;
@@ -133,9 +212,9 @@ void SwapchainPresenter::endFrame() {
     rejectedPeriod_ = lastReported_;
     measuredPeriod_ = verdict.measured;
     switchPending_ = true;
-    pendingEvent_ = PacingEvent{PacingEventKind::RefreshRejected, lastReported_, verdict.measured};
+    pendingEvents_.push_back(PacingEvent{PacingEventKind::RefreshRejected, lastReported_, verdict.measured});
   } else if (verdict.kind == RefreshVerdictKind::InconclusiveLong) {
-    pendingEvent_ = PacingEvent{PacingEventKind::MultipleBelieved, lastReported_, verdict.measured};
+    pendingEvents_.push_back(PacingEvent{PacingEventKind::MultipleBelieved, lastReported_, verdict.measured});
   }
 }
 
@@ -143,6 +222,8 @@ void SwapchainPresenter::resume() {
   state_ = rebasePacer(state_);
   timelineStarted_ = false;
   snap_ = {};
+  capStart_.reset();
+  stepper_.restartWindow();
 }
 
 void SwapchainPresenter::changePacing(const Pacing& pacing) {
@@ -150,6 +231,9 @@ void SwapchainPresenter::changePacing(const Pacing& pacing) {
   state_ = rebasePacer(state_);
   timelineStarted_ = false;
   snap_ = {};
+  capStart_.reset();
+  stepper_ = RateStepper();   // a pacing the host chose: the ladder's levels were for the old one
+  stepTarget_ = 0;
 }
 
 }  // namespace kamata::render

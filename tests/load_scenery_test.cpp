@@ -22,6 +22,7 @@ namespace {
 
 constexpr std::uint32_t kProgram = 0x200000, kGlobalPointer = kProgram + 0x800, kTable = kProgram + 0x40, kAngle = kProgram + 0x900, kLampWords = kProgram + 0xA00, kBeaconWords = kProgram + 0xB00;
 constexpr float kPi = 3.1415927f, kTwoPi = 6.2831855f;
+constexpr std::uint32_t kSoundWordsBelow = 0x100;   // the positional sound's twelve factors: gp - 0x100 down to gp - 0xD4, the k-th worth 1000 + k
 
 // What a test changes about the made-up game.
 struct Scenario {
@@ -55,6 +56,7 @@ assets::ReleaseInfo release() {
   info.scenery.negativeHalfTurn = 16;
   info.scenery.halfTurn = {20, 24, 28, 32, 36};
   info.scenery.fullTurn = {40, 44, 48, 52, 56, 60, 64};
+  info.scenery.soundWords = kSoundWordsBelow;
   return info;
 }
 
@@ -72,6 +74,7 @@ assets::ExecutableImage makeImage(const Scenario& s) {
   for (const std::uint32_t below : {20u, 24u, 28u, 32u, 36u}) putFloat(bytes, kGlobalPointer - below, below == 24 ? s.secondHalfTurn : kPi);
   for (const std::uint32_t below : {40u, 44u, 48u, 52u, 56u, 60u, 64u}) putFloat(bytes, kGlobalPointer - below, kTwoPi);
   putFloat(bytes, kAngle, 1.5f);
+  for (std::uint32_t k = 0; k < 12; ++k) putFloat(bytes, kGlobalPointer - kSoundWordsBelow + 4 * k, 1000.0f + static_cast<float>(k));
   for (std::uint32_t i = 0; i < sim::kSceneryLampWordCount; ++i) putFloat(bytes, kLampWords + 4 * i, 100.0f + static_cast<float>(i));
   for (std::uint32_t i = 0; i < 7; ++i) putFloat(bytes, kBeaconWords + 4 * i, 200.0f + static_cast<float>(i));
   for (std::uint32_t i = 0; i < 4; ++i) load_test::put(bytes, kBeaconWords + 28 + 4 * i - kProgram, std::array<std::uint32_t, 4>{0x40, 0xA0, 0xC0, 0x80}[i], 4);   // the colour record's four words
@@ -131,6 +134,10 @@ void makesTheRecords() {
   CHECK(d.wingBeats[0].accent.bones == 5 && d.wingBeats[0].plain.frames == 1 && d.wingBeats[1].accent.words.empty());   // only the set a bird of the table takes
   CHECK(d.constants.halfTurn == kPi && d.constants.fullTurn == kTwoPi && d.constants.rotorStep == 0.62831855f && d.constants.downStep == 0.015707964f && d.constants.upStep == 0.10471976f);
   CHECK(d.angleStart == 1.5f);
+  // The positional sound's factors, in the code's order (scenery-objects.md 7.2): each word's volume factor and then its pitch factor, words 1 and 4 taking the code's 1.0 and no word, then the second voice's two.
+  CHECK((d.sound.volumeScale == std::array<float, 6>{1000.0f, 1002.0f, 1003.0f, 1005.0f, 1007.0f, 1008.0f}));
+  CHECK((d.sound.pitchRatio == std::array<float, 6>{1001.0f, 1.0f, 1004.0f, 1006.0f, 1.0f, 1009.0f}));
+  CHECK(d.sound.secondStartScale == 1010.0f && d.sound.secondFollowScale == 1011.0f);
   // The lamps' words are the executable's, read in the order of `SceneryLampWord`: the helicopter's first lamp is where the first word says, the aeroplane's x is the ninth.
   CHECK(d.lamps[0].count == 5 && d.lamps[0].lamps[0].place[0] == 100.0f && d.lamps[1].lamps[0].place[0] == 108.0f && d.lamps[0x12].lamps[1].place[0] == 114.0f && d.lamps[2].count == 0);
   CHECK(!d.beacon.present);   // group 2 has no beacon
@@ -195,6 +202,12 @@ void refuses() {
   CHECK(load::loadSceneryData(release(), makeImage(otherCourse), bytes, {2, 1, false, false, 5}).ok());
   CHECK(!load::loadSceneryData(release(), makeImage(otherCourse), bytes, {2, 0, false, false, 5}).ok());
   CHECK(!load::loadSceneryData(release(), makeImage(otherCourse), bytes, {7, 0, false, false, 200}).ok());   // a group the release lacks
+  // A release with no room for the sound's twelve factors below the global pointer (an offset of 0 would wrap).
+  assets::ReleaseInfo noSound = release();
+  noSound.scenery.soundWords = 0;
+  const Bytes plain = makePack(s);
+  const auto refused = load::loadSceneryData(noSound, makeImage(s), plain, {2, 0, false, false, 200});
+  CHECK(!refused.ok() && refused.error.find("positional sound") != std::string::npos);
 }
 
 // What the renderer's assets are asked for (`sceneryTypeRequests`): the types the table names, each once, ascending, with the rows of the game's type table; a type with no start is refused.

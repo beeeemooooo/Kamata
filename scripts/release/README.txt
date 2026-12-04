@@ -15,21 +15,30 @@ First start
 
 Where things live
 Everything is kept in the folder of kamata.exe, so the folder can be moved or copied:
-- kamata.ini   your settings (display, sound, rumble, graphics), made with a comment on every key at the first start
+- kamata.ini   your settings (display, sound, rumble, graphics), made with a comment on every key at the first start; the settings menu (Select or F1) changes them for you
 - career.kcar  your saved progress
 - last_race.krpl  the last race you played
 - kamata.log and kamata.prev.log   what the program says; look here first if something is wrong
 - disc\        the unpacked game files
 If that folder cannot be written (for example under Program Files), these go to %APPDATA%\Kamata\Kamata instead.
-Nothing is sent anywhere. The program makes no network connection except the optional download below.
+Nothing about you is sent anywhere. The program makes two kinds of network connection: at the start it asks GitHub for the number of the latest Kamata release (nothing beyond what any HTTPS request carries; it tells you if a newer one is out and downloads nothing), and the optional download below.
+To turn the start-up check off, set check_updates = false in kamata.ini (under [kamata]).
 
 Optional: DLAA on NVIDIA cards
 Anti-aliasing with DLAA needs NVIDIA's DLSS files, which are not part of this download. If you choose DLAA in kamata.ini (anti_aliasing = dlaa), Kamata asks before downloading
 them (about 32 MB) from NVIDIA's Streamline releases on GitHub (github.com/NVIDIA-RTX/Streamline) into a folder beside kamata.exe. Say no and the game uses its own anti-aliasing.
 Nothing is downloaded otherwise.
 
+Settings worth knowing (kamata.ini; every key has its own comment there)
+- [display] vrr = true   for a G-Sync or FreeSync display: pictures come as fast as the machine draws them, a little under the display's top rate.
+- [display] fullscreen_resolution = 1920x1080   switches the display to that resolution while the game is full screen (desktop, the default, switches nothing).
+- [display] adapter = Intel   picks a graphics card by name or number; empty, the default, takes the best card that can run Kamata.
+- [graphics] lighting = rt   the experimental ray-traced look: the course lit by the sun, the sky and every street lamp (needs a card with ray queries).
+- [graphics] ray_shadows and ray_reflections = on   the experimental ray-traced sun shadows and reflections.
+
 More
 - kamata.exe --help lists every option; kamata.exe --version says the version.
+- Select on the controller or F1 on the keyboard opens the settings menu anywhere; the game pauses while it is open. It opens by itself on the first start.
 - Alt+Enter or F11 switches between full screen and a window.
 - Licences of the libraries inside Kamata: THIRD_PARTY_NOTICES.txt.
 

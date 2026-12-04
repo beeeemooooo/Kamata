@@ -38,6 +38,14 @@ kamata_add_test(unit_avx2_fma kamata_tests_avx2 SOURCES test_main.cpp LIBS kamat
 kamata_add_test(replay_unit kamata_replay_tests SOURCES replay_test.cpp LIBS kamata_core)
 kamata_add_test(core_lookup_hash_unit kamata_core_lookup_hash_tests SOURCES core_lookup_hash_test.cpp LIBS kamata_core)
 
+# The footage ranges of kamatatool demo-draw and title-draw equal the single pictures (needs the disc and an adapter).
+add_test(NAME kamatatool_draw_range COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/kamatatool_draw_range_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/kamatatool_draw_range.cmake)
+set_tests_properties(kamatatool_draw_range PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;gpu")
+# The PC settings menu's drawing layer (S0, docs/status/settings/s0.md): the calls it appends over made-up fonts, and, over the user's disc, which characters the game's fonts draw and the pixel hash of a mock page drawn
+# through the menus' picture path (skipped, exit 77, without the disc or an adapter). Named menu_* for the menus' test area.
+kamata_add_test(ui_pc_settings_unit kamata_ui_pc_settings_tests SOURCES ui_pc_settings_test.cpp LIBS kamata_core kamata_view kamata_ui_pc_settings)
+add_test(NAME menu_settings_check_disc COMMAND ${CMAKE_COMMAND} -DTOOL=$<TARGET_FILE:kamatatool> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/menu_settings_check_disc_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/settings_check_disc.cmake)
+set_tests_properties(menu_settings_check_disc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;gpu")
 # The kamatatool command line over replay files written by the unit test, and over the oracle importer's inputs.
 add_test(NAME kamatatool_cli
   COMMAND ${CMAKE_COMMAND}
@@ -345,10 +353,18 @@ kamata_add_test(host_output_unit kamata_host_output_tests SOURCES host_output_te
 # The portable launch with no disc (docs/status/k8/portable-launch.md): kamata.ini (parsed, its schema, the file made, left alone or set aside), the command line over it, the data root and the career
 # copied in once, the dropped CHD; and the first start's disc: a made-up disc unpacked and checked, and every decision over a fake UI.
 kamata_add_test(host_settings_unit kamata_host_settings_tests SOURCES host_settings_test.cpp LIBS kamata_host_settings kamata_host_disc_setup kamata_host_race)
+# The in-game settings menu with no window, device or disc (settings plan S3, S4): its state machine, how a change reaches the run or waits for a restart, the overlay's hold and the one write of kamata.ini when it closes,
+# the buttons a closing press must not leave to the game, the developer's script, the page's calls.
+kamata_add_test(host_settings_menu_unit kamata_host_settings_menu_tests SOURCES host_settings_menu_test.cpp LIBS kamata_host_settings_menu kamata_host_files kamata_view kamata_core)
 if(WIN32)
   # The DLSS add-on's install step with a fake fetcher (K9 AA2): no network, no NVIDIA file.
   kamata_add_test(host_dlss_addon_unit kamata_host_dlss_addon_tests SOURCES host_dlss_addon_test.cpp LIBS kamata_host_dlss_addon)
+  # The update check's real request (KAMATA_UPDATE_NET_TEST=1, by hand): skipped (77) otherwise, so no run touches the network.
+  kamata_add_test(host_update_net kamata_host_update_net_tests SOURCES host_update_net_test.cpp LIBS kamata_host_update_fetch kamata_host_update_check)
+  set_tests_properties(host_update_net PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+# The launch's update check with no network: the release number read, the tag found in GitHub's answer, the comparison and the decision whether to ask.
+kamata_add_test(host_update_check_unit kamata_host_update_check_tests SOURCES host_update_check_test.cpp LIBS kamata_host_update_check)
 kamata_add_test(host_disc_setup_unit kamata_host_disc_setup_tests SOURCES host_disc_setup_test.cpp LIBS kamata_host_disc_setup)
 # The host's input layer with no disc: the controls as the game's pad sample (digital and analog), decoded by the game's own head over its own setup record, the motors a pad record asks for, and
 # the setup record's two directions (K5-B).
@@ -479,6 +495,15 @@ set_tests_properties(host_menu_park PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 L
     set_tests_properties(host_live_device_loss PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
     add_test(NAME host_fast_boot_determinism COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DFLOW_HASH=${_menus_flow_hash} -DFLOW_TICKS=${_menus_flow_ticks} -P ${CMAKE_CURRENT_SOURCE_DIR}/host_fast_boot_determinism.cmake)
     set_tests_properties(host_fast_boot_determinism PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
+    # The settings plan's hold (S1, src/host/run_hold.h): a race held for 600 pictures gives the replay hash and audio hash of the race with no hold, at 240 and 60 a second; and the live rate change (S1b). Tier-gate (a windowed run, tests/TestTiers.cmake).
+    add_test(NAME host_settings_hold COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -P ${CMAKE_CURRENT_SOURCE_DIR}/host_settings_hold.cmake)
+    set_tests_properties(host_settings_hold PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
+    # The same hold in the menus' race of the flow (the stored replay hash, the flow's ticks and the race's audio hash FLOW_AUDIO, measured unheld): over a minute, so tier-gate (tests/TestTiers.cmake).
+    add_test(NAME host_settings_hold_flow COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DFLOW_HASH=${_menus_flow_hash} -DFLOW_TICKS=${_menus_flow_ticks} -DFLOW_AUDIO=5956401d471352ea -P ${CMAKE_CURRENT_SOURCE_DIR}/host_settings_hold_flow.cmake)
+    set_tests_properties(host_settings_hold_flow PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
+    # The settings menu over a race (settings plan S3): its page's pixel hashes, and the replay and audio hashes unchanged by opening and closing it, on the deterministic run (the windowed run's is in host_settings_hold, tier-gate). Data tier.
+    add_test(NAME host_settings_menu_shot COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_settings_menu_shot_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_settings_menu_shot.cmake)
+    set_tests_properties(host_settings_menu_shot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
     # The same flow with DLAA chosen (K9 gate fix): every picture of a scene resolves with DLAA, none with the own TAA, no recorder says it fell back. Skips without KAMATA_DLSS_FOLDER or an adapter that runs DLSS.
     add_test(NAME host_flow_dlaa COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_flow_dlaa_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_flow_dlaa.cmake)
     set_tests_properties(host_flow_dlaa PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
@@ -504,6 +529,9 @@ set_tests_properties(host_menu_park PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 L
   # The reflections' mip levels reach the GPU, outside the flow's own order too (K9 RT3 review B1).
   add_test(NAME host_rt_mips_shot COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_rt_mips_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_rt_mips_shot.cmake)
   set_tests_properties(host_rt_mips_shot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS "disc;gpu")
+  # The ray-traced look (lighting = rt) on a real race: the bake, the lit materials, the sun check and a picture other than the game's lighting (1.1.0 release prep).
+  add_test(NAME host_rt_lighting_shot COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_rt_lighting_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_rt_lighting_shot.cmake)
+  set_tests_properties(host_rt_lighting_shot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
   # The car select's sheen against the game's frame, by region means (K8 playtest 3, docs/status/k8/playtest-3-sheen.md).
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
@@ -713,6 +741,10 @@ if(Python3_FOUND AND KAMATA_PLAIN_BUILD)
     add_test(NAME shell_edit_hook_selftest
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/hooks/block_shell_source_edits.py --selftest)
   endif()
+  # RT M3: the labels compiled into the frontend are the TSVs' (scripts/gen_material_labels.py writes material_labels.inc; the check fails when it is stale).
+  if(EXISTS "${CMAKE_SOURCE_DIR}/docs/materials/labels.tsv")
+    add_test(NAME material_labels_current COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/gen_material_labels.py --check)
+  endif()
   # Nothing from "What Kamata does not contain" (plan section 5) in the code that ships: the names of the EE, guest memory, the vector units, DMA, the GS, the IOP and the SDK.
   add_test(NAME no_ps2_hardware_check
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/check_no_ps2_hardware.py ${CMAKE_SOURCE_DIR})
@@ -779,6 +811,7 @@ set_tests_properties(load_whole_time PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 
 # The scenery objects (K3b W6, docs/behaviour/scenery-objects.md): the files over made-up data (the table of events, the pack's entries, the three lifts), the loader's refusals, and the pool's step.
 kamata_add_test(assets_scenery_unit kamata_assets_scenery_tests SOURCES assets_scenery_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(scenery_unit kamata_scenery_tests SOURCES scenery_test.cpp LIBS kamata_core kamata_sim)
+kamata_add_test(scenery_sound_unit kamata_scenery_sound_tests SOURCES scenery_sound_test.cpp LIBS kamata_core kamata_sim)
 kamata_add_test(scenery_lamps_unit kamata_scenery_lamps_tests SOURCES scenery_lamps_test.cpp LIBS kamata_core kamata_sim)
 kamata_add_test(load_scenery_unit kamata_load_scenery_tests SOURCES load_scenery_test.cpp LIBS kamata_core kamata_sim kamata_assets kamata_load)
 kamata_add_test(assets_cinematic_unit kamata_assets_cinematic_tests SOURCES assets_cinematic_test.cpp LIBS kamata_core kamata_assets)

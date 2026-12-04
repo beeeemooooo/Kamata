@@ -3,9 +3,13 @@
 // a swap chain's buffer, copy source for a readback.
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include "host/live/screen_pictures.h"
+#include "host/menu_layers.h"
+#include "host/overlay_picture.h"
 #include "host/race_loop.h"
+#include "render/menu/menu_layer.h"
 #include "render/frame/frame_recorder.h"
 #include "render/present/presenter.h"
 
@@ -52,6 +56,19 @@ class RecorderSink final : public FrameSink {
     }
     return fence;
   }
+  // The settings menu's page over the picture just drawn (`OverlayPicture`): its layer is built for the target's width when the page changed, or the width did, and drawn over what the target holds with the menu's own
+  // recorder (no clear, no scene, no screen of the sink's: it works in `--race` and before any menus have loaded). Like the pause menu over a race it leaves the scenes' history alone; its list is its own row.
+  core::Outcome<std::uint64_t> drawOverlay(const OverlayPicture& picture) override {
+    rhi::Texture& target = presenter_.target();
+    const float width = render::menu::menuLayerWidth(target.width(), target.height());
+    if (picture.changed || !overlayLayer_ || overlayWidth_ != width) {
+      overlayLayer_.emplace(picture.layers->build(*picture.frame, width));
+      overlayWidth_ = width;
+    }
+    const auto fence = picture.recorder->draw(overlayLayer_->layer, overlayLayer_->trail, overlayLayer_->figure, picture.changed, false, target, finalUse_);
+    overlayLast_ = fence.ok();
+    return fence;
+  }
   const std::array<std::int64_t, render::kLoggedPassCount>& passTimes() const override { return sceneLast_ ? sceneTimes_.pass : last_->lastTimes().pass; }   // the recorder the last picture used
   std::uint64_t firstFence() const override { return overlayLast_ ? 0 : sceneLast_ ? sceneTimes_.firstFence : last_->lastTimes().firstFence; }
 
@@ -65,6 +82,8 @@ class RecorderSink final : public FrameSink {
   render::Presenter& presenter_;
   std::uint32_t finalUse_;
   ScreenPictures* screens_;
+  std::optional<render::menu::MenuLayerResult> overlayLayer_;   // the settings menu's layer, kept for the pictures the page does not change in
+  float overlayWidth_ = 0;
 };
 
 }  // namespace kamata::host::live

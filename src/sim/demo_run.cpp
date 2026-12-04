@@ -11,6 +11,7 @@
 #include "sim/light_trails_step.h"
 #include "sim/race_mode_rules.h"
 #include "sim/scenery_input.h"
+#include "sim/scenery_sound_stage.h"
 #include "sim/silent_listener.h"
 #include "sim/sim_fault.h"
 #include "sim/spark_burst_log.h"
@@ -56,7 +57,7 @@ bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view
   stepSparkLog(run.sparks, events);
   SceneryInput scenery = sceneryInputOf(state);
   scenery.node = run.demo.node;   // in mode 8 the node is the demo camera's word (0x1D691BC), the lap code the lap modulo 4
-  stepScenery(run.scenery, view.scenery, scenery);   // 0x239740 is called by the wrapper too (scenery-objects.md), with the silent table of events that the loader read for mode 8
+  stepSceneryWithSound(run.scenery, view.scenery, scenery, state, data, run.camera.listener);   // 0x239740 is called by the wrapper too (scenery-objects.md), with the silent table of events that the loader read for mode 8
   lightScenery(run.scenery, view.draw.light);
   return clock.over;
 }

@@ -32,12 +32,17 @@ IniDocument IniDocument::parse(std::string_view text, std::vector<IniProblem>& p
   IniDocument doc;
   std::string section;
   std::size_t number = 0;
+  bool firstEndSeen = false;   // the file's line end is its first one's
   while (!text.empty() || number == 0) {
     const std::size_t end = text.find('\n');
     std::string_view raw = text.substr(0, end);
     text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
     ++number;
-    if (!raw.empty() && raw.back() == '\r') raw.remove_suffix(1);
+    if (!raw.empty() && raw.back() == '\r') {
+      raw.remove_suffix(1);
+      if (end != std::string_view::npos && !firstEndSeen) doc.crlf_ = true;
+    }
+    if (end != std::string_view::npos) firstEndSeen = true;
     if (number == 1 && raw.substr(0, 3) == "\xEF\xBB\xBF") raw.remove_prefix(3);   // a byte-order mark an editor may have added
     Line line{std::string(raw), section, {}, {}};
     const std::string_view body = trim(raw);
@@ -132,7 +137,7 @@ std::string IniDocument::text() const {
   std::string out;
   for (const Line& line : lines_) {
     out += line.text;
-    out += '\n';
+    out += crlf_ ? "\r\n" : "\n";
   }
   return out;
 }

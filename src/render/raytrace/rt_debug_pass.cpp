@@ -13,18 +13,20 @@ namespace kamata::render {
 
 namespace {
 
-constexpr rhi::Layout kLayout = rhi::makeLayout("rt-debug", /*graphics*/ false, {rhi::constantsParam(0, 20)});   // heap base, width, height, mode, the inverse's 16 floats
+constexpr rhi::Layout kLayout = rhi::makeLayout("rt-debug", /*graphics*/ false, {rhi::constantsParam(0, 22)});   // heap base, width, height, mode, the inverse's 16 floats, the palette's heap index and size
 
 struct RootWords {
   std::uint32_t heapBase, width, height, mode;
   float inverse[16];
+  std::uint32_t paletteBase, paletteCount;
 };
-static_assert(sizeof(RootWords) == 20 * 4);
+static_assert(sizeof(RootWords) == 22 * 4);
 
 std::uint32_t modeOf(RtDebugView view) {
   switch (view) {
     case RtDebugView::Instance: return RT_VIEW_INSTANCE;
     case RtDebugView::Material: return RT_VIEW_MATERIAL;
+    case RtDebugView::Classes: return RT_VIEW_CLASS;
     case RtDebugView::Distance:
     case RtDebugView::None: break;
   }
@@ -40,12 +42,32 @@ struct RtDebugPass::Impl {
   }
   rhi::Device& device;
   std::shared_ptr<rhi::Pipeline> pipeline;
+  std::shared_ptr<rhi::Buffer> palette;                   // the Classes view's colours per material (made by `setMaterialPalette`, never otherwise)
+  std::shared_ptr<rhi::DescriptorSet> paletteSet;
+  std::uint32_t paletteCount = 0;
   std::vector<std::shared_ptr<rhi::Texture>> pictures;   // one per frame unit (a view's picture is written by its own frame, which another view's frame may overlap on the GPU)
   unsigned last = 0;                                      // the unit of the last `record`
 };
 
 RtDebugPass::RtDebugPass(rhi::Device& device) : impl_(std::make_unique<Impl>(device)) {}
 RtDebugPass::~RtDebugPass() = default;
+void RtDebugPass::setMaterialPalette(std::vector<std::uint32_t> palette) {
+  Impl& m = *impl_;
+  if (m.palette) m.device.retire(std::move(m.palette), m.device.mark());
+  if (m.paletteSet) m.device.retire(std::move(m.paletteSet), m.device.mark());
+  m.paletteCount = static_cast<std::uint32_t>(palette.size());
+  if (palette.empty()) return;
+  rhi::BufferDesc d;
+  d.bytes = std::uint64_t{m.paletteCount} * 4;
+  d.mem = rhi::Memory::Upload;
+  d.stride = 4;
+  d.name = "rt debug material palette";
+  m.palette = m.device.createBuffer(d);
+  std::memcpy(m.palette->mapped(), palette.data(), d.bytes);
+  m.paletteSet = m.device.createDescriptorSet(1, "rt debug palette");
+  m.paletteSet->setBuffer(0, m.palette.get(), m.paletteCount, 4);
+}
+
 std::shared_ptr<rhi::Texture> RtDebugPass::picture() const { return impl_->last < impl_->pictures.size() ? impl_->pictures[impl_->last] : nullptr; }
 
 core::Mat4 rtInverse(const core::Mat4& m) {
@@ -102,6 +124,8 @@ void RtDebugPass::record(rhi::CommandList& cl, RayTraceScene& scene, unsigned un
   words.width = width;
   words.height = height;
   words.mode = modeOf(view);
+  words.paletteBase = m.paletteSet ? m.paletteSet->baseIndex() : 0;
+  words.paletteCount = view == RtDebugView::Classes ? m.paletteCount : 0;
   const core::Mat4 inverse = rtInverse(frame.unjitteredViewProjection);
   std::memcpy(words.inverse, &inverse.row[0].x, sizeof words.inverse);
   cl.beginScope(kRtDebugScopeName);
@@ -109,7 +133,7 @@ void RtDebugPass::record(rhi::CommandList& cl, RayTraceScene& scene, unsigned un
   cl.use(&scene.indices(), rhi::UseIndex | rhi::UseNonPixelRead);
   cl.use(picture.get(), rhi::UseShaderWrite);
   cl.bindLayout(kLayout);
-  cl.setConstants(0, &words, 20);
+  cl.setConstants(0, &words, 22);
   cl.setPipeline(m.pipeline.get());
   cl.dispatch((width + 7) / 8, (height + 7) / 8, 1);
   cl.endScope();   // (the reader's `use` of the picture is the barrier)

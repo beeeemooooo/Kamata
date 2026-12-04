@@ -92,6 +92,10 @@ class FrameRecorder {
   // Ray tracing (K9 RT1): the ray-traced world of the scene in place (`Executor::enableRayTracing`: built at once, waiting for the GPU: the load's). The caller passes `rtOptionsOf(settings)` (on when `Settings::rayShadows` or `rayReflections` is); default off, and a recorder that never calls it holds and records nothing of it. Submit thread.
   void enableRayTracing(const Scene& scene, const RtOptions& options, std::shared_ptr<const RtGeometryTable> table = nullptr);   // `table` as for `StagedScene`
   const RtBuildStats* rayTracingStats() const;   // null: no ray-traced world
+  const RtBakeStats* bakeStats() const;          // RT lighting (L2a): the load's bake of the course's light; null: none
+  // The dev check picture of the ray-traced world (`Executor::setRayTracingDebug`, RT M4): with a view set each frame also draws it; `rayTracingDebugPicture()` is the last one (the render size, RGBA8; null before the first).
+  void setRayTracingDebug(RtDebugView view, std::vector<std::uint32_t> materialPalette = {});
+  std::shared_ptr<rhi::Texture> rayTracingDebugPicture() const;
   std::uint64_t sceneTextureLevels() const;      // the mip levels of the scene's pictures on the GPU, summed
   // The time a vendor resolve is told passed since the last picture, instead of the clock's (seconds; the default 0 keeps the clock's): a deterministic run sets the tick's share (1/60 s over the pictures drawn in a tick), as
   // the wall clock's time between its pictures is not reproducible.

@@ -1,5 +1,6 @@
 #include "host/race_command.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -7,6 +8,7 @@
 #include "host/headless_run.h"
 #include "host/prepared_race.h"
 #include "host/steady_clock.h"
+#include "host/view_presses.h"
 
 namespace kamata::host {
 
@@ -35,6 +37,7 @@ int runHeadlessRace(const RaceOptions& options) {
   auto race = prepareRace(options, discPath(options), clock);
   if (!race.ok()) return fail(race.error);
   std::printf("%s\n", describeLoad(race.value, options.threads).c_str());
+  if (const core::Status presses = checkViewPresses(options.viewPressTicks, race.value.source, std::min(race.value.source.ticks(), options.maxTicks)); !presses.ok()) return fail(presses.error);
 
   const auto report = runHeadless(*race.value.session, *race.value.frames, race.value.source, options.maxTicks, clock, race.value.sound.get());
   if (!report.ok()) return fail(report.error);

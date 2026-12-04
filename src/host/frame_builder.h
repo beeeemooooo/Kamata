@@ -7,12 +7,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "assets/hud/hud_art.h"
 #include "assets/render_assets.h"
 #include "core/outcome.h"
 #include "render/frontend/character_tick.h"
+#include "render/frontend/rt_lighting.h"
 #include "render/frontend/command_stream.h"
 #include "render/frontend/frame_history.h"
 #include "render/frontend/frame_views.h"
@@ -84,6 +86,13 @@ class FrameBuilder {
   const std::shared_ptr<const render::RtGeometryTable>& rayTracingTable() const { return rtTable_; }   // null when ray tracing is off
   // Decides and keeps the options from the builder's settings and scene and the device's ray-query support; returns them. `downgrade` (null: none) says why a player's request was turned off.
   render::RtOptions chooseRayTracing(bool deviceHasRayQuery, const char** downgrade = nullptr);
+  // RT lighting (L2a): the viewer's light at the start line, from which the sun is derived at load (before any frame); set by the race's preparation, read by `chooseRayTracing`. Not set: no sun at load.
+  // RT lighting (L2b): the material class of every texture of the scene (the runtime table: signals and labels), for the class factors; not set: the signals alone.
+  void setTextureClasses(std::vector<render::MaterialClass> classes) { textureClasses_ = std::move(classes); }
+  void setStartLight(const view::LightFacts& light) { startLight_ = light; }
+  // RT lighting, tunnels: the course's nodes as the game's tunnel table sees them (the race's preparation); not set: no tunnel is known.
+  void setTunnelNodes(std::vector<render::RtTunnelNode> nodes) { tunnelNodes_ = std::move(nodes); }
+  const render::RtSceneState& rayTracingState() const { return rtState_; }   // (the sun check reads what the first frame chose)
   std::uint64_t reflectionMipBytes() const { return reflectionMipBytes_; }   // what the reflections' mip levels added to the scene's pictures (0: none were made)
   std::uint32_t skipped() const { return skipped_; }         // the calls that had no camera
 
@@ -102,6 +111,9 @@ class FrameBuilder {
   render::RtOptions rayTracing_;   // off unless the load chose it
   std::shared_ptr<const render::RtGeometryTable> rtTable_;   // the table of that choice, for the GPU side (made once)
   std::uint64_t reflectionMipBytes_ = 0;
+  std::optional<view::LightFacts> startLight_;
+  std::vector<render::RtTunnelNode> tunnelNodes_;
+  std::vector<render::MaterialClass> textureClasses_;
   render::RtSceneState rtState_;   // RT2: the occluder and course kind of that choice, and the race's fixed sun (the frames' first that has one writes it)
   render::FrameHistory history_;
   render::CommandStream stream_;

@@ -5,6 +5,7 @@
 
 #include "core/png_writer.h"
 #include "core/hash.h"
+#include "host/picture_series.h"
 #include "render/execute/readback.h"
 #include "render/menu/menu_layer.h"
 
@@ -33,11 +34,7 @@ core::Outcome<std::unique_ptr<MenuShotRig>> MenuShotRig::make(const RaceOptions&
   return Result::success(std::move(rig));
 }
 
-std::string MenuShotRig::seriesPath(const std::string& out, const std::string& name) {
-  std::string stem = out;
-  if (stem.size() > 4 && stem.compare(stem.size() - 4, 4, ".png") == 0) stem.resize(stem.size() - 4);
-  return stem + "-" + name + ".png";
-}
+std::string MenuShotRig::seriesPath(const std::string& out, const std::string& name) { return host::seriesPath(out, name); }
 
 core::Outcome<MenuShotRig::Shot> MenuShotRig::shoot(const MenuScenePicture& picture, const std::string& path) {
   using Result = core::Outcome<Shot>;

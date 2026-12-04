@@ -25,6 +25,12 @@ bool parseShotOptions(std::span<const std::string_view> args, ShotOptions& optio
 // A count option's value: true for a whole number from `least` to `most`, written to `value`; false (nothing written) for anything else.
 bool parseCount(std::string_view text, std::uint32_t least, std::uint32_t most, std::uint32_t& value);
 
+// "A-B" (two whole numbers, A not after B), as `--ticks` of demo-draw and `--fields` of title-draw take it: true, with the two written; false (nothing written) for anything else.
+bool parseRange(std::string_view text, std::uint32_t& first, std::uint32_t& last);
+
+// The file of field or tick `n` of a series: `--out`'s stem (a trailing .png dropped), a dash, the number in 6 digits, ".png" (host/picture_series.h, as `--shot-range` names its pictures).
+std::string seriesFile(const std::string& out, std::uint32_t n);
+
 // The scene pass's command lists of a shot (`FrameRecorder::setSceneParts`, as the window's `--scene-parts` and `--scene-part-weight`): one list unless asked.
 struct SceneChoice {
   std::uint32_t parts = 1;                                    // `--scene-parts N`, 0 to 8

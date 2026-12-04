@@ -157,7 +157,7 @@ void aBriefLockOnTheTargetIsRetriedAndAPermanentOneFailsInTime() {
     const auto start = std::chrono::steady_clock::now();
     const core::Status status = writeFileBytes(file.string(), std::vector<std::uint8_t>(older.begin(), older.end()));
     const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-    CHECK(!status.ok() && took < 1000);
+    CHECK(!status.ok() && took < 6000);   // the bound of `retryWhileBusy`: about 1.9 s; the margin is for an ASan build under a full parallel ctest (3 s was exceeded there, 2026-12-04)
     CHECK(slurp(file) == newer);
     CHECK(!fs::exists(temporary));   // `writeFileBytes` keeps its one temporary name, and removes it when the write fails
     hold.release();

@@ -15,6 +15,9 @@
 #define LG_LIGHT_DIRECTION 96
 #define LG_LIGHT_COLOUR 160
 #define LG_AMBIENT 224
+#define LG_PROP_MARK 1   // `LitConstants::padding` of the props' constants (`render::kLitPropMark`; executor.cpp checks it): RT lighting's object shader lights a prop like the course
+#define LG_OWNER_KIND_SHIFT 30   // `LitConstants::rtOwner`'s top two bits are the owner's `RtKind` (`rtOwnerOf`; executor.cpp checks it): the object shader tells a car (kind 1) from a prop or a scenery part by it
+#define LG_OWNER_CAR 1
 #define SCENE_SLOT_DEPTH 4       // Texture2D<float>: the scene's depth (read by the halos and the glares, which are drawn without the depth attached)
 #define SCENE_SLOT_CHARACTER 5   // StructuredBuffer<CharacterVertexGpu>: the tick's table of the opening cinematic's character, a slot an entry (CHARACTER_VERTEX_BYTES, CharacterVertexGpu of the command stream)
 #define SCENE_FIRST_TEXTURE 6    // texture id i is entry SCENE_FIRST_TEXTURE + i

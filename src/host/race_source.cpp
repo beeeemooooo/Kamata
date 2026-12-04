@@ -4,6 +4,7 @@
 
 #include "core/race_mode.h"
 
+#include "host/control_script.h"
 #include "host/controller_sample.h"
 #include "host/default_race.h"
 #include "host/file_bytes.h"
@@ -43,6 +44,18 @@ RaceSource RaceSource::withSoundReports(std::vector<sim::SoundReport> reports) c
   return out;
 }
 
+RaceSource RaceSource::withViewPresses(std::span<const std::uint64_t> ticks) const {
+  RaceSource out = *this;
+  out.viewPresses_.assign(ticks.begin(), ticks.end());
+  return out;
+}
+
+bool RaceSource::viewHeld(std::uint64_t tick) const {
+  for (const std::uint64_t press : viewPresses_)
+    if (tick >= press && tick < press + kPressTicks) return true;
+  return false;
+}
+
 RaceSource RaceSource::withCameraCycle(bool on) const {
   RaceSource out = *this;
   out.cameraCycle_ = on && replay_ == nullptr;   // never for a race that runs from a replay file: it must behave the same with and without the option
@@ -59,8 +72,15 @@ std::optional<sim::SoundReport> RaceSource::soundReport(std::uint64_t tick) cons
 }
 
 core::Outcome<sim::TickInput> RaceSource::input(std::uint64_t tick, std::optional<ControlState> live) const {
-  if (replay_) return tickInputOf(*replay_, static_cast<std::size_t>(tick));
-  return core::Outcome<sim::TickInput>::success(liveInput(tick, live));
+  const bool held = viewHeld(tick);   // a scripted press of the view button (none: false)
+  if (replay_) {
+    auto recorded = tickInputOf(*replay_, static_cast<std::size_t>(tick));
+    if (recorded.ok() && held) pressViewButton(recorded.value.pads[0]);   // on top of the file's own pads
+    return recorded;
+  }
+  ControlState controls = live.value_or(ControlState{});
+  controls.triangle = controls.triangle || held;
+  return core::Outcome<sim::TickInput>::success(liveInput(tick, controls));
 }
 
 sim::TickInput RaceSource::liveInput(std::uint64_t tick, std::optional<ControlState> live) const {

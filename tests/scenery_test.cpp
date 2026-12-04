@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -479,8 +480,51 @@ void theObjectsAreLitAfterTheStep() {
 
 }  // namespace
 
+// The calls a step makes on the positional sound (scenery-objects.md 7): every live object's word after its step, word 3 after word 2, and a stop when a timed object ends (after that field's call)
+// or a ranged one leaves its ranges; the types with no word (5: traffic) make none.
+struct SoundCallLog final : ScenerySoundCalls {
+  std::vector<std::pair<char, std::int32_t>> calls;
+  void emit(std::int32_t word, const core::Vec4&) override { calls.emplace_back('e', word); }
+  void stop(std::int32_t word) override { calls.emplace_back('s', word); }
+};
+
+void theStepCallsTheSound() {
+  using Calls = std::vector<std::pair<char, std::int32_t>>;
+  SceneryData d = baseData(2);
+  d.events = {timed(3, 0, {50, 50, 50, 50})};   // type 3: word 2 (and 3)
+  SceneryPool pool;
+  SoundCallLog log;
+  stepScenery(pool, d, at(50, 0), log);
+  CHECK((log.calls == Calls{{'e', 2}, {'e', 3}}));
+  log.calls.clear();
+  stepScenery(pool, d, at(50, 0), log);   // the last frame: the sound of the field, then the stop
+  CHECK(!pool.objects[0].alive && (log.calls == Calls{{'e', 2}, {'e', 3}, {'s', 2}, {'s', 3}}));
+  // A ranged helicopter (word 0): a stop when it leaves its ranges, no call after.
+  d.events = {ranged(0, 0, {0, 100, -1, -1, -1, -1})};
+  SceneryPool ranged0;
+  SoundCallLog rangedLog;
+  stepScenery(ranged0, d, at(5), rangedLog);
+  stepScenery(ranged0, d, at(200), rangedLog);
+  CHECK((rangedLog.calls == Calls{{'e', 0}, {'s', 0}}));
+  // Held pads: no step, but the sound is still called.
+  SceneryPool heldPool;
+  SoundCallLog heldLog;
+  SceneryInput holding = at(5);
+  holding.paused = true;
+  stepScenery(heldPool, d, holding, heldLog);
+  CHECK((heldLog.calls == Calls{{'e', 0}}));
+  // Traffic (type 5) has no word.
+  d.events = {ranged(5, 0, {0, 100, -1, -1, -1, -1})};
+  SceneryPool traffic;
+  SoundCallLog trafficLog;
+  stepScenery(traffic, d, at(5), trafficLog);
+  stepScenery(traffic, d, at(200), trafficLog);
+  CHECK(trafficLog.calls.empty());
+}
+
 int main() {
   timedStartsAndTheLapCode();
+  theStepCallsTheSound();
   theNibbleOfTheCourse();
   rangedStartAndStop();
   theModes();

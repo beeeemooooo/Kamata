@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,10 @@ class RaceSource {
   RaceSource withCameraCycle(bool on) const;
   bool cameraCycle() const { return cameraCycle_; }
 
+  // The view button pressed at the race ticks `ticks` (ours, `--race-press view@T` of `--race`: the host's input path, nothing in the simulation): `input` holds the pad's Triangle down for a few ticks (`kPressTicks`, control_script.h) from each, over the live controls
+  // or over the pads of a replay file, so that the game's toggle takes the race camera from the view from the car to the chase camera and back. A source with no presses gives what it always gave.
+  RaceSource withViewPresses(std::span<const std::uint64_t> ticks) const;
+
   // The pause choice the source gives tick `tick` and stands by (a replay that records choices: its byte, a recorded None included), or none: the host derives one from the pads (`stepTick`).
   std::optional<sim::PauseInput> pauseChoice(std::uint64_t tick) const;
   // The volume steps the source puts in force at tick `tick` (a replay that records changes: version 4's tick record), or none: the steps in force stay (the start block's, `start().soundSteps`).
@@ -67,6 +72,8 @@ class RaceSource {
   std::shared_ptr<const PadDriverReplay> replay_;   // null: the default race
   std::uint64_t ticks_ = 0;
   bool cameraCycle_ = false;   // `withCameraCycle`
+  std::vector<std::uint64_t> viewPresses_;   // `withViewPresses`
+  bool viewHeld(std::uint64_t tick) const;   // a scripted press holds the view button at race tick `tick`
   std::shared_ptr<const std::vector<sim::SoundReport>> reports_;   // null: the mixer's reports
 };
 

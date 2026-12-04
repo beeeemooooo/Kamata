@@ -12,11 +12,14 @@
 
 #include "core/status.h"
 #include "core/vec4.h"
+#include "render/frontend/material_signals.h"
 #include "render/frontend/rt_record.h"
 #include "render/frontend/scene.h"
 #include "view/view_facts.h"
 
 namespace kamata::render {
+
+struct RtTunnelNode;   // (rt_lighting.h)
 
 struct CommandStream;
 
@@ -103,7 +106,10 @@ struct RtChoice {
   const char* downgrade = nullptr;
 };
 // Decides, and with reflections on makes the scene's mip levels (so the scene is not const; call it before the scene is uploaded).
-RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHasRayQuery);
+// With ray-traced lighting on (`RtOptions::rtLighting`) it also makes the bake's input (`RtChoice::options.bake`, rt_lighting.h): the course's normals are written into `scene`, the sun is derived from `startLight` (the viewer's
+// light at the start line; none: no sun) and seeded into `state`.
+// `textureClasses` (RT lighting, optional): the class of each texture of the scene (the runtime material table's), for the albedo factors; none: M0's signals alone.
+RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHasRayQuery, const view::LightFacts* startLight = nullptr, const std::vector<MaterialClass>* textureClasses = nullptr, const std::vector<RtTunnelNode>* tunnelNodes = nullptr);
 
 // Appends the frame's instances to `out` in the fixed order. `drawn` is the interpolated facts the frame draws (`buildFrame`): every car of the race, every prop whose part the props' state names, every scenery object.
 // Fails for a car or scenery object the scene does not hold (as the draws do).

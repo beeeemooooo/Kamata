@@ -20,8 +20,8 @@ namespace kamata::sim {
 struct PlayerStepWorld {
   std::int32_t gameMode;
   bool vibrationSuppressed;
-  // Test only (K6 M1b, the oracle's RRV_ORACLE_AUTODRIVE): while the race runs (game modes 2 to 4) the player's car is driven by the autopilot with full throttle instead of the pad
-  // source, which a recording whose pad stream completes no lap needs to cross a section. Never set by a menu race.
+  // Test and developer only (K6 M1b, the oracle's RRV_ORACLE_AUTODRIVE; the host's --autodrive for footage): while the race runs (game modes 2 to 4) the player's car is driven by the autopilot with full throttle instead of the pad
+  // source, which a recording whose pad stream completes no lap needs to cross a section. Never set by a race the player plays or records.
   bool autodrive = false;
 };
 // The game modes the oracle's autodrive drives in: the race's start, run and end, not the flyover and the countdown (below 2) nor the autopilot's own (5 on).

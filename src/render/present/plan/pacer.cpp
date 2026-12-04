@@ -35,9 +35,11 @@ Pacing fixedPacing(std::uint32_t picturesPerTick) {
   return fixed(pictures, (kNanosecondsPerSecond + kTicksPerSecond * pictures / 2) / (kTicksPerSecond * pictures));
 }
 
-Pacing uncappedPacing() {
+Pacing uncappedPacing(core::Nanoseconds minPicturePeriod, core::Nanoseconds tightestPicturePeriod) {
   Pacing pacing;
   pacing.kind = PacingKind::Uncapped;
+  pacing.minPicturePeriod = std::max<core::Nanoseconds>(minPicturePeriod, 0);
+  pacing.tightestPicturePeriod = std::max<core::Nanoseconds>(tightestPicturePeriod, 0);
   pacing.framePeriod = (kNanosecondsPerSecond + kTicksPerSecond - 1) / kTicksPerSecond;   // rounded up: a picture a whole tick late counts a whole tick (16,666,666 ns would fall short of one)
   return pacing;
 }

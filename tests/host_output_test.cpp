@@ -52,6 +52,24 @@ void movingToAFasterDisplayRepicksThePacing() {
   }
 }
 
+// The rate ladder (render-present.md 5g) is set for the display-timed pacing of a fixed display of 120 Hz or more and for nothing else: not a rate asked for, `--vrr`, uncapped, fast-forward, a display
+// at 60 Hz or whose rate is not a multiple of 60, a display that gives no timing, nor under Wine or Proton.
+void theRateLadderIsSetOnlyForADisplayTimedMultipleOfSixty() {
+  const PacingRequest display{RateChoice(), false, false, false};
+  const auto at240 = presenterSetupFor(display, {true, 4'166'667}, 2);
+  CHECK(at240.ok() && at240.value.config.rateLadder.has_value());
+  const render::RateLadder& ladder = *at240.value.config.rateLadder;
+  CHECK(ladder.lower.size() == 2 && ladder.lower[0].framesPerTick == 2 && ladder.lower[1].framesPerTick == 1 && ladder.mode == rhi::PresentMode::NoSync && ladder.earlyStart);
+  CHECK(presenterSetupFor(display, {true, 8'333'333}, 2).value.config.rateLadder->lower.size() == 1);
+  for (const core::Nanoseconds period : {16'666'667, 6'944'444, 6'060'606}) CHECK(!presenterSetupFor(display, {true, period}, 2).value.config.rateLadder.has_value());   // 60, 144, 165 Hz
+  CHECK(!presenterSetupFor(display, {false, 0}, 2).value.config.rateLadder.has_value());
+  for (const PacingRequest& other : {PacingRequest{RateChoice(240), false, false, false}, PacingRequest{RateChoice(), true, false, true}, PacingRequest{RateChoice::uncapped(), false, false, true},
+                                     PacingRequest{RateChoice(), false, true, true}, PacingRequest{RateChoice(), false, false, false, true}}) {
+    const auto setup = presenterSetupFor(other, {true, 4'166'667}, 2);
+    CHECK(setup.ok() && !setup.value.config.rateLadder.has_value());
+  }
+}
+
 // A rate that was asked for does not follow the display: the own clock, no refresh check (nothing to doubt), the same pacing on any display; uncapped survives the move; a display that gives no timing is
 // the 60 on the own clock; a display below 60 Hz is the fallback.
 void aRateAskedForSurvivesAMoveAndABlindDisplayFallsBack() {
@@ -171,6 +189,7 @@ void theScheduledResizeComesOnce() {
 int main() {
   aBurstOfEventsIsOneChangeThatSettles();
   movingToAFasterDisplayRepicksThePacing();
+  theRateLadderIsSetOnlyForADisplayTimedMultipleOfSixty();
   aRateAskedForSurvivesAMoveAndABlindDisplayFallsBack();
   aSettledChangeIsAppliedOrRefusedOnce();
   aRepeatedDisplayValueIsNoChange();

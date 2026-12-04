@@ -32,6 +32,15 @@ core::Outcome<RaceStart> startAt(std::string_view slug, ModePlace place, bool fi
 
 bool lapsInRange(std::uint32_t laps) { return laps != 0 && laps <= kLargestLaps; }
 
+// The Grand Prix's final-round word, hub +0x364 (`RaceConfig::rampWord`, 0x1DC0044): the runner's state 6
+// (`0x2827A4`..`0x2827D8`) writes 1 for the class's last race, round 3, or class 4's only round, else 0.
+// The race's sound reads it: the win's theme in the replay of a won final (replay_sound_stage.h), the final
+// lap's music fade, the results' music stop, the sound load's clips. The other modes' set-up `0x213C18` writes
+// 0, a RaceConfig's default. Public issue 2: up to 1.0.1 it was 0 in every race, so a won final's replay
+// played its track; a recording made then keeps its 0 (it replays as it was raced).
+constexpr std::uint32_t kGrandPrixLastRound = 3, kOneRoundClass = 4;
+std::uint32_t grandPrixFinalWord(std::uint32_t classId, std::uint32_t round) { return round == kGrandPrixLastRound || (classId == kOneRoundClass && round == 0) ? 1u : 0u; }
+
 // The Grand Prix runner's choice (`0x2824B0` states 3 to 6): the class and round, the course of the round, the class's laps, the direction of class 3, the oval of class 2.
 core::Outcome<RaceStart> grandPrixStart(const MenuRaceChoice& choice) {
   using Result = core::Outcome<RaceStart>;
@@ -44,6 +53,7 @@ core::Outcome<RaceStart> grandPrixStart(const MenuRaceChoice& choice) {
   s.menuRound = static_cast<std::int32_t>(choice.round);
   sim::RaceConfig& c = start.value.config;
   c.checkpointRace = choice.classId == 2 ? 1 : 0;   // the oval: hub +0x14 is (class == 2)
+  c.rampWord = grandPrixFinalWord(choice.classId, choice.round);
   const sim::RecordStart records = sim::recordStartOf(core::RaceMode::GrandPrix, c.surfaceWord, choice.reverse != 0, s.menuClass, s.menuRound).value_or(sim::RecordStart{});
   c.bestLap = records.bestLap;
   c.bestSections = records.sections;

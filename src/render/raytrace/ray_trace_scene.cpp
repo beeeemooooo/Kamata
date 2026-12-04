@@ -6,7 +6,7 @@
 #include <string>
 
 #include "core/contract.h"
-#include "render/frontend/rt_light_values.h"
+#include "render/frontend/rt_lighting_values.h"
 #include "render/frontend/scene_vertex.h"
 #include "render/raytrace/rt_layout.h"
 #include "rhi/error.h"
@@ -42,7 +42,7 @@ static_assert(sizeof(ShadeGpu) == RT_SHADE_BYTES);
 
 // What one frame unit owns: the instance records and info the frame fills, the top-level structure over them and the descriptor set a tracing pass reads.
 struct Unit {
-  std::shared_ptr<rhi::Buffer> instances, info, lights, shade, materialMap;
+  std::shared_ptr<rhi::Buffer> instances, info, lights, shade, materialMap, probes, probeList;
   std::shared_ptr<rhi::AccelStruct> tlas;
   std::shared_ptr<rhi::DescriptorSet> set;
 };
@@ -57,7 +57,7 @@ struct RayTraceScene::Impl {
   RtSceneBuffers scene;
   std::vector<std::shared_ptr<rhi::AccelStruct>> blas;   // by structure
   std::vector<std::uint64_t> address;                    // by structure
-  std::shared_ptr<rhi::Buffer> rows;
+  std::shared_ptr<rhi::Buffer> rows, probeTable;
   std::uint32_t materialCount = 1;   // the materials a row names (the length of the animated map)
   std::vector<Unit> units;
   RtBuildStats stats;
@@ -219,7 +219,7 @@ void RayTraceScene::Impl::makeUnit(Unit& unit) {
   infoDesc.name = "rt instance info";
   unit.info = device.createBuffer(infoDesc);
   rhi::BufferDesc lightsDesc;
-  lightsDesc.bytes = std::uint64_t{kRtMaxLights} * sizeof(RtLight);
+  lightsDesc.bytes = std::uint64_t{kRtMaxCarLights} * sizeof(RtLight);
   lightsDesc.mem = rhi::Memory::Upload;
   lightsDesc.stride = sizeof(RtLight);
   lightsDesc.name = "rt lights";
@@ -245,9 +245,14 @@ void RayTraceScene::Impl::makeUnit(Unit& unit) {
   unit.set->setBuffer(RT_SLOT_INDICES, scene.indices.get(), static_cast<std::uint32_t>(scene.indices->bytes() / 4), 0);
   unit.set->setBuffer(RT_SLOT_ROWS, rows.get(), static_cast<std::uint32_t>(std::max<std::size_t>(table.rows.size(), 1)), sizeof(RowGpu));
   unit.set->setBuffer(RT_SLOT_INFO, unit.info.get(), capacity, sizeof(RtInstanceInfo));
-  unit.set->setBuffer(RT_SLOT_LIGHTS, unit.lights.get(), kRtMaxLights, sizeof(RtLight));
+  unit.set->setBuffer(RT_SLOT_LIGHTS, unit.lights.get(), kRtMaxCarLights, sizeof(RtLight));
   unit.set->setBuffer(RT_SLOT_SHADE, unit.shade.get(), capacity, sizeof(ShadeGpu));
   unit.set->setBuffer(RT_SLOT_MATERIAL_MAP, unit.materialMap.get(), materialCount, 4);
+  unit.set->setBuffer(RT_SLOT_LIGHT, nullptr, 1, 0);      // (RT lighting: set by `setCourseLight` after the bake; null reads zero)
+  unit.set->setBuffer(RT_SLOT_FACTORS, nullptr, 1, 4);
+  unit.set->setBuffer(RT_SLOT_TUNNEL, nullptr, 1, 4);
+  for (const std::uint32_t slot : {RT_SLOT_LAMP_CELLS, RT_SLOT_LAMP_INDEX, RT_SLOT_LAMP_DATA, RT_SLOT_BOUNCE_ALBEDO, RT_SLOT_PROBE_TABLE, RT_SLOT_PROBES, RT_SLOT_PROBE_LIST}) unit.set->setBuffer(slot, nullptr, 1, 4);   // (RT lighting L3: set by `setObjectLight`)
+  unit.set->setBuffer(RT_SLOT_PROBES_UAV, nullptr, 1, 4, true);
   stats.tablesBytes += shadeDesc.bytes + mapDesc.bytes;
   stats.tablesBytes += lightsDesc.bytes;
   stats.tablesBytes += instances.bytes + infoDesc.bytes;
@@ -305,7 +310,7 @@ std::uint32_t RayTraceScene::capacity() const { return impl_->table.maxInstances
 
 core::Status RayTraceScene::check(const RayTracingFrame& frame) const {
   if (frame.instances.empty()) return core::failed("the stream asks for ray tracing and holds no instance");
-  if (frame.lights.size() > kRtMaxLights) return core::failed("the stream has " + std::to_string(frame.lights.size()) + " ray-tracing lights, over the " + std::to_string(kRtMaxLights) + " a frame holds");
+  if (frame.lights.size() > kRtMaxCarLights) return core::failed("the stream has " + std::to_string(frame.lights.size()) + " ray-tracing lights, over the " + std::to_string(kRtMaxCarLights) + " a frame holds");
   if (frame.instances.size() > impl_->table.maxInstances) {
     return core::failed("the stream has " + std::to_string(frame.instances.size()) + " ray-tracing instances, over the " + std::to_string(impl_->table.maxInstances) + " the scene's structure holds");
   }
@@ -345,7 +350,7 @@ RtInstanceFill RayTraceScene::record(rhi::CommandList& cl, const RayTracingFrame
   const RtInstanceFill fill = fillRtInstances(m.table, m.address, m.address.front(), frame, {reinterpret_cast<rhi::AccelInstance*>(u.instances->mapped()), capacity},
                                               {reinterpret_cast<RtInstanceInfo*>(u.info->mapped()), capacity});
   if (fill.dropped != 0 || fill.used != frame.instances.size()) core::contractViolation("a ray-tracing record that passed `check` has an instance with no geometry");
-  const std::size_t lights = std::min<std::size_t>(frame.lights.size(), kRtMaxLights);   // (the frame builder's cap; `check` refuses more)
+  const std::size_t lights = std::min<std::size_t>(frame.lights.size(), kRtMaxCarLights);   // (the frame builder's cap; `check` refuses more)
   if (lights != 0) std::memcpy(u.lights->mapped(), frame.lights.data(), lights * sizeof(RtLight));
   if (frame.reflections) m.fillShading(u, frame);
   cl.beginScope(kRtTlasScopeName);
@@ -354,6 +359,52 @@ RtInstanceFill RayTraceScene::record(rhi::CommandList& cl, const RayTracingFrame
   cl.endScope();
   return fill;
 }
+
+void RayTraceScene::setCourseLight(rhi::Buffer& stream, std::uint32_t streamBytes, rhi::Buffer& factors, std::uint32_t materials, rhi::Buffer& tunnel, std::uint32_t vertices) {
+  for (Unit& u : impl_->units) {
+    u.set->setBuffer(RT_SLOT_TUNNEL, &tunnel, std::max(vertices, 1u), 4);
+    u.set->setBuffer(RT_SLOT_LIGHT, &stream, streamBytes / 4, 0);
+    u.set->setBuffer(RT_SLOT_FACTORS, &factors, std::max(materials, 1u), 4);
+  }
+}
+
+void RayTraceScene::setObjectLight(const RtObjectLightInput& in) {
+  Impl& m = *impl_;
+  if (m.probeTable) core::contractViolation("RayTraceScene::setObjectLight is called twice: the first call's buffers may still be read by frames in flight");
+  rhi::BufferDesc table;
+  table.bytes = std::max<std::uint64_t>(in.probeTable.size() * 4, 16);
+  table.mem = rhi::Memory::Upload;
+  table.stride = 16;
+  table.name = "rt probe table";
+  m.probeTable = m.device.createBuffer(table, in.probeTable.data(), in.probeTable.size() * 4);
+  const std::uint32_t maxProbes = std::max(in.maxProbes, 1u);
+  for (Unit& u : m.units) {
+    rhi::BufferDesc probes;
+    probes.bytes = std::uint64_t{maxProbes} * RT_PROBE_BYTES;
+    probes.mem = rhi::Memory::Gpu;
+    probes.usage = rhi::UseShaderWrite | rhi::UseShaderRead;
+    probes.stride = RT_PROBE_BYTES;
+    probes.name = "rt object probes";
+    u.probes = m.device.createBuffer(probes);
+    rhi::BufferDesc list;
+    list.bytes = std::uint64_t{maxProbes} * 4;
+    list.mem = rhi::Memory::Upload;
+    list.stride = 4;
+    list.name = "rt probe list";
+    u.probeList = m.device.createBuffer(list);
+    u.set->setBuffer(RT_SLOT_LAMP_CELLS, in.lampCells, in.lampCellCount, 4);
+    u.set->setBuffer(RT_SLOT_LAMP_INDEX, in.lampIndex, in.lampIndexCount, 4);
+    u.set->setBuffer(RT_SLOT_LAMP_DATA, in.lampData, in.lampCount * 2, 16);
+    u.set->setBuffer(RT_SLOT_BOUNCE_ALBEDO, in.albedo, std::max(in.materials, 1u), 16);
+    u.set->setBuffer(RT_SLOT_PROBE_TABLE, m.probeTable.get(), static_cast<std::uint32_t>(std::max<std::size_t>(in.probeTable.size() / 4, 1)), 16);
+    u.set->setBuffer(RT_SLOT_PROBES, u.probes.get(), maxProbes, RT_PROBE_BYTES);
+    u.set->setBuffer(RT_SLOT_PROBES_UAV, u.probes.get(), maxProbes, RT_PROBE_BYTES, true);
+    u.set->setBuffer(RT_SLOT_PROBE_LIST, u.probeList.get(), maxProbes, 4);
+  }
+}
+
+rhi::Buffer& RayTraceScene::probes(unsigned unit) { return *impl_->units[unit].probes; }
+rhi::Buffer& RayTraceScene::probeList(unsigned unit) { return *impl_->units[unit].probeList; }
 
 rhi::DescriptorSet& RayTraceScene::set(unsigned unit) { return *impl_->units[unit].set; }
 rhi::Buffer& RayTraceScene::vertices() { return *impl_->scene.vertices; }
@@ -372,7 +423,10 @@ void RayTraceScene::retire(rhi::Device& device, std::uint64_t afterFence) {
     give(u.lights);
     give(u.shade);
     give(u.materialMap);
+    give(u.probes);
+    give(u.probeList);
   }
+  give(m.probeTable);
   for (auto& b : m.blas) give(std::move(b));
   give(m.rows);
   give(std::move(m.stamps));   // (a build list that is still running resolves into them)

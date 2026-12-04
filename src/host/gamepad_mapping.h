@@ -16,6 +16,7 @@ struct GamepadReading {
   bool dpadLeft = false, dpadRight = false, dpadUp = false, dpadDown = false;
   bool south = false, east = false, west = false, north = false;   // Cross, Circle, Square, Triangle on a DualShock
   bool start = false, leftShoulder = false, rightShoulder = false;
+  bool back = false;   // the Back/Select button (the Steam Deck's View button): the settings menu's, not the game's
   std::int16_t leftX = 0, leftY = 0;
   std::int16_t leftTrigger = 0, rightTrigger = 0;
 };

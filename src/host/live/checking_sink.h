@@ -22,6 +22,8 @@ class CheckingSink final : public FrameSink {
   core::Outcome<std::uint64_t> draw(const render::CommandStream* stream, SceneId scene) override;
   // A picture of a screen has no resolve inputs to check.
   core::Outcome<std::uint64_t> drawScreen(const ScreenPicture& picture, bool newTick) override { return inner_.drawScreen(picture, newTick); }
+  // The settings menu's page is drawn over the picture after its inputs were checked.
+  core::Outcome<std::uint64_t> drawOverlay(const OverlayPicture& picture) override { return inner_.drawOverlay(picture); }
   const std::array<std::int64_t, render::kLoggedPassCount>& passTimes() const override { return inner_.passTimes(); }
   std::uint64_t firstFence() const override { return inner_.firstFence(); }
 

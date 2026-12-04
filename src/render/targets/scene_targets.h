@@ -22,6 +22,9 @@ inline constexpr rhi::Format kSceneColourFormat = rhi::Format::RGBA16F;
 inline constexpr rhi::Format kSceneMotionFormat = rhi::Format::RG16F;
 inline constexpr rhi::Format kSceneReactiveFormat = rhi::Format::R8Unorm;
 inline constexpr rhi::Format kSceneDepthFormat = rhi::Format::D32S8;
+// RT lighting L4: the fourth colour attachment of the scene pass under RT lighting only (the executor makes and owns it; the hosts' targets are three): the light the albedo of a course or object pixel was multiplied by, for the
+// dynamic light's pass (docs/status/rt/l4.md).
+inline constexpr rhi::Format kSceneLightFormat = rhi::Format::RGBA16F;
 
 struct SceneTargets {
   std::shared_ptr<rhi::Texture> colour;    // RGBA16F

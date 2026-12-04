@@ -14,6 +14,7 @@
 #include "sim/pad_input_stage.h"
 #include "sim/race_mode_rules.h"
 #include "sim/scenery_input.h"
+#include "sim/scenery_sound_stage.h"
 #include "sim/silent_listener.h"
 #include "sim/sim_fault.h"
 #include "sim/spark_burst_log.h"
@@ -69,7 +70,7 @@ void stepReplayView(SimState& state, const SimData& data, const ViewData& view, 
   grantParticles(state, run.selection);
   stepLightTrails(run.trails, state, data, run.carFrames, view.draw, run.selection, run.camera, run.camera.lampRefresh != lampRefreshBefore);
   stepSparkLog(run.sparks, events);
-  stepScenery(run.scenery, view.scenery, sceneryInputOf(state));   // 0x239740
+  stepSceneryWithSound(run.scenery, view.scenery, sceneryInputOf(state), state, data, run.camera.listener);   // 0x239740 (and 0x23A290's sound)
   lightScenery(run.scenery, view.draw.light);
 }
 

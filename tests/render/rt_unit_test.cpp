@@ -7,7 +7,7 @@
 #include "check.h"
 #include "render/frontend/command_stream.h"
 #include "render/frontend/rt_frame.h"
-#include "render/frontend/rt_light_values.h"
+#include "render/frontend/rt_lighting_values.h"
 #include "render/frontend/rt_lights.h"
 #include "render/frontend/rt_occluder.h"
 #include "render/frontend/rt_shadows.h"
@@ -179,6 +179,14 @@ void testChoice(Scene& scene) {
   const RtChoice none = chooseRayTracing(asked, menu, true);
   CHECK(!none.options.enabled && none.downgrade == nullptr);       // nothing to trace: off, silently
   CHECK(!chooseRayTracing(Settings{}, scene, true).options.enabled);
+  // RT piece S: the ray-traced lighting implies the shadows and is the decision's `rtLighting`; without ray queries it falls back to the game's lighting (no options) with a line; the game's lighting changes nothing.
+  Settings lit;
+  lit.lighting = Lighting::Rt;
+  const RtChoice litOn = chooseRayTracing(lit, scene, true);
+  CHECK(litOn.options.enabled && litOn.options.shadows && !litOn.options.reflections && litOn.options.rtLighting && litOn.downgrade == nullptr);
+  const RtChoice litNoCaps = chooseRayTracing(lit, scene, false);
+  CHECK(!litNoCaps.options.enabled && !litNoCaps.options.rtLighting && litNoCaps.downgrade != nullptr);
+  CHECK(!chooseRayTracing(asked, scene, true).options.rtLighting && !rtOptionsOf(Settings{}).rtLighting && !rtOptionsOf(Settings{}).enabled);
   // The decision also makes the reflections' mip levels (one decision for everything that follows it), and only when it is on with reflections: shadows alone and a device without ray queries leave the pictures as they were.
   std::size_t levelsBefore = 0;
   for (const SceneTexture& t : scene.textures) levelsBefore += t.levels.size();
@@ -295,8 +303,8 @@ void testSunShadows() {
   CHECK(hashCommandStream(withoutSun) == quiet);
 }
 
-// RT2 part 2: the lights are made only where the game's data says a lamp is on: a car's headlights from its glow (level above 0), its rear lights from its trail ribbons of channels 1 and 2 (level above 0, not finished),
-// the street lamps nearest the camera of the listed blocks (at most `kStreetLamps`, nearest first); an off lamp makes none, and the record's hash holds them.
+// RT2 part 2, L4: the lights are made only where the game's data says a lamp is on: a car's headlights from its glow (level above 0), its rear lights from its trail ribbons of channels 1 and 2 (level above 0, not
+// finished); an off lamp makes none, the street lamps are never made (they are baked at load), and the record's hash holds them. The colours are in the baked light's units (strength x level x the bake's exposure).
 void testLights() {
   Scene scene;
   scene.cars.resize(1);
@@ -313,7 +321,7 @@ void testLights() {
     SceneLamp lamp;
     lamp.position[0] = static_cast<float>(100 * (40 - i));
     lamp.colour[0] = lamp.colour[1] = lamp.colour[2] = 255;
-    scene.courseLamps[0].lamps.push_back(lamp);
+    scene.courseLamps[0].lamps.push_back(lamp);   // (a lit course's lamps are in the scene and no light is made of them)
   }
   view::ViewFacts facts{};
   facts.carCount = 1;
@@ -330,22 +338,20 @@ void testLights() {
   facts.camera.verticalFieldOfView = 1.0f;
   facts.course.blockCount = 1;
   facts.course.blocks[0].block = 0;
-  CommandStream stream;
-  stream.frame.cameraPosition = {0.0f, 0.0f, 0.0f, 1.0f};
   RayTracingFrame out;
-  addRayLights(out, stream, scene, facts, 1.0f);
-  // two headlights (the second mirrored), one rear light, 24 street lamps
-  CHECK(out.lights.size() == 2 + 1 + kStreetLamps);
-  CHECK(out.lights[0].position[0] == 8.0f && out.lights[1].position[0] == -8.0f && out.lights[0].cosOuter == kHeadlightOuterCos);   // spots
-  CHECK(out.lights[0].direction[2] == 1.0f && out.lights[0].colour[0] == kHeadlightStrength);
-  CHECK(out.lights[2].cosOuter < -1.0f && std::fabs(out.lights[2].colour[0] - kRearLightStrength * (200.0f / 255.0f)) < 1e-5f &&out.lights[2].colour[1] == 0.0f);   // a point, red
-  CHECK(out.lights[3].position[0] == 100.0f && out.lights[3 + kStreetLamps - 1].position[0] == 100.0f * kStreetLamps);   // the nearest, nearest first
+  addRayLights(out, scene, facts, 1.0f);
+  // two headlights (the second mirrored), one rear light, and no street lamp
+  CHECK(out.lights.size() == 2 + 1);
+  CHECK(out.lights[0].position[0] == 8.0f && out.lights[1].position[0] == -8.0f && out.lights[0].cosOuter == kRtHeadlightOuterCos);   // spots
+  CHECK(out.lights[0].direction[2] == 1.0f && out.lights[0].colour[0] == kRtHeadlightStrength * kRtBakeExposure);
+  CHECK(out.lights[2].cosOuter < -1.0f && std::fabs(out.lights[2].colour[0] - kRtRearLightStrength * (200.0f / 255.0f) * kRtBakeExposure) < 1e-5f && out.lights[2].colour[1] == 0.0f);   // a point, red
   car.glow.level = 0;
   car.trail.level[0][1] = 0;
   RayTracingFrame dark;
-  addRayLights(dark, stream, scene, facts, 1.0f);
-  CHECK(dark.lights.size() == kStreetLamps);   // the lamps of the car are off: only the street lamps
-  RayTracingFrame none;
+  addRayLights(dark, scene, facts, 1.0f);
+  CHECK(dark.lights.empty());   // the car's lamps are off: no light at all
+  car.glow.level = 255;
+  car.trail.level[0][1] = 200;
   CHECK(hashCommandStream([&] { CommandStream s; s.rayTracing = out; s.rayTracing.on = true; return s; }()) != hashCommandStream([&] { CommandStream s; s.rayTracing = dark; s.rayTracing.on = true; return s; }()));
 }
 

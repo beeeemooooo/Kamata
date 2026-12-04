@@ -1,6 +1,6 @@
 # Kamata
 
-Kamata is a native Windows version of **Ridge Racer V**, rebuilt from the ground up for modern PCs: the original race, tick for tick, at any frame rate, with experimental ray-traced reflections and shadows, DLAA and FSR. It runs on the Steam Deck through Proton.
+Kamata is a native Windows version of **Ridge Racer V**, rebuilt from the ground up for modern PCs: the original race, tick for tick, at any frame rate, with experimental ray-traced lighting, reflections and shadows, DLAA and FSR. It runs on the Steam Deck through Proton.
 
 ### [Get the latest release here](https://github.com/danisandoval/Kamata/releases/latest)
 
@@ -16,6 +16,7 @@ Kamata was built by its author with AI coding agents (Anthropic's Claude) workin
 - [How to Install](#how-to-install)
 - [Features](#features)
   - [Plug and Play](#plug-and-play)
+  - [Settings Menu](#settings-menu)
   - [The Original Race, Exactly](#the-original-race-exactly)
   - [High Frame Rate Support](#high-frame-rate-support)
   - [Ray-Traced Reflections and Shadows (Experimental)](#ray-traced-reflections-and-shadows-experimental)
@@ -56,17 +57,27 @@ Keep your graphics driver up to date: most startup problems come from old driver
 
 Point Kamata at your disc image once and play. There is no emulator to set up, no BIOS and no plugins: Kamata is a native program that reads the game's models, textures, courses and sounds from your disc while it runs.
 
+#### Settings Menu
+
+Press **Select** on the controller or **F1** on the keyboard, anywhere in the game, to open the settings page, drawn in the game's own style. The game pauses while it is open. Display, graphics, controls and sound are there, with a line explaining each choice; your changes are saved to `kamata.ini` when you close it. The refresh rate, the full-screen resolution and turning rumble off change at once; the rest apply after a restart, and the menu says which. It opens by itself the first time you start Kamata. Editing `kamata.ini` by hand still works.
+
 #### The Original Race, Exactly
 
 Kamata's simulation is a function-by-function reimplementation of the game's own logic, in new C++ source. Every race is checked tick for tick against the original: the same cars, the same AI, the same physics and the same results. The menus, the garage, the Grand Prix, Time Attack, Duel and the other modes, the replays and the attract mode are all there.
 
 #### High Frame Rate Support
 
-The game still thinks at its original 60 ticks a second, but Kamata draws every picture at its own moment in time, so it runs smoothly at 90, 120, 144, 240 Hz or any other refresh rate, or uncapped. Variable refresh rate displays are supported. The speed of the game never changes with the frame rate.
+The game still thinks at its original 60 ticks a second, but Kamata draws every picture at its own moment in time, so it runs smoothly at 90, 120, 144, 240 Hz or any other refresh rate, or uncapped. The speed of the game never changes with the frame rate.
+
+On a variable refresh rate (G-Sync, FreeSync) display, set `vrr = true` in `kamata.ini`: pictures come as fast as your machine draws them, capped just under the display's top rate so it stays in its variable refresh range. On a fixed-rate display of 120 Hz or more, a picture too heavy for the full rate (4K with ray tracing, for example) makes Kamata step down to an even rate (240, then 120, then 60) and back up when there is room, instead of stuttering.
 
 #### Ray-Traced Reflections and Shadows (Experimental)
 
-On cards that support it, the cars can show ray-traced reflections of the course, and the sun can cast ray-traced shadows. Both are off by default and switched on in `kamata.ini`. With them off you get the game's own reflections and shadows, rebuilt for modern hardware.
+On cards that support it, the cars can show ray-traced reflections of the course, and the sun can cast ray-traced shadows.
+
+New in 1.1: a ray-traced look (`lighting = rt`). The course is lit when the race loads by the sun, the sky, every street lamp and the tunnel lights, with one bounce; the cars, props and scenery are lit every picture from it, and the cars' own lights add to the scene.
+
+All of these are off by default and switched on in `kamata.ini`. With them off you get the game's own lighting, reflections and shadows, rebuilt for modern hardware.
 
 > **Note:** ray tracing is experimental in this release and will be improved in future versions. Expect rough edges.
 
@@ -78,7 +89,9 @@ Kamata's own temporal anti-aliasing is on by default and is the recommended choi
 
 #### Any Resolution, Any Window
 
-Full screen or a window of any size, switched with Alt+Enter or F11. The 3D picture fills the window at its own resolution, and the 2D screens keep the game's layout, scaled sharply.
+Full screen or a window of any size, switched with Alt+Enter or F11. The 3D picture fills the window at its own resolution, and the 2D screens keep the game's layout, scaled sharply. Full screen uses the desktop's resolution, or the one you set with `fullscreen_resolution` in `kamata.ini` (the display is switched while the game is full screen).
+
+On laptops with two graphics cards Kamata picks the faster one; `adapter` in `kamata.ini` chooses another.
 
 #### Low Input Lag
 
@@ -94,11 +107,11 @@ Kamata runs on the Steam Deck through Proton at the Deck's 90 Hz, tested in game
 
 #### Portable and Private
 
-Settings, saves, the last replay and the log all live in the folder of `kamata.exe`, so the folder can be moved or copied. Kamata makes no network connection except the optional DLAA download, and crash reports stay on your machine.
+Settings, saves, the last replay and the log all live in the folder of `kamata.exe`, so the folder can be moved or copied. Kamata makes no network connection except the optional DLAA download and one request at the start that asks GitHub for the latest release's version number (nothing about the player is sent beyond what any HTTPS request carries; set `check_updates = false` in `kamata.ini` to turn it off), and crash reports stay on your machine.
 
 ## Known Issues
 
-- Ray tracing, DLAA and FSR are experimental. With DLAA or FSR, a few night-course pictures can miss their frame at 120 Hz and 240 Hz; Kamata's own anti-aliasing is not affected.
+- Ray tracing, DLAA and FSR are experimental. With the ray-traced look, a dark car in a tunnel can look darker than in the game, and car brightness differs from the game's from shot to shot.
 - Moving the window between monitors with different refresh rates is handled but has not been tested on real multi-monitor setups.
 - The program is not code-signed, so Windows SmartScreen warns on the first start. Each release lists the SHA-256 of its files.
 

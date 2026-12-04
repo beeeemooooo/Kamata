@@ -50,13 +50,26 @@ struct ScenePipelines {
   // The ray-traced reflection variant (K9 RT3): the steps of each material made with the scene shader compiled for it, used for a car's environment pass when reflections are on. Empty unless
   // `makeRtReflectionSteps` was called (only when ray-traced reflections are on).
   std::vector<PassSteps> rtReflectionSteps;
+  // The RT-lighting variant (L2a): the steps of the course's lit surfaces made with the scene shader compiled for the baked light (a second vertex buffer); an entry with no step is a material the variant does not draw (it
+  // keeps `steps`'). Empty unless `makeRtLightingSteps` was called (only with RT lighting on).
+  std::vector<PassSteps> rtLightingSteps;
+  // RT lighting L3: the steps of every material made with the objects' light variant (the car-shaded passes: props, scenery objects, car bodies, glass and the environment passes), and the one for the environment passes
+  // when ray-traced reflections are on (the reflection variant with the objects' light). Empty unless `makeRtObjectSteps` was called.
+  std::vector<PassSteps> rtObjectSteps, rtObjectReflectSteps;
   // The band pairs of the pass states are one step each, the pixel shader writing the stencil reference (K10 draw steps): the device says it may and its driver made the pipelines. False: they are two steps (a device
   // that says no, or one that says yes and refused the pipeline: `makeScenePipelines` falls back).
   bool stencilFromShader = false;
 };
 
 // Fills `pipelines.rtReflectionSteps` (and `owned`) for `materials`. Throws rhi::Error for a state the driver refuses.
-void makeRtReflectionSteps(rhi::Device& device, std::span<const Material> materials, ScenePipelines& pipelines);
+// `lightHits` (RT lighting, L2b): the pixel shader whose hits on the course read the baked light (the course's baked light and factors are in the ray-tracing set).
+void makeRtReflectionSteps(rhi::Device& device, std::span<const Material> materials, ScenePipelines& pipelines, bool lightHits = false);
+
+// Fills `pipelines.rtLightingSteps` (and `owned`): the steps of the materials whose `factors` entry (by MaterialId) is above 0. Throws rhi::Error for a state the driver refuses.
+void makeRtLightingSteps(rhi::Device& device, std::span<const Material> materials, std::span<const float> factors, ScenePipelines& pipelines);
+
+// Fills `pipelines.rtObjectSteps` (and, with `withReflections`, `rtObjectReflectSteps`), each only if it is empty. Throws rhi::Error for a state the driver refuses.
+void makeRtObjectSteps(rhi::Device& device, std::span<const Material> materials, bool withReflections, ScenePipelines& pipelines);
 
 // Throws rhi::Error for a state the driver refuses.
 ScenePipelines makeScenePipelines(rhi::Device& device, std::span<const Material> materials);

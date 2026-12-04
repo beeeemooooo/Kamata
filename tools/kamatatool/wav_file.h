@@ -1,5 +1,5 @@
 #pragma once
-// A WAV file in memory, for the tool's sound commands: written as 16-bit PCM, read as 16-bit PCM or 32-bit float (the oracle's mixed output).
+// A WAV file in memory, for the tool's sound commands: read as 16-bit PCM or 32-bit float (the oracle's mixed output). The writer (16-bit PCM) is `core::wavBytes` (core/wav_bytes.h), shared with the deterministic run.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -11,39 +11,6 @@
 #include "core/outcome.h"
 
 namespace kamata::tool {
-
-// The bytes of a WAV of interleaved 16-bit samples of `channels` channels at `sampleRate`.
-inline std::vector<std::uint8_t> wavBytes(const std::vector<std::int16_t>& samples, std::uint32_t channels, std::uint32_t sampleRate) {
-  const auto put16 = [](std::vector<std::uint8_t>& out, std::uint32_t value) {
-    out.push_back(static_cast<std::uint8_t>(value & 0xFF));
-    out.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFF));
-  };
-  const auto put32 = [&put16](std::vector<std::uint8_t>& out, std::uint32_t value) {
-    put16(out, value & 0xFFFF);
-    put16(out, value >> 16);
-  };
-  const auto putTag = [](std::vector<std::uint8_t>& out, const char* tag) {
-    for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(tag[i]));
-  };
-  const std::uint32_t dataBytes = static_cast<std::uint32_t>(samples.size() * 2);
-  std::vector<std::uint8_t> out;
-  out.reserve(44 + dataBytes);
-  putTag(out, "RIFF");
-  put32(out, 36 + dataBytes);
-  putTag(out, "WAVE");
-  putTag(out, "fmt ");
-  put32(out, 16);
-  put16(out, 1);  // PCM
-  put16(out, channels);
-  put32(out, sampleRate);
-  put32(out, sampleRate * channels * 2);  // bytes a second
-  put16(out, channels * 2);               // bytes a frame
-  put16(out, 16);                         // bits a sample
-  putTag(out, "data");
-  put32(out, dataBytes);
-  for (const std::int16_t sample : samples) put16(out, static_cast<std::uint16_t>(sample));
-  return out;
-}
 
 // What a WAV holds, as floats: 16-bit samples divided by 32,768 so that full scale is 1.0 for both forms, interleaved.
 struct WavData {

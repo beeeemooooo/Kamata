@@ -45,7 +45,16 @@ struct RtSurface
     float4 colour;
     float3 normal;       // in the instance's own space
     float uvPerWorld;    // the triangle's texture coordinate per world unit (the texel density of the hit)
+#ifdef KAMATA_RT_LIGHTING_HITS
+    uint3 vertexIndex;   // the hit triangle's vertices in the scene's shared vertex buffer (and so in the baked light's stream)
+    float3 weights;      // and the hit's barycentric weights over them
+#endif
 };
+
+#ifdef KAMATA_RT_LIGHTING_HITS
+// RT lighting (L2b): the direction of the ray whose hit is being shaded (the baked light's side is the one that faces back along it); set by `rtMirror` before it shades its hit.
+static float3 gRtRay = float3(0, 0, -1);
+#endif
 
 // The hit triangle's interpolated uv, vertex colour and normal. A geometry row says where its triangles are in the scene's index buffer; the indices are relative to the mesh's first vertex (the row's baseVertex).
 RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycentrics)
@@ -70,6 +79,10 @@ RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycent
         s.colour += asfloat(vertices.Load4(at + 24u)) * w[k];
         s.uv += uv[k] * w[k];
     }
+#ifdef KAMATA_RT_LIGHTING_HITS
+    s.vertexIndex = uint3(uint(row.baseVertex + int(index.x)), uint(row.baseVertex + int(index.y)), uint(row.baseVertex + int(index.z)));
+    s.weights = w;
+#endif
     const float2 e0 = uv[1] - uv[0], e1 = uv[2] - uv[0];
     const float uvArea = abs(e0.x * e1.y - e0.y * e1.x);
     const float worldArea = length(cross(position[1] - position[0], position[2] - position[0]));
@@ -79,9 +92,10 @@ RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycent
 
 // sampleTexture's wrap, region and crop rules with an explicit level of detail (a hit has no derivatives), read with the linear filter between levels whatever the material's own filter is (the game's point-sampled
 // course textures are what makes a mirror speckle).
+// The material is the hit's, so the texture differs from lane to lane: the index is marked non-uniform (Shader Model 6.5's heap arrays; without it a GPU may read one lane's texture for all).
 float4 rtTap(MaterialGpu m, float2 uv, float level)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_FIRST_TEXTURE + m.texture));
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 stored = float2(width, height);
@@ -115,7 +129,7 @@ float4 rtTap(MaterialGpu m, float2 uv, float level)
 // The texture over a footprint of `footprint` world units on a surface of `uvPerWorld` uv per unit: one tap at the level that matches (the texture's last level at most: the course's got a full chain at load).
 float4 rtSampleTexture(MaterialGpu m, float2 uv, float footprint, float uvPerWorld)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_FIRST_TEXTURE + m.texture));   // (the hit's material: see rtTap)
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 size = m.fullSize != 0u ? float2(m.fullSize & 0xFFFFu, m.fullSize >> 16) : float2(width, height);
@@ -178,6 +192,30 @@ RtShaded rtShadeHit(uint rtBase, uint kind, uint instance, RtRowGpu row, RtSurfa
     const float4 texel = rtSampleTexture(m, s.uv, footprint, s.uvPerWorld);
     const bool decal = (m.passShade & PASS_DECAL) != 0;
     const bool hasTextureAlpha = (m.passShade & PASS_TEXTURE_ALPHA) != 0;
+#ifdef KAMATA_RT_LIGHTING_HITS
+    if (kind == 0u && !decal && footprint > 0.0)   // (the alpha test's call, footprint 0, needs no light)
+    {
+        // RT lighting: a hit on a course surface the course pipeline draws is the texel times the class factor times the baked light of the side that faces the ray (the same as the course draw), not the game's vertex colour.
+        StructuredBuffer<float> factors = KAMATA_HEAP(StructFloat, rtBase + RT_SLOT_FACTORS);
+        const float factor = factors[materialMap[row.material]];
+        if (factor > 0.0)
+        {
+            ByteAddressBuffer stream = KAMATA_HEAP(ByteBuffer, rtBase + RT_SLOT_LIGHT);
+            ByteAddressBuffer vertices = KAMATA_HEAP(ByteBuffer, rtBase + RT_SLOT_VERTICES);
+            float3 light = float3(0, 0, 0);
+            [unroll] for (uint k = 0; k < 3; ++k)
+            {
+                const uint v = s.vertexIndex[k];
+                const float3 n = asfloat(vertices.Load3(v * RT_VERTEX_BYTES + 12u));
+                const uint side = dot(n, -gRtRay) >= 0.0 ? 0u : 1u;
+                light += asfloat(stream.Load3(v * RT_LIGHT_STREAM_BYTES + side * 12u)) * s.weights[k];
+            }
+            r.rgb = saturate(texel.rgb * factor * light);
+            r.alpha = hasTextureAlpha ? saturate(texel.a * base.a) : saturate(base.a);
+            return r;
+        }
+    }
+#endif
     r.rgb = decal ? texel.rgb : saturate(texel.rgb * base.rgb);
     r.alpha = hasTextureAlpha ? (decal ? texel.a : saturate(texel.a * base.a)) : saturate(base.a);
     return r;
@@ -246,6 +284,9 @@ bool rtMirror(uint rtBase, float3 origin, float3 direction, uint owner, float wi
     // The beam's width where it lands, stretched by the surface's slant (a wall seen along its length is read over a longer stretch of texture).
     const float cosine = max(abs(dot(normalize(normal), direction)), RT_MIN_COSINE);
     const float footprint = (width0 + spread * t) / cosine;
+#ifdef KAMATA_RT_LIGHTING_HITS
+    gRtRay = direction;
+#endif
     const RtShaded shaded = rtShadeHit(rtBase, kind, instance, row, s, normal, footprint);
     colour = shaded.rgb;
     fogAmount = rtFogAmount(origin + direction * t, materials[materialMap[row.material]]);

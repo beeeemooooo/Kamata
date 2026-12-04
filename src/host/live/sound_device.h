@@ -15,6 +15,10 @@ class SoundDevice {
   ~SoundDevice();
   // Stops or restarts the device (a run with no input focus is suspended, ours, race-flow-host.md 5): the ring keeps what it holds and the callback is not called while it is paused.
   void pause(bool paused);
+  // The hold of the run (`host/run_hold.h`): while held, the device keeps running but plays `holdLane` instead of the game's ring, so the game goes quiet at once, keeping what it had written, and a sound of the
+  // host's own (the settings menu's cues) can still be heard. The lane is empty (silence) until something writes to it; the writer is the loop's thread, the reader the device's callback. Released: the game's ring again.
+  void hold(bool held);
+  AudioRing& holdLane();
   SoundDevice(const SoundDevice&) = delete;
   SoundDevice& operator=(const SoundDevice&) = delete;
 

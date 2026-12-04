@@ -1,5 +1,6 @@
 #include "host/frame_builder.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include "render/frontend/build_frame.h"
 #include "render/frontend/layer2d.h"
 #include "render/frontend/prepare_scene.h"
+#include "render/frontend/rt_lighting.h"
 #include "render/hud/hud_layer.h"
 
 namespace kamata::host {
@@ -163,7 +165,7 @@ core::Outcome<const render::CommandStream*> FrameBuilder::build(const view::View
 
 render::RtOptions FrameBuilder::chooseRayTracing(bool deviceHasRayQuery, const char** downgrade) {
   const auto start = std::chrono::steady_clock::now();
-  const render::RtChoice choice = render::chooseRayTracing(settings_, scene_, deviceHasRayQuery);   // (it also makes the reflections' mip levels)
+  const render::RtChoice choice = render::chooseRayTracing(settings_, scene_, deviceHasRayQuery, startLight_ ? &*startLight_ : nullptr, textureClasses_.empty() ? nullptr : &textureClasses_, tunnelNodes_.empty() ? nullptr : &tunnelNodes_);   // (it also makes the reflections' mip levels, and with RT lighting the bake's input)
   if (downgrade != nullptr) *downgrade = choice.downgrade;
   rtState_ = choice.state;
   reflectionMipBytes_ = choice.reflectionMipBytes;
@@ -171,7 +173,19 @@ render::RtOptions FrameBuilder::chooseRayTracing(bool deviceHasRayQuery, const c
     std::printf("ray-traced reflections: %.1f MiB of mip levels added to the scene's pictures in %.0f ms\n", static_cast<double>(reflectionMipBytes_) / 1048576.0,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
   }
+  if (const render::RtLightingBake* bake = choice.options.bake.get()) {
+    const render::CourseNormalStats& n = bake->normals;
+    std::printf("RT lighting: course normals for %llu vertices (%llu welded positions, %llu split at the crease, %llu vertices straddle it, %llu degenerate triangles of %llu); %zu street lamps (%zu listed, duplicates removed), "
+                "sun %s; the load's whole ray-tracing decision (the K9 occluder and the bake's input) %.0f ms\n",
+                static_cast<unsigned long long>(n.vertices), static_cast<unsigned long long>(n.weldedPositions), static_cast<unsigned long long>(n.splitPositions), static_cast<unsigned long long>(n.straddlingVertices),
+                static_cast<unsigned long long>(n.degenerateTriangles), static_cast<unsigned long long>(n.triangles), bake->lamps.lamps.size(), bake->rawLamps, bake->sunOn ? "at load" : "none",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    std::printf("RT lighting: sun colour (%.3f, %.3f, %.3f), sky ambient colour (%.3f, %.3f, %.3f), %zu of %zu materials lit by the course pipeline; %zu blinking-strip triangles in %zu batches and %zu glares (no area emitter yet)\n",
+                bake->sunColour[0], bake->sunColour[1], bake->sunColour[2], bake->skyColour[0], bake->skyColour[1], bake->skyColour[2],
+                static_cast<std::size_t>(std::count_if(bake->albedoFactor.begin(), bake->albedoFactor.end(), [](float f) { return f > 0.0f; })), bake->albedoFactor.size(), bake->stripTriangles, bake->stripBatches, bake->glares);
+  }
   rtTable_ = choice.table;
+  tunnelNodes_.clear();   // (the bake has taken what it needs)
   return rayTracing_ = choice.options;
 }
 

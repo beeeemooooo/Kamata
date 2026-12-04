@@ -104,7 +104,7 @@ void storeEffectListener(const EffectListener& e, SoundListener& l, PlayerSecond
 CarSoundInput carSoundInputOf(const CameraState& camera) { return {camera.listener, camera.mode == kChaseCamera, camera.focal}; }
 
 void stepCarSoundTick(SimState& state, const SimData& data, const CarSoundInput& input, Events& events) {
-  if (!data.sound.hasTable() || data.sound.cars.loaded == 0) return;
+  if (!data.sound.hearsPlaces()) return;
   SoundState& sound = state.sound;
   const std::int32_t nodes = data.course.count();
 

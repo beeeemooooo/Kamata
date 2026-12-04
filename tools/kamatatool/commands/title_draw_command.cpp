@@ -21,7 +21,8 @@
 namespace kamata::tool {
 namespace {
 
-constexpr const char* kUsage = "usage: kamatatool title-draw <disc: CHD or folder> --field N --out <file.png> [--size WxH] [--adapter name] [--no-debug] [--fill]\n";
+constexpr const char* kUsage = "usage: kamatatool title-draw <disc: CHD or folder> --field N --out <file.png> [--size WxH] [--adapter name] [--no-debug] [--fill]\n"
+                              "       kamatatool title-draw <disc> --fields A-B --out <stem> [--size WxH] [--fill] ...: one run draws every field A to B of the title (footage; developer only) to <stem>-<field, 6 digits>.png\n";
 
 // The oracle's field of the title screen's tick n: the screen's first tick is the attract loop's record 3517 (docs/behaviour/title-screen.md 1), and the oracle's frame of a field shows the record of the
 // same number (observed on the frames 3630, 3900 and 4440: the grid's place and the leaving fade's level match at this offset and at no other within three ticks; docs/behaviour/render-title.md 4).
@@ -32,13 +33,27 @@ constexpr std::uint32_t kFirstField = 3517;
 int runTitleDraw(std::span<const std::string_view> allArgs) {
   // `--fill`: the band between the title's bars fills a wide picture, as in the window (host::live::ScreenPictures).
   std::vector<std::string_view> args;
-  bool fill = false;
-  for (const std::string_view a : allArgs) {
-    if (a == "--fill") fill = true;
-    else args.push_back(a);
+  bool fill = false, ranged = false;
+  std::uint32_t firstField = 0, lastField = 0;
+  std::vector<std::string> rangeArgs;   // `--fields A-B` as the shared options read it: the last field is the field, the first the `--from`
+  for (std::size_t i = 0; i < allArgs.size(); ++i) {
+    if (allArgs[i] == "--fill") {
+      fill = true;
+    } else if (allArgs[i] == "--fields") {
+      if (i + 1 >= allArgs.size() || ranged || !parseRange(allArgs[i + 1], firstField, lastField)) {
+        std::fputs(kUsage, stderr);
+        return kExitError;
+      }
+      ranged = true;
+      ++i;
+    } else {
+      args.push_back(allArgs[i]);
+    }
   }
+  if (ranged) rangeArgs = {"--field", std::to_string(lastField), "--from", std::to_string(firstField)};
+  for (const std::string& part : rangeArgs) args.push_back(part);
   ShotOptions options;
-  if (!parseShotOptions(args, options) || options.field < kFirstField || options.from != options.field) {
+  if (!parseShotOptions(args, options) || options.from < kFirstField || (!ranged && options.from != options.field)) {
     std::fputs(kUsage, stderr);
     return kExitError;
   }
@@ -61,20 +76,6 @@ int runTitleDraw(std::span<const std::string_view> allArgs) {
   host::TitleFlowScreen screen(host::titleConstantsOf(data.value.words));
   core::LibraryRandomStream random{0};
   flow::ScreenContext context{random};
-  for (std::uint32_t field = kFirstField; field <= options.field; ++field) {
-    if (screen.step({false}, context) == flow::ScreenStatus::Done && field != options.field) {
-      std::fprintf(stderr, "kamatatool: field %u: the title has ended\n", field);
-      return kExitError;
-    }
-  }
-  const view::TitleFrame& frame = screen.frame();
-  const auto draw = pictures.value->draw(frame);
-  if (!draw.ok()) {
-    std::fprintf(stderr, "kamatatool: field %u: %s\n", options.field, draw.error.c_str());
-    return kExitError;
-  }
-  std::printf("field %u: counter %u, grid phase %u, scroll %d, shift %u, %zu sprites, fill %u, fade %u, %zu primitives\n", options.field, frame.counter, frame.gridPhase, frame.gridScroll, frame.gridShift,
-              frame.sprites.size(), frame.clearAlpha, frame.fading ? frame.fadeAlpha : 0u, draw.value.quads.size());
   try {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
@@ -83,19 +84,36 @@ int runTitleDraw(std::span<const std::string_view> allArgs) {
     render::ScreenRecorder recorder(*gpu, pictures.value->images(), 1);   // the recorder the windowed run draws the title with
     const auto output = gpu->createTexture(shotOutputDesc(options, "title-draw output"));
     const render::ScreenFill screenFill = fill ? render::letterboxFillOf(options.width, options.height, view::kTitleBars[0].solidLine, view::kTitleBars[1].solidLine) : render::ScreenFill{};
-    const auto fence = recorder.draw(draw.value, *output, rhi::UseCopySrc, screenFill);
-    if (!fence.ok()) {
-      std::fprintf(stderr, "kamatatool: field %u: %s\n", options.field, fence.error.c_str());
-      return kExitError;
+    for (std::uint32_t field = kFirstField; field <= options.field; ++field) {
+      if (screen.step({false}, context) == flow::ScreenStatus::Done && field != options.field) {
+        std::fprintf(stderr, "kamatatool: field %u: the title has ended\n", field);
+        return kExitError;
+      }
+      if (field < options.from) continue;   // the title has no history: only the fields asked for are drawn
+      const view::TitleFrame& frame = screen.frame();
+      const auto draw = pictures.value->draw(frame);
+      if (!draw.ok()) {
+        std::fprintf(stderr, "kamatatool: field %u: %s\n", field, draw.error.c_str());
+        return kExitError;
+      }
+      std::printf("field %u: counter %u, grid phase %u, scroll %d, shift %u, %zu sprites, fill %u, fade %u, %zu primitives\n", field, frame.counter, frame.gridPhase, frame.gridScroll, frame.gridShift,
+                  frame.sprites.size(), frame.clearAlpha, frame.fading ? frame.fadeAlpha : 0u, draw.value.quads.size());
+      const auto fence = recorder.draw(draw.value, *output, rhi::UseCopySrc, screenFill);
+      if (!fence.ok()) {
+        std::fprintf(stderr, "kamatatool: field %u: %s\n", field, fence.error.c_str());
+        return kExitError;
+      }
+      gpu->flush();
+      ShotOptions written = options;
+      if (ranged) written.out = seriesFile(options.out, field);
+      const auto pixels = writeShot(*gpu, *output, written);
+      if (!pixels.ok()) {
+        std::fprintf(stderr, "kamatatool: %s\n", pixels.error.c_str());
+        return kExitError;
+      }
+      std::printf("%s on %s: field %u, %ux%u, draw hash %s, pixel hash %s\n", written.out.c_str(), gpu->adapterName().c_str(), field, options.width, options.height,
+                  core::toHex16(render::hashScreenDraw(draw.value)).c_str(), core::toHex16(pixels.value).c_str());
     }
-    gpu->flush();
-    const auto pixels = writeShot(*gpu, *output, options);
-    if (!pixels.ok()) {
-      std::fprintf(stderr, "kamatatool: %s\n", pixels.error.c_str());
-      return kExitError;
-    }
-    std::printf("%s on %s: field %u, %ux%u, draw hash %s, pixel hash %s\n", options.out.c_str(), gpu->adapterName().c_str(), options.field, options.width, options.height,
-                core::toHex16(render::hashScreenDraw(draw.value)).c_str(), core::toHex16(pixels.value).c_str());
   } catch (const rhi::Error& e) {
     std::fprintf(stderr, "kamatatool: %s\n", e.what());
     return kExitError;

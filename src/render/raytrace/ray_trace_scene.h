@@ -8,6 +8,7 @@
 // Threading: the submit thread's, like the executor's. The constructor builds, compacts and waits (the load path); `record` only fills the unit's buffers and records the top-level build.
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "core/status.h"
@@ -79,6 +80,21 @@ class RayTraceScene {
 
   // What a pass that traces reads (the debug pass): the unit's descriptor set (`rt_layout.h`) and the scene's buffers, which the caller's pass declares with `use` before it reads them (a draw leaves them in a vertex state).
   rhi::DescriptorSet& set(unsigned unit);
+  // RT lighting (L2b): the course's baked light and the materials' albedo factors, for the reflection rays that hit the course (`RT_SLOT_LIGHT`, `RT_SLOT_FACTORS` of every unit's set). The caller keeps both buffers alive
+  // as long as the frames that may read them.
+  // `tunnel` (RT_SLOT_TUNNEL): the vertices' tunnel weights, one float a vertex, `vertices` of them.
+  void setCourseLight(rhi::Buffer& stream, std::uint32_t streamBytes, rhi::Buffer& factors, std::uint32_t materials, rhi::Buffer& tunnel, std::uint32_t vertices);
+  // RT lighting L3 (docs/status/rt/l3.md): what the objects' probe pass and shading read: the bake's lamp grid and albedo (kept by the caller as long as the frames that may read them) and the probe ray table; makes each
+  // unit's probe buffer (one probe, `RT_PROBE_BYTES`, per transform of a frame, `maxProbes` of them) and its list of the transforms to probe.
+  struct RtObjectLightInput {
+    rhi::Buffer *lampCells = nullptr, *lampIndex = nullptr, *lampData = nullptr, *albedo = nullptr;
+    std::uint32_t lampCellCount = 1, lampIndexCount = 1, lampCount = 1, materials = 1;
+    std::span<const float> probeTable;
+    std::uint32_t maxProbes = 1;
+  };
+  void setObjectLight(const RtObjectLightInput& in);
+  rhi::Buffer& probes(unsigned unit);      // the unit's probes (written by the probe pass)
+  rhi::Buffer& probeList(unsigned unit);   // the unit's list of the transforms to probe (an upload buffer: 32-bit indices)
   rhi::Buffer& vertices();
   rhi::Buffer& indices();
 

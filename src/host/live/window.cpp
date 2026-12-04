@@ -76,19 +76,47 @@ struct Window::Impl {
   std::unique_ptr<DisplayEventFilter> displayFilter;   // what the window's display said last, to tell a repeat from a change; reads through `displayReads`
   std::vector<DisplayEvent> displayEvents;   // seen by `pump`, taken by `takeDisplayEvents`
   int windowedWidth = 0, windowedHeight = 0;   // a window made full screen: the size it takes, centred, the first time it is switched to a window (then zero)
+  std::string fullScreenModeReport;   // `create`'s line on the full-screen mode asked for (empty: the desktop's)
+  std::vector<OverlayKey> overlayKeys;   // seen by `pump`, taken by `takeOverlayKeys`
+  bool browserOwnsF1 = false;            // `--browse`: F1 is the screen browser's, not the settings menu's
+  std::array<int, 2> stick{};            // the left stick's pushes past the threshold (x, y: -1, 0 or 1), to tell a push from a hold
 };
 
-core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen) {
+namespace {
+
+std::string sizeText(int width, int height) { return std::to_string(width) + "x" + std::to_string(height); }
+
+// The display mode nearest `mode` on `display` (SDL: the same size or the next larger, at the desktop's refresh rate), or none with `report` saying why.
+std::optional<SDL_DisplayMode> closestFullScreenMode(SDL_DisplayID display, FullScreenMode mode, std::string& report) {
+  const std::string asked = "fullscreen_resolution " + sizeText(static_cast<int>(mode.width), static_cast<int>(mode.height));
+  SDL_DisplayMode closest{};
+  if (!SDL_GetClosestFullscreenDisplayMode(display, static_cast<int>(mode.width), static_cast<int>(mode.height), 0.0f, false, &closest)) {
+    report = asked + ": the display has no mode of that size or larger (" + SDL_GetError() + "): full screen stays at the desktop's resolution";
+    return std::nullopt;
+  }
+  report = asked + ": full screen switches the display to " + sizeText(closest.w, closest.h) + " at " + std::to_string(static_cast<int>(closest.refresh_rate + 0.5f)) + " Hz";
+  return closest;
+}
+
+}  // namespace
+
+core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode) {
   using Result = core::Outcome<std::unique_ptr<Window>>;
   std::unique_ptr<Window> out(new Window());
   out->impl_ = std::make_unique<Impl>();
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return Result::failure(std::string("SDL could not start its video and gamepad systems: ") + SDL_GetError());
   out->impl_->videoStarted = true;
-  // Full screen is SDL's borderless one at the desktop's mode (no fullscreen mode is set). The window is made at the desktop's size, so that the swap chain and the first pictures are made for it (a hidden window takes its
-  // full-screen size only when shown), and `width` x `height`, centred, is the size it takes the first time it is switched to a window (`pump`).
+  // Full screen is SDL's borderless one at the desktop's mode unless `mode` asks for another (then SDL's full-screen mode: the display is switched to it while the window is full screen, and back when it is not). The window
+  // is made at the full-screen size, so that the swap chain and the first pictures are made for it (a hidden window takes its full-screen size only when shown), and `width` x `height`, centred, is the size it takes the
+  // first time it is switched to a window (`pump`).
+  const std::optional<SDL_DisplayMode> switched = mode.desktop() ? std::nullopt : closestFullScreenMode(SDL_GetPrimaryDisplay(), mode, out->impl_->fullScreenModeReport);
   int madeWidth = static_cast<int>(width), madeHeight = static_cast<int>(height);
+  const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
   if (fullScreen) {
-    if (const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); desktop != nullptr && desktop->w > 0 && desktop->h > 0) {
+    if (switched) {
+      madeWidth = switched->w;
+      madeHeight = switched->h;
+    } else if (desktop != nullptr && desktop->w > 0 && desktop->h > 0) {
       madeWidth = desktop->w;
       madeHeight = desktop->h;
     }
@@ -97,6 +125,10 @@ core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::ui
   }
   out->impl_->window = SDL_CreateWindow(title, madeWidth, madeHeight, SDL_WINDOW_HIDDEN | (fullScreen ? SDL_WINDOW_FULLSCREEN : 0));
   if (out->impl_->window == nullptr) return Result::failure(std::string("SDL could not make the window: ") + SDL_GetError());
+  if (switched && !SDL_SetWindowFullscreenMode(out->impl_->window, &*switched)) {   // refused: the desktop's mode, at its size
+    out->impl_->fullScreenModeReport += std::string(", but SDL refused it (") + SDL_GetError() + "): full screen stays at the desktop's resolution";
+    if (fullScreen && desktop != nullptr && desktop->w > 0 && desktop->h > 0) SDL_SetWindowSize(out->impl_->window, desktop->w, desktop->h);
+  }
   if (fullScreen) SDL_HideCursor();
   out->impl_->displayReads = std::make_unique<SdlDisplayReads>(out->impl_->window);
   out->impl_->displayFilter = std::make_unique<DisplayEventFilter>(*out->impl_->displayReads);   // seeded with the display as it is at the start: SDL's events at the window's creation that repeat it are not changes
@@ -136,6 +168,23 @@ void Window::resize(std::uint32_t width, std::uint32_t height) {
 }
 
 bool Window::hasFocus() const { return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+
+const std::string& Window::fullScreenModeReport() const { return impl_->fullScreenModeReport; }
+
+// The mode full screen has from now on, on the display the window is on: asked of SDL as `create` asks (the desktop's, or the nearest the display has), and when the window is full screen now the display is switched at
+// once (SDL_SyncWindow waits for the system), which changes the window's size: the loop's size policy then remakes the swap chain and the recorders' sized parts as for any resize. A window that is not full screen keeps the
+// mode for the next time. The mode in force is what the report says.
+const std::string& Window::setFullScreenMode(FullScreenMode mode) {
+  std::string& report = impl_->fullScreenModeReport;
+  report.clear();
+  const std::optional<SDL_DisplayMode> switched = mode.desktop() ? std::nullopt : closestFullScreenMode(SDL_GetDisplayForWindow(impl_->window), mode, report);
+  if (!SDL_SetWindowFullscreenMode(impl_->window, switched ? &*switched : nullptr)) {   // refused (or no mode to ask for): SDL keeps the mode it had
+    report += std::string(report.empty() ? "" : ", but ") + "SDL refused the full-screen mode (" + SDL_GetError() + ")";
+  } else if ((SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_FULLSCREEN) != 0) {
+    SDL_SyncWindow(impl_->window);
+  }
+  return report;
+}
 
 void* Window::nativeHandle() const { return SDL_GetPointerProperty(SDL_GetWindowProperties(impl_->window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr); }
 
@@ -199,10 +248,92 @@ static std::optional<DisplayEvent> displayEventOf(const SDL_Event& event, SDL_Wi
 
 std::vector<DisplayEvent> Window::takeDisplayEvents() { return std::exchange(impl_->displayEvents, {}); }
 
+std::vector<OverlayKey> Window::takeOverlayKeys() { return std::exchange(impl_->overlayKeys, {}); }
+
+void Window::setBrowserOwnsF1(bool owns) { impl_->browserOwnsF1 = owns; }
+
+bool Window::isFullScreen() const { return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_FULLSCREEN) != 0; }
+
+void Window::setFullScreen(bool on) {
+  if (on != isFullScreen()) switchFullScreen();
+}
+
+void Window::setWindowedSize(std::uint32_t width, std::uint32_t height) {
+  if (!isFullScreen()) {
+    resize(width, height);
+    return;
+  }
+  impl_->windowedWidth = static_cast<int>(width);   // taken the next time the window is switched to a window (`switchFullScreen`)
+  impl_->windowedHeight = static_cast<int>(height);
+}
+
+namespace {
+
+// The menu's key of a keyboard event, if it is one. The directions repeat while held; Alt+Enter is the full-screen switch, not Confirm.
+std::optional<OverlayKey> overlayKeyOfKeyboard(const SDL_Event& event, bool browserOwnsF1) {
+  if (event.type != SDL_EVENT_KEY_DOWN) return std::nullopt;
+  const bool repeat = event.key.repeat;
+  switch (event.key.key) {
+    case SDLK_UP: case SDLK_W: return OverlayKey::Up;
+    case SDLK_DOWN: case SDLK_S: return OverlayKey::Down;
+    case SDLK_LEFT: case SDLK_A: return OverlayKey::Left;
+    case SDLK_RIGHT: case SDLK_D: return OverlayKey::Right;
+    default: break;
+  }
+  if (repeat) return std::nullopt;
+  switch (event.key.key) {
+    case SDLK_F1: return browserOwnsF1 ? std::nullopt : std::optional<OverlayKey>(OverlayKey::Select);
+    case SDLK_RETURN: case SDLK_KP_ENTER: return (event.key.mod & SDL_KMOD_ALT) != 0 ? std::nullopt : std::optional<OverlayKey>(OverlayKey::Confirm);
+    case SDLK_SPACE: return OverlayKey::Confirm;
+    case SDLK_ESCAPE: case SDLK_BACKSPACE: return OverlayKey::Back;
+    case SDLK_Q: case SDLK_PAGEUP: return OverlayKey::PagePrevious;
+    case SDLK_E: case SDLK_PAGEDOWN: return OverlayKey::PageNext;
+    default: return std::nullopt;
+  }
+}
+
+// The menu's key of a gamepad button press: the d-pad moves, Cross confirms, Triangle and Circle go back, the shoulders turn the page, Back/Select opens and closes the menu.
+std::optional<OverlayKey> overlayKeyOfButton(const SDL_Event& event) {
+  if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN) return std::nullopt;
+  switch (event.gbutton.button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return OverlayKey::Up;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return OverlayKey::Down;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return OverlayKey::Left;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return OverlayKey::Right;
+    case SDL_GAMEPAD_BUTTON_SOUTH: return OverlayKey::Confirm;
+    case SDL_GAMEPAD_BUTTON_NORTH: case SDL_GAMEPAD_BUTTON_EAST: return OverlayKey::Back;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return OverlayKey::PagePrevious;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return OverlayKey::PageNext;
+    case SDL_GAMEPAD_BUTTON_BACK: return OverlayKey::Select;
+    default: return std::nullopt;
+  }
+}
+
+constexpr int kStickPush = 16384, kStickRelease = 8192;   // half and a quarter of the stick's travel
+
+// A push of the left stick past half its travel is one press of the direction (until it is back under a quarter), so that the menu can be worked with the stick alone (the Steam Deck's).
+void noteStick(const SDL_Event& event, std::array<int, 2>& stick, std::vector<OverlayKey>& keys) {
+  if (event.type != SDL_EVENT_GAMEPAD_AXIS_MOTION || (event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTX && event.gaxis.axis != SDL_GAMEPAD_AXIS_LEFTY)) return;
+  const bool horizontal = event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX;
+  int& state = stick[horizontal ? 0 : 1];
+  const int value = event.gaxis.value;
+  if (state == 0 && (value > kStickPush || value < -kStickPush)) {
+    state = value > 0 ? 1 : -1;
+    keys.push_back(horizontal ? (state > 0 ? OverlayKey::Right : OverlayKey::Left) : (state > 0 ? OverlayKey::Down : OverlayKey::Up));
+  } else if (state != 0 && value < kStickRelease && value > -kStickRelease) {
+    state = 0;
+  }
+}
+
+}  // namespace
+
 bool Window::pump(bool escapeQuits) {
   bool running = true;
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
+    if (const auto key = overlayKeyOfKeyboard(event, impl_->browserOwnsF1)) impl_->overlayKeys.push_back(*key);
+    if (const auto key = overlayKeyOfButton(event)) impl_->overlayKeys.push_back(*key);
+    noteStick(event, impl_->stick, impl_->overlayKeys);
     if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
     if (escapeQuits && event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) running = false;
     // Alt+Enter or F11 switches between full screen and a window; the run follows the new size as it follows a resize (the swap chain and the recorders are made again).
@@ -250,6 +381,7 @@ GamepadReading readingOf(SDL_Gamepad* pad) {
   r.west = button(SDL_GAMEPAD_BUTTON_WEST);
   r.north = button(SDL_GAMEPAD_BUTTON_NORTH);
   r.start = button(SDL_GAMEPAD_BUTTON_START);
+  r.back = button(SDL_GAMEPAD_BUTTON_BACK);
   r.leftShoulder = button(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
   r.rightShoulder = button(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
   r.leftX = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
@@ -283,6 +415,7 @@ ControlState Window::controls() const {
   state.triangle = keys[SDL_SCANCODE_V];   // the view
   state.lookBack = keys[SDL_SCANCODE_C];
   state.square = keys[SDL_SCANCODE_X];   // the menus' Square
+  state.select = !impl_->browserOwnsF1 && keys[SDL_SCANCODE_F1];   // the settings menu's key (its press is taken from the events: `takeOverlayKeys`)
   state.devWin = keys[SDL_SCANCODE_F9];   // the developer's win key (`--dev-win-key`: host/race_stage.h)
   state.browser = {keys[SDL_SCANCODE_F1], keys[SDL_SCANCODE_F2], keys[SDL_SCANCODE_F3], keys[SDL_SCANCODE_F4], keys[SDL_SCANCODE_F5]};   // the screen browser's keys (a developer's mode)
   // The second player of a two-player race: the keyboard's second half (I J K L, U and O the gears, P Start, N the look-back) and, when a second gamepad is plugged in, that gamepad (a key or a button either way).

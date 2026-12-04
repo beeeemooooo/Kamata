@@ -15,7 +15,7 @@ namespace kamata::host {
 inline core::Outcome<render::RtOptions> chooseRayTracingFor(FrameBuilder& frames, bool deviceHasRayQuery, bool refuseDowngrade) {
   const char* downgrade = nullptr;
   const render::RtOptions options = frames.chooseRayTracing(deviceHasRayQuery, &downgrade);
-  if (downgrade != nullptr && refuseDowngrade) return core::Outcome<render::RtOptions>::failure(std::string(downgrade) + ": --ray-shadows and --ray-reflections are not dropped in a run that must be reproducible");
+  if (downgrade != nullptr && refuseDowngrade) return core::Outcome<render::RtOptions>::failure(std::string(downgrade) + ": --ray-shadows, --ray-reflections and --rt-lighting are not dropped in a run that must be reproducible");
   if (downgrade != nullptr) std::printf("%s\n", downgrade);
   return core::Outcome<render::RtOptions>::success(options);
 }

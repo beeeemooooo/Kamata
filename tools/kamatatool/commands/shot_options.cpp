@@ -5,6 +5,7 @@
 
 #include "core/hash.h"
 #include "core/png_writer.h"
+#include "host/picture_series.h"
 #include "render/execute/readback.h"
 
 namespace kamata::tool {
@@ -40,6 +41,17 @@ bool parseCount(std::string_view text, std::uint32_t least, std::uint32_t most, 
   value = static_cast<std::uint32_t>(v);
   return true;
 }
+
+bool parseRange(std::string_view text, std::uint32_t& first, std::uint32_t& last) {
+  const std::size_t dash = text.find('-');
+  std::uint32_t a = 0, b = 0;
+  if (dash == std::string_view::npos || !parseCount(text.substr(0, dash), 0, 100000000, a) || !parseCount(text.substr(dash + 1), 0, 100000000, b) || a > b) return false;
+  first = a;
+  last = b;
+  return true;
+}
+
+std::string seriesFile(const std::string& out, std::uint32_t n) { return host::shotRangePath(out, n); }
 
 SceneOptionRead readSceneOption(std::span<const std::string_view> args, std::size_t& i, SceneChoice& choice) {
   const bool parts = args[i] == "--scene-parts";

@@ -12,6 +12,10 @@ namespace kamata::host {
 // The view button (`controls.triangle`) is the pad's Triangle, the game's view (pads.md 4.6).
 sim::PadSamples controllerSamples(const ControlState& controls, bool twoPlayers = false);
 
+// The view button pressed on top of what `pad` reports (ours: a scripted press of the view over the pads of a replay, `RaceSource::withViewPresses`): the Triangle's button bit, and its pressure when the pad is the analog one. An absent pad
+// stays absent.
+void pressViewButton(sim::PadSample& pad);
+
 // The samples of a tick with no one at the controllers: a digital pad plugged in with nothing pressed (and, with `twoPlayers`, one at the second port too).
 sim::PadSamples idlePadSamples(bool twoPlayers = false);
 

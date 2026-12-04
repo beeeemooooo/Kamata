@@ -62,6 +62,14 @@ struct SceneryConstants {
   float upStep = 0;         // 0.10471976
 };
 
+// The floats of the executable the objects' positional sound reads (`0x2A1CE0` and `0x2A1DA0`; scenery_sound.h): twelve consecutive words from gp - 0x6CDC. For each sound word the factor the hearing
+// scales the volume by and the one it scales the pitch's Doppler step by (where the code loads one: words 1 and 4 have 1.0 as an immediate), and the two volume factors of the helicopter's second voice.
+struct ScenerySoundFactors {
+  std::array<float, kScenerySoundWordCount> volumeScale{};   // words 0 to 5: gp - 0x6CDC, - 0x6CD4, - 0x6CD0, - 0x6CC8, - 0x6CC0, - 0x6CBC
+  std::array<float, kScenerySoundWordCount> pitchRatio{};    // words 0, 2, 3, 5: gp - 0x6CD8, - 0x6CCC, - 0x6CC4, - 0x6CB8 (1.0 for words 1 and 4, the code's)
+  float secondStartScale = 0, secondFollowScale = 0;        // gp - 0x6CB4 (the start), gp - 0x6CB0 (each field after)
+};
+
 struct SceneryData {
   std::vector<SceneryEvent> events;                    // at most 64; empty: the course has none and the step does nothing
   std::array<ScenerySkeleton, kScenerySkeletonCount> skeletons;   // by `SceneryType::skeleton`; only those the events' types name are filled (a pack's other skeleton entries may be something else)
@@ -74,6 +82,7 @@ struct SceneryData {
   float angleStart = 0;                                // the shared angle's start value (the executable's word `0x333C1C`)
   SceneryLampTable lamps;                              // the lamps of each type (4.1), made from the executable's words
   SceneryBeacon beacon;                                // the night beacon of the course, `present` false for a course without one (4.4)
+  ScenerySoundFactors sound;                           // the positional sound's factors (7)
   [[nodiscard]] bool empty() const { return events.empty(); }
 };
 

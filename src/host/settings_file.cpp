@@ -109,7 +109,7 @@ SettingsSettled settleSettings(const fs::path& file, bool createMissing, const R
   return out;
 }
 
-core::Status writeSetting(const fs::path& file, std::string_view section, std::string_view key, std::string_view value) {
+core::Status writeSettings(const fs::path& file, const std::vector<SettingWrite>& writes) {
   std::error_code ec;
   if (!fs::exists(file, ec)) {
     if (const core::Outcome<bool> made = createFileOnly(file, defaultSettingsText()); !made.ok()) return core::failed(made.error);
@@ -118,8 +118,12 @@ core::Status writeSetting(const fs::path& file, std::string_view section, std::s
   if (!text.ok()) return core::failed(text.error);
   std::vector<IniProblem> problems;
   IniDocument doc = IniDocument::parse(text.value, problems);
-  doc.set(section, key, value);
+  for (const SettingWrite& write : writes) doc.set(write.section, write.key, write.value);
   return replaceFileText(file, doc.text());
+}
+
+core::Status writeSetting(const fs::path& file, std::string_view section, std::string_view key, std::string_view value) {
+  return writeSettings(file, {{std::string(section), std::string(key), std::string(value)}});
 }
 
 fs::path resolveSettingPath(const fs::path& base, const std::string& path) {

@@ -2,25 +2,26 @@
 # K6 M1b (D1080): trial99, trial99-end, oval and oval-finish moved (bonusIndex is 1 from the set-up of the oval and the 99 Trial); the others did not.
 # Re-measured 2026-11-13 after the status indices (D1090: every value moved; the previous ones are in BASELINES "K6 M1" and "K5 open findings"); before that, after the designed flush (D144): msvc-release-v0 once; the superseded values are in BASELINES "K6 M1: the designed flush" (with the flush switched off the old ones are reproduced). Before the flush: msvc twice and clang-cl once, 1 and 8 threads, all equal. K6 M4: duel, battle, duel-finish, battle-finish, two and two-cw added (the duel's HUD is laid out; measured 2026-11-13 on msvc-release-v0 with the replay hash of the one-player races unchanged).
 # Re-pinned 2026-11-25 (K3b B4): Race grew by the pause's music word (musicPause, 4 bytes), and the replay hash chains the state's bytes, so every value moved. Proven to be only that: with the state hash taken over the old layout (the field left out) every value below was the previous one (msvc-release-v0, all of v1_replay_k6 and v1_replay_playback_k6); the previous values are in git history.
-gp 1ee3141642cf543d
-ta ee457753e29b4275
+# Re-pinned 2026-12-04 (the scenery's positional sound, scenery-objects.md 7, D2038): gp, ta, oval, oval-finish, duel, battle and battle-finish moved (a scenery object starts a voice in the hashed sound state); the other 16 did not. Proven to be only that: with the scenery sound switched off all 23 reach the previous values (msvc-release-v0); the previous values are in git history.
+gp 2cf7f8901f68f6e0
+ta 9dbcab3a4bedd351
 free 73ba06a6277919cd
 trial99 3cdbdafb9aa2b00a
 trial99-end 390c227da128568d
 pacman c9aa7a6fde07b4d3
-oval d124dfc5af2678b1
+oval 1a9a8ddc8c812bc5
 reverse ba034a622f6287cd
 ta-reverse 487ad3be37e783e7
 gp-finish 17b50e21c08693d5
 ta-finish 631e3bcc3b2811e0
 free-finish 03628d8b8fafe7cd
-oval-finish 8b91fd2fd1c77ca9
+oval-finish ec23767ffff30ecc
 pacman-finish 534b751199acfe73
 reverse-finish f56362bed530e594
-duel 52996ec6abed34c1
-battle 19fe4c2314c963ab
+duel 7949b62df4f154db
+battle cb2f70068f41b414
 duel-finish a7d165e35cef1863
-battle-finish 94c2806498cd660b
+battle-finish 72543735ccfeeb84
 two ce89196499156335
 two-cw 0b29bb978a2cbab3
 two-finish 459ca584db8ad4d9

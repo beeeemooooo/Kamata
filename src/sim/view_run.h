@@ -53,7 +53,7 @@ struct ViewRun {
   DrawSelection selection;
   StartSignal signal;   // the start signal's and the signs' state (the props' lit state; K3b W5)
   LightTrails trails;   // the cars' light-trail rings (docs/behaviour/render-trails.md; K3b B3d): their matrices and refresh flags; the levels they write are in the state
-  SceneryPool scenery;  // the scenery objects (docs/behaviour/scenery-objects.md): stepped by `stepViewedRaceTick` and `stepDemoRaceTick` after the tick, read by no stage and in no hash of the state
+  SceneryPool scenery;  // the scenery objects (docs/behaviour/scenery-objects.md): stepped by `stepViewedRaceTick`, `stepReplayView` and `stepDemoRaceTick` after the tick, read by no stage and in no hash of the state; its positional sound writes `SimState::sound` and draws `SimState::libraryRandom` (`stepSceneryWithSound`, D2038)
   SparkBurstLog sparks; // the bursts of sparks alive (D452; docs/status/k3b-effects.md): stepped by `stepViewedRaceTick` from the tick's events, in no hash of the state
   ShakeState shake;   // the shake's smoothed pair, played by the flyover, the demo and the replay (gp - 0x6A44 and gp - 0x6A40, shot_shake.h); the flow carries it between races (`flow::ScreenContext::shake`); in no hash of the state (its draws are in `SimState::libraryRandom`)
   ViewPass second;    // view 1 of the two-player race (`hasSecondView`), or the rear mirror (`hasMirrorView`): stale otherwise and before the countdown

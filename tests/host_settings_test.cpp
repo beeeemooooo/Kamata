@@ -22,6 +22,7 @@
 #include "host/path_text.h"
 #include "host/player_settings.h"
 #include "host/settings_file.h"
+#include "host/settings_rows.h"
 #include "host/settings_schema.h"
 
 int g_failures = 0;
@@ -88,6 +89,137 @@ void testIniDocument() {
   CHECK(edit.text() == "; keep me\n[game]\n; the disc\ndisc = disc\ncareer = x.kcar\n\n[sound]\nsound = true\n\n[log]\nlog_file = false\n");
 }
 
+// Line ends and duplicated keys (S2 of docs/SETTINGS_PLAN.md): a file's own line end is kept, and a key written twice is set on the line that is read.
+void testIniWriting(const fs::path& work) {
+  std::vector<IniProblem> none;
+  IniDocument crlf = IniDocument::parse("; top\r\n[game]\r\ndisc =\r\n\r\n[sound]\r\nsound = true\r\n", none);
+  CHECK(none.empty() && crlf.text() == "; top\r\n[game]\r\ndisc =\r\n\r\n[sound]\r\nsound = true\r\n");   // untouched: the same bytes
+  crlf.set("game", "disc", "disc");
+  crlf.set("game", "career", "x.kcar", "; your career");
+  crlf.set("log", "log_file", "false");
+  CHECK(crlf.text() == "; top\r\n[game]\r\ndisc = disc\r\n; your career\r\ncareer = x.kcar\r\n\r\n[sound]\r\nsound = true\r\n\r\n[log]\r\nlog_file = false\r\n");
+  CHECK(IniDocument::parse("[a]\nb = 1\n", none).text() == "[a]\nb = 1\n");   // LF stays LF
+  CHECK(IniDocument::parse("", none).text() == "\n" && IniDocument::parse("[a]\r\nb = 1", none).text() == "[a]\r\nb = 1\r\n");
+
+  // A key written twice: set rewrites the line value() reads (the last), and the other line is left.
+  IniDocument twice = IniDocument::parse("[display]\nrate = 60\nvrr = true\nrate = 90\n", none);
+  CHECK(twice.value("display", "rate") == std::optional<std::string>("90"));
+  twice.set("display", "rate", "144");
+  CHECK(twice.value("display", "rate") == std::optional<std::string>("144") && twice.text() == "[display]\nrate = 60\nvrr = true\nrate = 144\n");
+  // The same through the file: writeSetting reads back what it wrote, and a CRLF file stays CRLF.
+  const fs::path file = freshFolder(work, "ini_writing") / "kamata.ini";
+  writeAll(file, "; mine\r\n[display]\r\nrate = 60\r\nrate = 90\r\n");
+  CHECK(writeSetting(file, "display", "rate", "uncapped").ok());
+  CHECK(readAll(file) == "; mine\r\n[display]\r\nrate = 60\r\nrate = uncapped\r\n");
+  const SettingsLoad load = loadSettingsFile(file, {});
+  CHECK_WHY(!load.problem && load.settings.rate.isUncapped(), whyOf(load));
+}
+
+void testSettingsShown() {
+  std::vector<IniProblem> problems;
+  const IniDocument fresh = IniDocument::parse(defaultSettingsText(), problems);
+  CHECK(fresh.value("kamata", "settings_shown") == std::optional<std::string>("false") && !readPlayerSettings(fresh).settings.settingsShown);
+  CHECK(defaultSettingsText().find("; true once the settings menu (Select, or F1) has been shown at the first start; set it to false to see it again at the next start.\nsettings_shown = false") != std::string::npos);
+  CHECK(defaultSettingsText().find("The settings menu (Select, or F1) changes these too; edit them by hand while Kamata is closed.") != std::string::npos);
+  CHECK(readPlayerSettings(IniDocument::parse("[kamata]\nsettings_shown = true\n", problems)).settings.settingsShown);
+  CHECK(readPlayerSettings(IniDocument::parse("[kamata]\nsettings_shown = Yes\n", problems)).settings.settingsShown);
+  const SettingsRead bad = readPlayerSettings(IniDocument::parse("[kamata]\nsettings_shown = soon\n", problems));
+  CHECK(bad.problems.size() == 1 && !bad.settings.settingsShown);
+  // An older file that lacks it gets it added, at false, with its comment.
+  IniDocument old = IniDocument::parse("[sound]\nsound = true\n", problems);
+  const std::vector<std::string> added = addMissingSettings(old);
+  CHECK(std::find(added.begin(), added.end(), "settings_shown") != added.end() && old.value("kamata", "settings_shown") == std::optional<std::string>("false"));
+}
+
+// The menu's rows against the schema (S2): every key has a row or is file-only (rule R-3), and every value a row offers reads through its key's own parser.
+void testSettingsRows() {
+  const std::vector<std::string> problems = rowProblems();
+  for (const std::string& problem : problems) std::printf("rows: %s\n", problem.c_str());
+  CHECK(problems.empty());
+
+  // R-3, spelled out here as well as in rowProblems: nothing in the schema is without a row or a file-only mark.
+  for (const SchemaKey& key : schemaKeys()) {
+    const bool row = std::any_of(settingsRows().begin(), settingsRows().end(), [&](const SettingsRow& r) { return r.section == key.section && r.key == key.key; });
+    const bool fileOnly = std::any_of(fileOnlySettings().begin(), fileOnlySettings().end(), [&](const FileOnlyKey& f) { return f.section == key.section && f.key == key.key; });
+    CHECK_WHY(row != fileOnly, std::string(key.key));
+  }
+  const auto fileOnly = [](std::string_view key) { return std::any_of(fileOnlySettings().begin(), fileOnlySettings().end(), [&](const FileOnlyKey& f) { return f.key == key; }); };
+  CHECK(fileOnly("disc") && fileOnly("career") && fileOnly("settings_shown") && fileOnly("check_updates") && fileOnly("update_notified") && fileOnlySettings().size() == 5);
+
+  // The values written for a choice are what the setting reads.
+  const auto rowOf = [](std::string_view key) -> const SettingsRow& {
+    for (const SettingsRow& r : settingsRows()) {
+      if (r.key == key) return r;
+    }
+    std::printf("FAIL: no row %s\n", std::string(key).c_str());
+    ++g_failures;
+    return settingsRows().front();
+  };
+  const auto valueOf = [&](std::string_view key, std::string_view label) -> std::string {
+    for (const SettingsValue& v : settingsValues(rowOf(key), {})) {
+      if (v.label == label) return v.written;
+    }
+    std::printf("FAIL: no value %s of %s\n", std::string(label).c_str(), std::string(key).c_str());
+    ++g_failures;
+    return {};
+  };
+  const auto read = [&](std::string_view key, const std::string& written) {
+    PlayerSettings s;
+    std::string why;
+    CHECK_WHY(readSettingValue(rowOf(key).section, key, written, s, why), why);
+    return s;
+  };
+  using kamata::render::AntiAliasing;
+  using kamata::render::Lighting;
+  CHECK(read("lighting", valueOf("lighting", "Ray traced")).lighting == Lighting::Rt && read("lighting", valueOf("lighting", "Original")).lighting == Lighting::Game);
+  CHECK(read("anti_aliasing", valueOf("anti_aliasing", "DLAA")).antiAliasing == AntiAliasing::Dlaa && read("anti_aliasing", valueOf("anti_aliasing", "FSR")).antiAliasing == AntiAliasing::Fsr);
+  CHECK(read("fullscreen", valueOf("fullscreen", "Window")).fullScreen == false && read("fullscreen", valueOf("fullscreen", "Full screen")).fullScreen);
+  CHECK(read("rate", valueOf("rate", "Uncapped")).rate.isUncapped() && read("rate", valueOf("rate", "Follow display")).rate.isDisplay() && read("rate", valueOf("rate", "144")).rate == RateChoice(144));
+  CHECK(read("vrr", valueOf("vrr", "On")).vrr && read("ray_shadows", valueOf("ray_shadows", "On")).rayShadows && read("ray_reflections", valueOf("ray_reflections", "On")).rayReflections);
+  CHECK(read("pad_layout", valueOf("pad_layout", "Analog")).padLayout == PadLayout::Analog && !read("rumble", valueOf("rumble", "Off")).rumble);
+  CHECK(read("frame_latency", valueOf("frame_latency", "2")).frameLatency == FrameLatencySetting::Two);
+  CHECK(read("window_size", valueOf("window_size", "2560x1440")).windowWidth == 2560);
+
+  // Ranges: draw distance 0 to 16 (0 is the game's), load threads auto and 1 to 8; each value written as the setting reads it.
+  const std::vector<SettingsValue> distance = settingsValues(rowOf("draw_distance"), {});
+  CHECK(distance.size() == 17 && distance.front().written == "0" && distance.front().label == "Game's" && distance.back().written == "16" && read("draw_distance", "16").view.drawDistance == 16);
+  const std::vector<SettingsValue> threads = settingsValues(rowOf("threads"), {});
+  CHECK(threads.size() == 9 && threads.front().written == "auto" && threads.back().written == "8" && read("threads", "8").threads == 8 && read("threads", "auto").threads == kAutomaticThreads);
+
+  // The dynamic lists come from the caller: the desktop and Automatic first, then what was supplied; a name the file could not keep is written as its number.
+  const SuppliedValues supplied{{{1920, 1080}, {1280, 720}}, {"NVIDIA GeForce RTX 5070", "AMD ; Radeon"}};
+  const std::vector<SettingsValue> modes = settingsValues(rowOf("fullscreen_resolution"), supplied);
+  CHECK(modes.size() == 3 && modes[0].written == "desktop" && modes[1].written == "1920x1080" && modes[2].label == "1280x720");
+  CHECK(read("fullscreen_resolution", modes[1].written).fullScreenMode == (FullScreenMode{1920, 1080}) && read("fullscreen_resolution", modes[0].written).fullScreenMode.desktop());
+  const std::vector<SettingsValue> adapters = settingsValues(rowOf("adapter"), supplied);
+  CHECK(adapters.size() == 3 && adapters[0].written.empty() && adapters[1].written == "NVIDIA GeForce RTX 5070" && adapters[2].written == "1" && adapters[2].label == "AMD ; Radeon");
+  CHECK(read("adapter", adapters[1].written).adapter == "NVIDIA GeForce RTX 5070");
+  CHECK(settingsValues(rowOf("adapter"), {}).size() == 1 && settingsValues(rowOf("fullscreen_resolution"), {}).size() == 1);   // nothing supplied: only the default
+
+  // The values survive the file: written with writeSetting's document, read back by value().
+  std::vector<IniProblem> none;
+  IniDocument doc = IniDocument::parse(defaultSettingsText(), none);
+  for (const SettingsRow& row : settingsRows()) {
+    for (const SettingsValue& v : settingsValues(row, supplied)) {
+      doc.set(row.section, row.key, v.written);
+      CHECK_WHY(doc.value(row.section, row.key) == std::optional<std::string>(v.written), std::string(row.key) + " = " + v.written);
+    }
+  }
+
+  // When a change takes effect: the plan's table, and the three that wait on a capability of the live run.
+  const LiveCapabilities none_live, all_live{true, true, true};
+  CHECK(effectiveWhen(rowOf("fullscreen"), none_live) == SettingWhen::Now && effectiveWhen(rowOf("pad_layout"), none_live) == SettingWhen::Now && effectiveWhen(rowOf("window_size"), none_live) == SettingWhen::Now);
+  CHECK(effectiveWhen(rowOf("fullscreen_resolution"), none_live) == SettingWhen::Restart && effectiveWhen(rowOf("fullscreen_resolution"), all_live) == SettingWhen::Now);
+  CHECK(effectiveWhen(rowOf("rate"), none_live) == SettingWhen::Restart && effectiveWhen(rowOf("vrr"), none_live) == SettingWhen::Restart && effectiveWhen(rowOf("rate"), all_live) == SettingWhen::Now && effectiveWhen(rowOf("vrr"), all_live) == SettingWhen::Now);
+  CHECK(effectiveWhen(rowOf("rumble"), none_live) == SettingWhen::NextRace && effectiveWhen(rowOf("rumble"), all_live) == SettingWhen::Now);
+  CHECK(effectiveWhen(rowOf("draw_distance"), all_live) == SettingWhen::NextRace && effectiveWhen(rowOf("lighting"), all_live) == SettingWhen::NextRace && effectiveWhen(rowOf("ray_shadows"), all_live) == SettingWhen::NextRace);
+  CHECK(effectiveWhen(rowOf("threads"), all_live) == SettingWhen::NextLoad);
+  for (const char* key : {"anti_aliasing", "adapter", "frame_latency", "sound", "log_file"}) CHECK_WHY(effectiveWhen(rowOf(key), all_live) == SettingWhen::Restart, key);
+  for (const char* key : {"lighting", "ray_shadows", "ray_reflections"}) CHECK_WHY(rowOf(key).needsRayQueries, key);
+  CHECK(!rowOf("anti_aliasing").needsRayQueries && rowOf("anti_aliasing").values[2].onlyNvidia && !rowOf("anti_aliasing").values[0].onlyNvidia && !rowOf("anti_aliasing").values[1].onlyNvidia);
+  CHECK(rowOf("anti_aliasing").values[0].written == "off" && !read("anti_aliasing", "off").temporal && read("anti_aliasing", "taa").temporal);   // Off: no temporal resolve
+}
+
 void testSchema() {
   std::vector<IniProblem> problems;
   const IniDocument fresh = IniDocument::parse(defaultSettingsText(), problems);
@@ -108,9 +240,15 @@ void testSchema() {
   CHECK(got.settings.rate == RateChoice(0) && got.settings.threads == kAutomaticThreads);
   CHECK(got.problems.size() == 1 && got.problems[0].line == 5);
   CHECK(got.warnings.size() == 1 && got.warnings[0].line == 7);
-  for (const char* bad : {"[display]\nrate = 30\n", "[display]\nwindow_size = 0x10\n", "[display]\nvrr = maybe\n", "[game]\ncareer =\n"}) {
+  for (const char* bad : {"[display]\nrate = 30\n", "[display]\nwindow_size = 0x10\n", "[display]\nvrr = maybe\n", "[game]\ncareer =\n", "[display]\nfullscreen_resolution = 1920\n",
+                          "[display]\nfullscreen_resolution = 1920x0\n", "[display]\nfullscreen_resolution = native\n"}) {
     CHECK(readPlayerSettings(IniDocument::parse(bad, problems)).problems.size() == 1);
   }
+  // The full-screen resolution: the desktop's by default (written in a fresh file), a size, or the word back (any case).
+  CHECK(read.settings.fullScreenMode.desktop() && fresh.value("display", "fullscreen_resolution") == std::optional<std::string>("desktop"));
+  const SettingsRead mode = readPlayerSettings(IniDocument::parse("[display]\nfullscreen_resolution = 1600X900\n", problems));
+  CHECK(mode.problems.empty() && mode.settings.fullScreenMode == (FullScreenMode{1600, 900}) && !mode.settings.fullScreenMode.desktop());
+  CHECK(readPlayerSettings(IniDocument::parse("[display]\nfullscreen_resolution = Desktop\n", problems)).settings.fullScreenMode.desktop());
   // The rate's spellings, one parse for the ini and the command line (host/rate_choice.h): the digits, the word in any case; nothing else.
   for (const auto& [text, expected] : {std::pair<const char*, RateChoice>{"0", RateChoice()}, {"60", RateChoice(60)}, {"90", RateChoice(90)}, {"144", RateChoice(144)}, {"1000", RateChoice(1000)},
                                        {"uncapped", RateChoice::uncapped()}, {"Uncapped", RateChoice::uncapped()}}) {
@@ -278,12 +416,26 @@ void testOptionsOverIni() {
   CHECK(parse({"--draw-distance", "16"}, ini).ok() && parse({"--draw-distance", "16"}, ini).value.view.drawDistance == 16);
   CHECK(!parse({"--draw-distance", "17"}, ini).ok() && !parse({"--draw-distance", "far"}, ini).ok() && !parse({"--draw-distance"}, ini).ok());
   CHECK(!parse({"--cars-best-detail"}, ini).ok() && !parse({"--no-cars-best-detail"}, ini).ok());   // retired: cars are always at their best level
+  {   // anti_aliasing = off: the played run has no temporal resolve; --taa wins over it, and --no-taa over taa
+    PlayerSettings off = ini;
+    off.temporal = false;
+    CHECK(parse({}, off).ok() && !parse({}, off).value.temporal && parse({}, ini).value.temporal);
+    CHECK(parse({"--taa"}, off).ok() && parse({"--taa"}, off).value.temporal);
+    CHECK(parse({"--no-taa"}, ini).ok() && !parse({"--no-taa"}, ini).value.temporal);
+  }
   CHECK(parse({"--rear-mirror"}, PlayerSettings{}).value.view.rearMirror && !parse({}, PlayerSettings{}).value.view.rearMirror && !parse({"--rear-mirror", "--no-rear-mirror"}, ini).ok());
   auto gameLayout = parse({"--pad-layout", "game"}, ini);   // the command line wins over the ini's layout
   CHECK(gameLayout.ok() && gameLayout.value.padLayout == PadLayout::Game);
   CHECK(!parse({"--pad-layout", "triggers"}, ini).ok());
   CHECK(hand.ok() && hand.value.threads == 4 && hand.value.rate == RateChoice(144) && hand.value.vrr && !hand.value.fullScreen);
   CHECK(hand.ok() && hand.value.width == 1600 && hand.value.height == 900 && hand.value.adapter == "Radeon" && !hand.value.sound && !hand.value.rumble);
+  // The full-screen resolution is the ini's alone: a run played by hand takes it, with --size too (Alt+Enter can still make the window full screen); a run nobody plays keeps the desktop's.
+  PlayerSettings modeIni = ini;
+  modeIni.fullScreenMode = {1920, 1080};
+  CHECK(parse({}, modeIni).ok() && parse({}, modeIni).value.fullScreenMode == (FullScreenMode{1920, 1080}));
+  CHECK(parse({"--size", "800x600"}, modeIni).ok() && parse({"--size", "800x600"}, modeIni).value.fullScreenMode == (FullScreenMode{1920, 1080}));
+  const auto hiddenMode = parse({"--hidden", "--press", "start@10"}, modeIni);
+  CHECK(hiddenMode.ok() && hiddenMode.value.fullScreenMode.desktop());
   // The command line wins.
   auto over = parse({"--threads", "2", "--rate", "60", "--fullscreen", "--adapter", "RTX"}, ini);
   CHECK(over.ok() && over.value.threads == 2 && over.value.rate == RateChoice(60) && over.value.fullScreen && over.value.adapter == "RTX");
@@ -447,6 +599,8 @@ void testGraphics() {
   const SettingsRead on = readPlayerSettings(IniDocument::parse("[graphics]\nray_shadows = on\nray_reflections = ON\nanti_aliasing = DLAA\n", problems));
   CHECK(on.problems.empty() && on.settings.rayShadows && on.settings.rayReflections && on.settings.antiAliasing == AntiAliasing::Dlaa);
   CHECK(readPlayerSettings(IniDocument::parse("[graphics]\nanti_aliasing = fsr\nray_shadows = off\n", problems)).settings.antiAliasing == AntiAliasing::Fsr);
+  const SettingsRead aaOff = readPlayerSettings(IniDocument::parse("[graphics]\nanti_aliasing = OFF\n", problems));   // off: no temporal resolve, Taa kept as the anti-aliasing word
+  CHECK(aaOff.problems.empty() && !aaOff.settings.temporal && aaOff.settings.antiAliasing == AntiAliasing::Taa && defaults.settings.temporal);
   const SettingsRead bad = readPlayerSettings(IniDocument::parse("[graphics]\nray_shadows = sometimes\nanti_aliasing = dlss\n", problems));
   CHECK(bad.problems.size() == 2 && bad.problems[0].line == 2 && bad.problems[1].line == 3 && !bad.settings.rayShadows && bad.settings.antiAliasing == AntiAliasing::Taa);
   // [display] frame_latency: a fresh file says auto; auto, 1 and 2 read (in any case); anything else names its line and a repaired file sets it back to auto.
@@ -485,6 +639,38 @@ void testGraphics() {
   CHECK(only.ok() && !only.value.rayShadows && only.value.rayReflections && only.value.antiAliasing == AntiAliasing::Taa);
   CHECK(!parse({"--ray-shadows", "--no-ray-shadows"}, ini).ok() && !parse({"--no-ray-reflections", "--ray-reflections"}, ini).ok());
   CHECK(!parse({"--anti-aliasing", "dlss"}, ini).ok() && !parse({"--anti-aliasing"}, ini).ok());
+  {   // RT piece S: [graphics] lighting = game|rt and --rt-lighting / --no-rt-lighting, as the K9 keys
+    using kamata::render::Lighting;
+    CHECK(defaults.settings.lighting == Lighting::Game && fresh.value("graphics", "lighting") == std::optional<std::string>("game"));
+    CHECK(readPlayerSettings(IniDocument::parse("[graphics]\nlighting = RT\n", problems)).settings.lighting == Lighting::Rt);
+    CHECK(readPlayerSettings(IniDocument::parse("[graphics]\nlighting = game\n", problems)).settings.lighting == Lighting::Game);
+    for (const char* word : {"on", "ray traced", "", "1"}) {   // an unknown word names its line, keeps the default, and a repaired file sets it back to game
+      const SettingsRead refused = readPlayerSettings(IniDocument::parse(std::string("[graphics]\nlighting = ") + word + "\n", problems));
+      CHECK(refused.problems.size() == 1 && refused.problems[0].line == 2 && refused.settings.lighting == Lighting::Game);
+    }
+    CHECK(repairedSettings("[graphics]\nlighting = nice\n").value("graphics", "lighting") == std::optional<std::string>("game"));
+    IniDocument older = IniDocument::parse("[graphics]\nray_shadows = off\n", problems);
+    const std::vector<std::string> addedLighting = addMissingSettings(older);
+    CHECK(std::find(addedLighting.begin(), addedLighting.end(), "lighting") != addedLighting.end());
+    CHECK(RaceOptions{}.lighting == Lighting::Game && kamata::render::Settings{}.lighting == Lighting::Game && !PlayerSettings{}.rayShadows);
+
+    PlayerSettings rt = ini;
+    rt.lighting = Lighting::Rt;
+    auto byHand = parse({}, rt);   // a run played by hand takes the ini; the switches win over it, each way
+    CHECK(byHand.ok() && byHand.value.lighting == Lighting::Rt && carried(byHand.value).lighting == Lighting::Rt);
+    CHECK(parse({"--no-rt-lighting"}, rt).value.lighting == Lighting::Game);
+    CHECK(parse({"--rt-lighting"}, PlayerSettings{}).value.lighting == Lighting::Rt);
+    CHECK(!parse({"--rt-lighting", "--no-rt-lighting"}, rt).ok() && !parse({"--no-rt-lighting", "--rt-lighting"}, rt).ok());
+    const std::vector<std::vector<std::string_view>> nobodyPlays = {
+        {"--hidden", "--press", "start@10"}, {"--race", "--headless"}, {"--race", "--deterministic"}, {"--fast-forward"}, {"--race", "--shot", "5"}, {"--race", "--expect", "0123456789abcdef"}, {"--menus", "--shot", "3"}};
+    for (const auto& args : nobodyPlays) {   // every run nobody plays has the game's lighting whatever the ini says
+      const auto run = parse(args, rt);
+      CHECK(run.ok() && run.value.lighting == Lighting::Game && carried(run.value).lighting == Lighting::Game);
+    }
+    const auto tracedShot = parse({"--race", "--shot", "5", "--rt-lighting"}, rt);   // ...unless the switch is given
+    CHECK(tracedShot.ok() && tracedShot.value.lighting == Lighting::Rt && carried(tracedShot.value).lighting == Lighting::Rt);
+    CHECK(!parse({"--race", "--headless", "--rt-lighting"}, rt).ok());
+  }
   // The defaults of the options and the render settings are off and the own TAA.
   const RaceOptions plain;
   const kamata::render::Settings render;
@@ -548,6 +734,9 @@ int main(int argc, char** argv) {
   fs::remove_all(work, cleared);   // a run starts from an empty folder: what an earlier run left (a stale sweep, an old ini) must not decide this one
   fs::create_directories(work);
   testIniDocument();
+  testIniWriting(work);
+  testSettingsShown();
+  testSettingsRows();
   testSchema();
   testSettingsFile(work);
   testOptionsOverIni();

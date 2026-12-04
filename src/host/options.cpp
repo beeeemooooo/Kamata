@@ -30,6 +30,26 @@ bool parseSize(std::string_view text, std::uint32_t& width, std::uint32_t& heigh
   return true;
 }
 
+// "T:N" as two counts (a tick and a number of pictures).
+bool parseHoldPlan(std::string_view text, HoldPlan& plan) {
+  const std::size_t colon = text.find(':');
+  return colon != std::string_view::npos && parseCount(text.substr(0, colon), plan.tick) && parseCount(text.substr(colon + 1), plan.pictures);
+}
+
+// "T:N" or "T:N:PAGE" as counts (a tick, the pictures the menu is up for after its page turns, and the pages turned on).
+bool parseMenuPlan(std::string_view text, MenuPlan& plan) {
+  const std::size_t first = text.find(':');
+  if (first == std::string_view::npos) return false;
+  const std::size_t second = text.find(':', first + 1);
+  std::uint64_t pictures = 0, page = 0;
+  if (!parseCount(text.substr(0, first), plan.tick)) return false;
+  if (!parseCount(text.substr(first + 1, second == std::string_view::npos ? std::string_view::npos : second - first - 1), pictures) || pictures == 0) return false;
+  if (second != std::string_view::npos && (!parseCount(text.substr(second + 1), page) || page > 8)) return false;
+  plan.pictures = pictures;
+  plan.page = static_cast<std::uint32_t>(page);
+  return true;
+}
+
 // 16 hexadecimal digits, in either case, as the lower case a hash is written in.
 bool lowerHash(std::string_view text, std::string& out) {
   if (text.size() != 16) return false;
@@ -61,7 +81,7 @@ struct OptionTaken {
   std::string problem;
 };
 
-// K9's graphics switches (--ray-shadows, --no-ray-shadows, --ray-reflections, --no-ray-reflections, --anti-aliasing taa|dlaa|fsr). The opposite after a switch is refused as `setOnce` does.
+// K9's graphics switches (--ray-shadows, --no-ray-shadows, --ray-reflections, --no-ray-reflections, --rt-lighting, --no-rt-lighting, --anti-aliasing taa|dlaa|fsr). The opposite after a switch is refused as `setOnce` does.
 OptionTaken takeGraphicsSwitch(std::span<const std::string_view> args, std::size_t& i, RaceOptions& o, GivenOnCommandLine& given) {
   const std::string_view a = args[i];
   const auto onOff = [&](std::string_view on, std::string_view off, bool& field, bool& wasGiven) -> OptionTaken {
@@ -74,8 +94,22 @@ OptionTaken takeGraphicsSwitch(std::span<const std::string_view> args, std::size
   };
   if (OptionTaken s = onOff("--ray-shadows", "--no-ray-shadows", o.rayShadows, given.rayShadows); s.taken) return s;
   if (OptionTaken s = onOff("--ray-reflections", "--no-ray-reflections", o.rayReflections, given.rayReflections); s.taken) return s;
+  if (a == "--rt-lighting" || a == "--no-rt-lighting") {   // RT piece S: the ray-traced look
+    bool traced = o.lighting == render::Lighting::Rt;
+    const OptionTaken s = onOff("--rt-lighting", "--no-rt-lighting", traced, given.lighting);
+    if (s.problem.empty()) o.lighting = traced ? render::Lighting::Rt : render::Lighting::Game;
+    return s;
+  }
   if (a == "--dev-anti-aliasing") {   // a developer's switch (K9 V5): see RaceOptions::devAntiAliasing
     o.devAntiAliasing = true;
+    return {true, {}};
+  }
+  if (a == "--rt-debug") {   // RT M4: the material-class view as the shot's picture
+    if (i + 1 >= args.size() || args[i + 1] != "materials") return {true, "the value of --rt-debug is materials"};
+    o.rtDebugMaterials = true;
+    o.rayShadows = true;   // (the view traces the ray-traced world, which only a ray-tracing switch builds)
+    given.rayShadows = true;
+    ++i;
     return {true, {}};
   }
   if (a == "--dev-stencil-ref") {   // a developer's switch (K10 draw steps): see RaceOptions::devStencilRef
@@ -107,7 +141,8 @@ OptionTaken takeGraphicsSwitch(std::span<const std::string_view> args, std::size
 // enters it only by its own switches, so --anti-aliasing is refused there; a run with no device has nothing to trace.
 std::string graphicsRefusal(const RaceOptions& o) {
   if (o.antiAliasing != render::AntiAliasing::Taa && !o.vendorAntiAliasingAllowed()) return "--anti-aliasing dlaa and fsr are for a run played by hand: --headless, --deterministic, --shot, --hidden, --fast-forward and --expect draw with the own TAA (a developer's --dev-anti-aliasing allows them in --deterministic, --shot, --hidden and --expect)";
-  if ((o.rayShadows || o.rayReflections) && o.headless) return "--ray-shadows and --ray-reflections need a device, and --headless makes none";
+  if ((o.rayShadows || o.rayReflections || o.lighting == render::Lighting::Rt) && o.headless) return "--ray-shadows, --ray-reflections and --rt-lighting need a device, and --headless makes none";
+  if (o.rtDebugMaterials && (!o.shot || o.menus)) return "--rt-debug materials is an option of a race's --shot (the picture is the view's)";
   if (o.devStencilRef != StencilRefChoice::Auto && o.headless) return "--dev-stencil-ref needs a device, and --headless makes none";
   if (o.devStencilRef == StencilRefChoice::On && (o.debug || o.gpuValidation)) return "--dev-stencil-ref on does not go with --debug or --gpu-validation: on a device that refuses the shader the debug layer reports the refusal and ends the run at the first submit, before the fallback can take over";
   return {};
@@ -128,6 +163,12 @@ std::string devWinRefusal(const RaceOptions& o) {
   return {};
 }
 
+// The two checks of the windowed run that act once, through the run's per-picture call, are not given together. Empty: they are not.
+std::string perPictureRefusal(const RaceOptions& o) {
+  if (o.liveRateAt && o.removeDeviceAt) return "--live-rate and --remove-device-at are checks of the windowed run that are not given together";
+  return {};
+}
+
 // What the windowed run's options do not go with `--headless` (no window, no device, no frames). Empty: none.
 std::string headlessRefusal(const RaceOptions& o) {
   if (!o.headless) return {};
@@ -136,6 +177,9 @@ std::string headlessRefusal(const RaceOptions& o) {
   if (!o.frameLog.empty()) return "--frame-log is an option of the windowed run, and --headless makes no frames to log";
   if (o.resizeAt.has_value()) return "--resize-at is an option of the windowed run, and --headless makes no window";
   if (o.removeDeviceAt.has_value()) return "--remove-device-at is an option of the windowed run, and --headless makes no device";
+  if (o.settingsHold.has_value()) return "--settings-hold is an option of the windowed run, and --headless makes no pictures to hold";
+  if (o.settingsMenuAt.has_value()) return "--settings-menu-at is an option of the windowed and the deterministic run, and --headless makes no pictures to draw the menu on";
+  if (o.liveRateAt.has_value()) return "--live-rate is an option of the windowed run, and --headless makes no pictures to pace";
   if (o.vrr) return "--vrr is an option of the windowed run, and --headless makes no window";
   if (o.frameLatency.setting != FrameLatencySetting::Auto) return "--frame-latency is an option of the windowed run, and --headless makes no swap chain";
   if (o.sceneParts) return "--scene-parts is an option of the windowed and the deterministic run, and --headless makes no frames";
@@ -145,7 +189,7 @@ std::string headlessRefusal(const RaceOptions& o) {
 
 // The first refusal of the developer's options, the graphics switches and the options of the windowed run that do not go with --headless.
 std::string developerRefusal(const RaceOptions& o) {
-  for (const std::string& why : {fastForwardRefusal(o), devWinRefusal(o), graphicsRefusal(o), headlessRefusal(o)}) {
+  for (const std::string& why : {fastForwardRefusal(o), devWinRefusal(o), graphicsRefusal(o), perPictureRefusal(o), headlessRefusal(o)}) {
     if (!why.empty()) return why;
   }
   return {};
@@ -197,6 +241,22 @@ bool parseTickList(std::string_view value, std::vector<std::uint64_t>& list) {
     list.push_back(n);
     rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
   }
+  return true;
+}
+
+// "A-B" as two ticks, A not after B; false when it is not one.
+bool parseTickRange(std::string_view value, ShotRange& range) {
+  const std::size_t dash = value.find('-');
+  std::uint64_t first = 0, last = 0;
+  if (dash == std::string_view::npos || !parseCount(value.substr(0, dash), first) || !parseCount(value.substr(dash + 1), last) || first > last) return false;
+  range = {first, last};
+  return true;
+}
+
+// Whether every press of a script is the race's view button (the one press the `--race` run takes).
+bool onlyViewPresses(const std::vector<ScriptedPress>& script) {
+  for (const ScriptedPress& press : script)
+    if (press.button != ScriptedButton::View) return false;
   return true;
 }
 
@@ -272,6 +332,7 @@ OptionTaken takeRunOption(Argument& arg, LineState& s) {
   } else if (a == "--press") {
     if (!arg.hasValue) return missingValue(arg);
     if (!parsePress(value, o.script)) return refused("--press wants BUTTON@TICK (start, confirm, back, escape, up, down, left, right or square, and a flow tick): " + std::string(value));
+    if (o.script.back().button == ScriptedButton::View) return refused("--press view is the race's button, which the flow's screens ignore: it is --race-press view@T of --race");
     ++arg.i;
   } else if (a == "--deterministic") {
     o.deterministic = true;
@@ -280,9 +341,22 @@ OptionTaken takeRunOption(Argument& arg, LineState& s) {
     if (!parseCount(value, n)) return refused("the value of --shot is not a tick: " + std::string(value));
     o.shot = n;
     ++arg.i;
+  } else if (a == "--shot-range") {
+    if (!arg.hasValue) return missingValue(arg);
+    ShotRange range;
+    if (!parseTickRange(value, range)) return refused("the value of --shot-range is not A-B (two ticks, A not after B): " + std::string(value));
+    o.shotRange = range;
+    ++arg.i;
+  } else if (a == "--sound-out") {
+    if (!arg.hasValue) return missingValue(arg);
+    o.soundOut = std::string(value);
+    ++arg.i;
+  } else if (a == "--autodrive") {
+    o.autodrive = true;
   } else if (a == "--taa" || a == "--no-taa") {
     o.temporal = a == "--taa";
     s.temporalGiven = true;
+    s.given.temporal = true;
   } else if (a == "--check-inputs") {
     o.checkInputs = true;
   } else if (a == "--out") {
@@ -321,6 +395,27 @@ OptionTaken takeWindowOption(Argument& arg, LineState& s) {
     if (!arg.hasValue) return missingValue(arg);
     if (!parseCount(value, n)) return refused("the value of --remove-device-at is not a picture count: " + std::string(value));
     o.removeDeviceAt = n;
+    ++arg.i;
+  } else if (a == "--live-rate") {
+    if (!arg.hasValue) return missingValue(arg);
+    const std::size_t colon = value.find(':');
+    LiveRateAt at;
+    if (colon == std::string_view::npos || !parseCount(value.substr(0, colon), at.pictures) || !readRate(value.substr(colon + 1), at.rate)) {
+      return refused("--live-rate wants PICTURES:RATE (a picture count, then " + std::string(kRateProblem) + "): " + std::string(value));
+    }
+    o.liveRateAt = at;
+    ++arg.i;
+  } else if (a == "--settings-hold") {
+    if (!arg.hasValue) return missingValue(arg);
+    HoldPlan plan;
+    if (!parseHoldPlan(value, plan)) return refused("--settings-hold wants TICK:PICTURES (two counts: the tick the hold starts at, and how many pictures it lasts): " + std::string(value));
+    o.settingsHold = plan;
+    ++arg.i;
+  } else if (a == "--settings-menu-at") {
+    if (!arg.hasValue) return missingValue(arg);
+    MenuPlan plan;
+    if (!parseMenuPlan(value, plan)) return refused("--settings-menu-at wants TICK:PICTURES or TICK:PICTURES:PAGE (counts: the tick the menu opens at, at least one picture it is up for, and up to 8 pages turned on): " + std::string(value));
+    o.settingsMenuAt = plan;
     ++arg.i;
   } else if (a == "--hidden") {
     o.hidden = true;
@@ -466,12 +561,13 @@ OptionTaken takeOption(Argument& arg, LineState& s) {
 
 // What the menus' options do not go with, once the whole line is read. Empty: none.
 std::string menusOptionsRefusal(const RaceOptions& o, bool race) {
+  if (!race && (o.shotRange || !o.soundOut.empty() || o.autodrive)) return "--shot-range, --sound-out and --autodrive are options of --race";
   if (race && (o.jump || o.browse || !o.menuScreen.empty() || !o.save.empty() || o.logStates)) return "--browse, --screen, --jump, --save and --menus-states are options of the game's menus (the flow, and --menus --shot): not of --race";
   if (o.jump && (!o.menus || !o.shot || o.shotList.empty() || o.shotRace || o.shotAsync || o.shotTimes || !o.menuScreen.empty())) return "--jump goes with --menus --shot T --shots T1,T2,... (the results' ticks, or the turntable's frames) and not with --screen, --shot-race, --shot-async or --shot-times";
   if (!o.menus && (o.shotRace || !o.shotList.empty() || o.shotTimes || o.shotAsync)) return "--shots, --shot-times, --shot-async and --shot-race are options of --menus --shot";
   if ((o.shotTimes || o.shotAsync) && o.shotList.empty()) return "--shot-times and --shot-async go with --shots";
   if (!o.shotList.empty() && (!o.shot || o.shotRace)) return "--shots T1,T2,... goes with --shot T (T is the last tick run) and not with --shot-race";
-  if ((!o.raceShotList.empty() || !o.raceScript.empty()) && !o.shotRace) return "--race-shots and --race-press go with --menus --shot T --shot-race N (the race the menus chose, run through the player's race screen)";
+  if ((!o.raceShotList.empty() || (!o.raceScript.empty() && !(race && onlyViewPresses(o.raceScript)))) && !o.shotRace) return "--race-shots and --race-press go with --menus --shot T --shot-race N (the race the menus chose, run through the player's race screen); of --race, --race-press takes view@T only (the race's view button)";
   if (o.shotRace && !o.shot) return "--shot-race N needs --shot T (the menus' own tick budget: the race is the menus' choice)";
   if (o.menus && (race || o.headless || !o.replay.empty() || !o.expect.empty())) return "--menus is an option of the flow (the title's Start leads to the game's menus) and of --shot: not of --race, --headless, --expect or a replay";
   return {};
@@ -509,20 +605,25 @@ std::string raceChoiceRefusal(const RaceOptions& o, bool race) {
 
 // `--shot` is a deterministic run; what the deterministic run does not go with, and its own defaults (the game's screen size, the scene pass's own picture for a shot). Empty: none.
 std::string deterministicRefusal(RaceOptions& o, const LineState& s) {
-  if (o.shot) o.deterministic = true;
-  if (!o.deterministic && (!o.out.empty() || o.picturesPerTick)) return "--out and --pictures-per-tick are options of the deterministic run (--deterministic or --shot)";
-  if (o.checkInputs && !o.deterministic) return "--check-inputs is an option of the deterministic run (--deterministic or --shot)";
-  if (!o.shot && !o.out.empty()) return "--out names the file of a --shot";
+  if (o.shot && o.shotRange) return "--shot T and --shot-range A-B are two ways to ask for pictures: give one";
+  const bool pictures = o.shot || o.shotRange;   // the run that writes pictures
+  if (pictures) o.deterministic = true;
+  if (!o.deterministic && (!o.out.empty() || o.picturesPerTick)) return "--out and --pictures-per-tick are options of the deterministic run (--deterministic, --shot or --shot-range)";
+  if (o.checkInputs && !o.deterministic) return "--check-inputs is an option of the deterministic run (--deterministic, --shot or --shot-range)";
+  if (!o.soundOut.empty() && !o.deterministic) return "--sound-out is an option of the deterministic run (--deterministic, --shot or --shot-range)";
+  if (!pictures && !o.out.empty()) return "--out names the file of a --shot (the stem of the pictures of a --shot-range)";
   if (o.shot && o.maxTicks != UINT64_MAX) return "--shot T runs ticks 0 to T: it does not take --ticks";
+  if (o.shotRange && o.maxTicks != UINT64_MAX) return "--shot-range A-B runs ticks 0 to B: it does not take --ticks";
+  if ((o.autodrive || !o.viewPressTicks.empty()) && !o.deterministic && !o.headless) return "--autodrive and --race-press view@T are options of the deterministic run (--deterministic, --shot or --shot-range) and of --headless: not of a run played in a window";
   if (o.deterministic) {
     if (o.headless) return "--deterministic draws on a device, and --headless makes none";
-    if (o.hidden || !o.rate.isDisplay() || o.vrr || o.fastForward || !o.frameLog.empty() || o.resizeAt || o.removeDeviceAt) return "--hidden, --rate, --vrr, --fast-forward, --frame-log, --resize-at and --remove-device-at are options of the windowed run, and --deterministic makes no window";
+    if (o.hidden || !o.rate.isDisplay() || o.vrr || o.fastForward || !o.frameLog.empty() || o.resizeAt || o.removeDeviceAt || o.settingsHold || o.liveRateAt) return "--hidden, --rate, --vrr, --fast-forward, --frame-log, --resize-at, --remove-device-at, --settings-hold and --live-rate are options of the windowed run, and --deterministic makes no window";
     if (!s.sizeGiven) {
       o.width = 640;   // the game's own screen: what a Fukami frame is (K3 plan 3.8)
       o.height = 448;
     }
-    if (o.shot && o.out.empty()) o.out = "shot.png";
-    if (o.shot && !s.temporalGiven) o.temporal = false;   // a shot is the scene pass's own picture unless --taa asks for the resolve
+    if (pictures && o.out.empty()) o.out = "shot.png";   // (the stem of a range is "shot")
+    if (pictures && !s.temporalGiven) o.temporal = false;   // a shot is the scene pass's own picture unless --taa asks for the resolve
   }
   return {};
 }
@@ -562,6 +663,10 @@ core::Outcome<CommandLine> parseCommandLine(std::span<const std::string_view> ar
   if (const std::string why = menusOptionsRefusal(o, s.race); !why.empty()) return Result::failure(why);
   const bool menusShot = o.menus && (o.shot || o.deterministic);   // the menus alone on the deterministic run: the picture of the menus' tick T, whose pads are the --press script's
   if (const std::string why = flowRefusal(o, s.race, menusShot); !why.empty()) return Result::failure(why);
+  if (s.race) {   // --race-press on --race is the race's view button (menusOptionsRefusal let nothing else through)
+    for (const ScriptedPress& press : o.raceScript) o.viewPressTicks.push_back(press.tick);
+    o.raceScript.clear();
+  }
   if (const std::string why = raceChoiceRefusal(o, s.race); !why.empty()) return Result::failure(why);
   if (const std::string why = deterministicRefusal(o, s); !why.empty()) return Result::failure(why);
   if (!o.record.empty() && (o.headless || o.deterministic || !o.replay.empty())) return Result::failure("--record writes the pad samples of a race played in a window: it is not an option of --headless, --deterministic or a replay");
@@ -597,7 +702,8 @@ const char* raceUsage() {
          "  --mode <slug>, --reverse, --time-of-day day|evening|night, --laps N: the designed race is another mode (grand-prix, oval, duel, battle-royal, time-attack, free-run, trial-99, pac-man, two-players, two-players-cars), where its own screen allows each; --two-players is --mode two-players\n"
          "  the two-player race is a split screen: player 1 the arrows or WASD, Q and E the gears, a gamepad; player 2 I J K L, U and O the gears, P Start, or a second gamepad\n"
          "  --headless runs the race and builds its frames with no window or device; --expect makes the exit code say whether the replay hash is equal\n"
-         "  windowed run (no --headless): [--fullscreen|--windowed] [--hidden] [--rate N|uncapped] [--vrr] [--fast-forward] [--latency N] [--frame-latency N] [--scene-parts N] [--resize-at N WxH] [--remove-device-at N] [--frame-log file.csv] [--adapter name] [--debug] [--gpu-validation] [--debug-report] [--gpu-crash-report]\n"
+         "  windowed run (no --headless): [--fullscreen|--windowed] [--hidden] [--rate N|uncapped] [--vrr] [--fast-forward] [--latency N] [--frame-latency N] [--scene-parts N] [--resize-at N WxH] [--remove-device-at N] [--settings-hold TICK:PICTURES] [--settings-menu-at TICK:PICTURES[:PAGE]] [--frame-log file.csv] [--adapter name] [--debug] [--gpu-validation] [--debug-report] [--gpu-crash-report]\n"
+         "  the settings menu: Select on a gamepad or F1 opens it anywhere in a run played by hand (with --browse F1 stays the browser's), the game held behind it; it opens by itself at the first start. --settings-menu-at TICK:PICTURES[:PAGE] (a developer's option, windowed and deterministic runs) opens it at that tick for that many pictures, PAGE pages on, as Select and Back would; with --shot at the next tick it is the shot's picture; no replay or audio hash changes\n"
          "  a run played by hand covers the display (borderless full screen) unless --windowed, --size or --resize-at is given; Alt+Enter or F11 switches between full screen and a window while it runs\n"
          "  a window played by hand that has had the input focus and lost it suspends the run (nothing steps, no sound) until it is focused again; --no-focus-watch turns that off, and a run with --frame-log or --ticks never suspends\n"
          "  --hidden makes the window and never shows it; --rate N paces pictures on the program's own clock at N a second (60 to 1000) instead of the display's refresh (0: the display's); --rate uncapped draws as fast as the machine goes, tearing allowed (the game stays at 60 ticks a second)\n"
@@ -608,9 +714,16 @@ const char* raceUsage() {
          "  --rear-mirror, --no-rear-mirror: (developer, parked: docs/status/k8/rear-mirror.md) the one-player race's rear-view mirror in the view from the car, or none (the default)\n"
          "  --draw-distance N (0 to 16): the course blocks of N sections on each side of yours are drawn too, 0 is the game's; it is what the picture shows and changes nothing of the race or its hashes (win over kamata.ini)\n"
          "  --ray-shadows, --ray-reflections (and --no-ray-shadows, --no-ray-reflections): ray tracing on or off (K9; off by default; win over kamata.ini [graphics]). A run nobody plays (--deterministic, --shot, --hidden, --expect) ignores kamata.ini and has them off unless a switch says so\n"
+         "  --rt-lighting (and --no-rt-lighting): the ray-traced lighting look on or off (RT; game's own by default; needs ray queries, else the game's is used; it turns --ray-shadows on; wins over kamata.ini [graphics] lighting; a run nobody plays has it off unless the switch is given)\n"
+         "  --rt-debug materials (a developer's switch of a race's --shot, RT M4): the shot's picture is the ray tracer's material-class view, one colour per class, with its legend and the unclassified textures on stdout; it turns --ray-shadows on\n"
          "  --anti-aliasing taa|dlaa|fsr: the anti-aliasing of a run played by hand (kamata.ini anti_aliasing; wins over it); a run nobody plays always uses taa\n"
          "  deterministic run (a device, no window):--deterministic [--pictures-per-tick N] [--check-inputs] [--taa|--no-taa] [--adapter name] [--debug], and --shot T [--out file.png] (implies it): draws the whole race on a counter clock\n"
          "  into an offscreen 640x448 target (--size changes it) and writes the last picture of tick T\n"
+         "  recording options of the deterministic run, for footage (ours, developer only, --race only; a run that does not use them is what it was):\n"
+         "  --autodrive: the game's own autopilot drives the player's car with full throttle (the oracle's autodrive); only in the deterministic run (--deterministic, --shot, --shot-range) and --headless, not in a window; refused with --record, which could not reproduce it\n"
+         "  --race-press view@T (repeatable; the same two runs as --autodrive): the race's view button pressed at race tick T, refused past the run's last tick and in the two-player race, in the designed race's idle pads and over a replay's pads; one press toggles the race camera 0 <-> 1 (the chase camera); T counts from the race's first tick, the race-start flyover's 720 ticks included, and a press during the flyover (the game's mode 0) does nothing (a warning): press after it (about tick 800)\n"
+         "  --shot-range A-B (implies --deterministic; not with --shot or --ticks): the last picture of every tick A to B, both included, to <--out stem>-<tick in 6 digits>.png (--out defaults to shot.png: the stem is shot), the run stopping after B; a tick with no camera is written black and said once\n"
+         "  --sound-out file.wav (needs the deterministic run): the race's mixed sound of every tick the run ran, 16-bit stereo at 48 kHz; the sample count and the file are printed\n"
          "  the flow's title Start leads to the game's menus (behind their \"Now Loading\" entry, loaded in the background from the entry's first tick), as far as they are ported (an unported screen says so and the main menu returns); --menus is accepted there and changes nothing; --browse adds the screen browser (F1 and F2 the screen before and after,\n"
          "  F3 hold, F4 one tick, F5 enter again, an overlay line with the group, screen, state and the counts), --screen <name> starts in that screen, --jump ") + menuJumpNames("|") + std::string(" draws a menus' picture with no race (with --menus --shot T --shots ...: the Grand Prix points page, the Duel winner (and against the fifth opponent), a lost Duel's page, the Eat It and 99 Trial trophies, NEXT the Cross of --press; the status report's turntable, car 0 or engine 0, at the --shots car or engine frames), --save <file> shows the career in a Kamata career file (kamatatool save-presets makes three); --menus --shot T [--out file.png]\n"
          "  [--size WxH] [--press BUTTON@TICK]... draws the menus alone: their tick T (0 is the first), pads from the --press script, one tick at a time on the deterministic run\n"
@@ -622,8 +735,10 @@ const char* raceUsage() {
          "  --latency N sets the refresh periods the compositor holds a picture (default 2, measured): only the frame log's predicted display time follows it\n"
          "  --frame-latency N (1 or 2; wins over kamata.ini's frame_latency; default auto: 2 under Wine or Proton, 1 on Windows) is how many pictures the CPU may be ahead of the display: 2 lets the next picture's CPU work overlap this one's GPU work, at up to one picture more of input latency\n"
          "  --fast-forward (a developer's option, not for play) runs a tick a picture as fast as the machine goes, no display sync and no sound, to reproduce long flows in a fraction of the time; not with --rate, --vrr (kamata.ini's are not applied) or --record\n"
+         "  --settings-hold TICK:PICTURES (a developer's option, not for play, windowed run only) holds the run as the settings menu will, at that tick (the flow's, as --press counts them; with --race the race's own) for that many pictures: nothing steps, the sound and the controller's rumble stop, the last picture is drawn again; no replay or audio hash changes\n"
+         "  --live-rate PICTURES:RATE (a developer's option, not for play, windowed run only) changes the rate once, after that many pictures, as the settings menu will (the display's own is 0; the pacing is chosen again and the presenter re-armed, the 60 ticks a second unchanged)\n"
          "  --scene-parts N (K10 deck pacing) records a picture's scene pass in at most N command lists, each submitted as soon as it is recorded, so the GPU starts while the CPU records the rest; a picture with few draws takes fewer, 0 or 1 is today's one list; the picture is the same (default 3)\n"
-         "  --vrr presents with tearing allowed on the program's own clock for a variable-refresh panel (the rate, else the compositor's period, is the top of its range)\n"
+         "  --vrr is for a variable-refresh panel: pictures as fast as the machine draws them, presented with tearing allowed, capped at 97 % of the panel's top rate (an explicit --rate N is the top of its range instead)\n"
          "  --dev-win-key (a developer's option, not for play, off unless given): F9 in a race ends it at once as a win in first place (Grand Prix, Duel, Battle Royal, Time Attack), and the results, records, points, unlocks and ending go as for a real win;\n"
          "  the race is not recorded; refused in Free Run, the 99 trial, the two-player race and Pac-Man; with a window only (docs/status/k8/v8-dev-win.md)\n"
          "  exit codes: 0 ran (and equal when expected), 1 a different hash or a refusal by the simulation, 2 an error (usage, disc, replay, load)\n");

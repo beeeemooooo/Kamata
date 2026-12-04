@@ -44,11 +44,13 @@ class Loop {
       if (idled) loop_.pacer.resume();   // the pause is not the pacer's time: the first picture after it steps one tick, no more
       idled = false;
       if (window == Beat::Ended) break;
+      const bool held = updateHold();
       render::FrameTiming timing;
       {
         KAMATA_ZONE("wait for the picture");
         timing = loop_.pacer.beginFrame();
       }
+      holdTiming(held, timing);
       const core::Nanoseconds begin = loop_.clock.now();
       const Beat stepped = stepTicks(timing.ticks);
       if (stepped == Beat::Failed) return Result::failure(error_);
@@ -112,6 +114,28 @@ class Loop {
       ++totals_.resizes;
     }
     return Beat::Go;
+  }
+
+  // The hold's state for this picture (`RunHold`), as the host's pump left it: the host is told when it changes, and a release re-bases the pacer as a pause does (the time held is not the pacer's: the
+  // first picture after it steps one tick, no more).
+  bool updateHold() {
+    const bool held = loop_.hold != nullptr && loop_.hold->held();
+    if (held == wasHeld_) return held;
+    wasHeld_ = held;
+    loop_.host.hold(held);
+    if (!held) loop_.pacer.resume();
+    return held;
+  }
+
+  // A held picture steps no tick (the pacer's ticks are dropped, and the re-base on release forgets them) and is the last picture's scene again, at the interpolation that picture had; any other picture's timing is kept
+  // for the held ones after it.
+  void holdTiming(bool held, render::FrameTiming& timing) {
+    if (held) {
+      timing.ticks = 0;
+      timing.alpha = lastAlpha_;
+    } else {
+      lastAlpha_ = timing.alpha;
+    }
   }
 
   // The ticks of this picture, when it has some (one, or more only for a pacing that catches up the ticks of pictures the display could not show): each the screen in front's, or the race's, decided afresh since
@@ -179,6 +203,18 @@ class Loop {
 
   // The picture of the iteration: the screen in front's own (no scene, no HUD), a race in front (the demo's, the player's: a frame of its own scene, in its own builder), or the loop's own race.
   core::Outcome<Picture> drawPicture(const render::FrameTiming& timing) {
+    core::Outcome<Picture> drawn = drawScene(timing);
+    if (!drawn.ok() || loop_.overlay == nullptr) return drawn;
+    const std::optional<OverlayPicture> page = loop_.overlay->overlay();   // the settings menu, over whichever path drew the picture
+    if (!page) return drawn;
+    KAMATA_ZONE("draw the settings menu");
+    const core::Outcome<std::uint64_t> fence = loop_.sink.drawOverlay(*page);
+    if (!fence.ok()) return core::Outcome<Picture>::failure(fence.error);
+    drawn.value.fence = fence.value;
+    return drawn;
+  }
+
+  core::Outcome<Picture> drawScene(const render::FrameTiming& timing) {
     if (const std::optional<ScreenPicture> screen = loop_.lead != nullptr ? loop_.lead->picture() : std::nullopt) return drawScreenPicture(*screen, timing);
     if (const std::optional<RacePicture> race = loop_.lead != nullptr ? loop_.lead->race() : std::nullopt) return drawRaceInFront(*race, timing);
     return drawOwnRace(timing);
@@ -233,8 +269,15 @@ class Loop {
     } else if (event.kind == render::PacingEventKind::MultipleBelieved) {
       std::printf("pacing: the pictures are shown every %lld ns, whole periods of the %lld ns the compositor reports: believed (the GPU is the limit, or the compositor reports a multiple of the display's rate)\n",
                   static_cast<long long>(event.measured), static_cast<long long>(event.reported));
+    } else if (event.kind == render::PacingEventKind::SteppedDown) {
+      std::printf("pacing: the pictures miss flips at %lld a second, stepped to %lld (the game still runs 60 ticks a second; back up when the GPU has room)\n", hertz(event.reported), hertz(event.measured));
+    } else if (event.kind == render::PacingEventKind::SteppedUp) {
+      std::printf("pacing: the GPU has room at %lld a second again, stepped back up to %lld\n", hertz(event.reported), hertz(event.measured));
     }
   }
+
+  // A picture period in whole pictures a second (rounded).
+  static long long hertz(core::Nanoseconds period) { return period > 0 ? static_cast<long long>((render::kNanosecondsPerSecond + period / 2) / period) : 0; }
 
   // The picture's row in the frame log, and the totals.
   void record(const render::FrameTiming& timing, core::Nanoseconds start, core::Nanoseconds spent, const Picture& picture) {
@@ -262,6 +305,8 @@ class Loop {
   const RaceLoop& loop_;
   LoopTotals totals_;
   std::uint32_t renderWidth_ = 0, renderHeight_ = 0;
+  bool wasHeld_ = false;       // the hold's state at the last picture (the host is told when it changes)
+  float lastAlpha_ = 1.0f;     // the interpolation of the last picture that was not held
   std::string error_;
 };
 

@@ -22,8 +22,8 @@
 #define KAMATA_HEAP_SPACE_StructUint4 7          // StructuredBuffer<uint4>
 #define KAMATA_HEAP_SPACE_StructFloat 8          // StructuredBuffer<float>
 #define KAMATA_HEAP_SPACE_StructFloat4 9         // StructuredBuffer<float4>
-// StructuredBuffer<T> of a struct the shader declares (the name is the struct's). RtProbeGpu, RtLightGpu and RwRtProbeGpu (24) are used by shaders of the
-// main branch only: kept here so the numbers are the same on both lines of the code.
+// StructuredBuffer<T> of a struct the shader declares (the name is the struct's). Space 25 is taken on the release/1.0 line (RtLight, the
+// 1.0 ray-traced lights shader's own struct): leave it unused here so a space number means the same on both lines of the code.
 #define KAMATA_HEAP_SPACE_MaterialGpu 10
 #define KAMATA_HEAP_SPACE_RtRowGpu 11
 #define KAMATA_HEAP_SPACE_LitGpu 12
@@ -35,7 +35,6 @@
 #define KAMATA_HEAP_SPACE_RtLightGpu 18
 #define KAMATA_HEAP_SPACE_RtShadeGpu 19
 #define KAMATA_HEAP_SPACE_DrawData 20
-#define KAMATA_HEAP_SPACE_RtLight 25             // rt_lights.hlsl's own `Light` struct (numbered after the UAV spaces; not on main)
 
 // ---- UAV spaces (u0 in the space) ------------------------------------------------------------------------------------------------
 #define KAMATA_HEAP_SPACE_RwTex2DFloat4 21       // RWTexture2D<float4>
@@ -47,5 +46,5 @@
 #define KAMATA_HEAP_SRV_SPACES(X)                                                                                                   \
     X(Tex2DFloat4) X(Tex2DFloat) X(Tex2DFloat2) X(ByteBuffer) X(Tlas) X(StructUint) X(StructUint4) X(StructFloat) X(StructFloat4)  \
     X(MaterialGpu) X(RtRowGpu) X(LitGpu) X(RtProbeGpu) X(TransformGpu) X(CharacterVertexGpu) X(InstanceData) X(RtInfoGpu)         \
-    X(RtLightGpu) X(RtShadeGpu) X(DrawData) X(RtLight)
+    X(RtLightGpu) X(RtShadeGpu) X(DrawData)
 #define KAMATA_HEAP_UAV_SPACES(X) X(RwTex2DFloat4) X(RwByteBuffer) X(RwStructUint) X(RwRtProbeGpu)

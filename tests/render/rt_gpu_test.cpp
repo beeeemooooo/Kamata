@@ -230,6 +230,28 @@ int runOn(std::size_t adapter) {
     }
     CHECK(submits(*device, executor, stream, targets, 1));   // the other unit has its own structure and picture
 
+    {   // RT M4: the Classes view. Without a palette a hit is olive (no data); with one it is the material's colour (red here), dimmed by at most the distance cue (35 %); a miss is as before.
+      const auto hitAndMiss = [&](std::uint8_t (&hit)[3], std::uint8_t (&miss)[3]) {
+        CHECK(submits(*device, executor, stream, targets));
+        const std::shared_ptr<rhi::Texture> classes = executor.rayTracingDebugPicture();
+        CHECK(classes != nullptr);
+        if (classes == nullptr) return;
+        const std::vector<std::uint8_t> image = readTexture(*device, *classes);
+        for (int c = 0; c < 3; ++c) {
+          hit[c] = image[(std::size_t{8} * kSize + 8) * 4 + static_cast<std::size_t>(c)];
+          miss[c] = image[static_cast<std::size_t>(c)];
+        }
+      };
+      std::uint8_t hit[3] = {}, miss[3] = {};
+      executor.setRayTracingDebug(RtDebugView::Classes);
+      hitAndMiss(hit, miss);
+      CHECK(hit[0] == 128 && hit[1] == 128 && hit[2] == 0 && miss[0] == 5 && miss[1] == 5 && miss[2] == 15);   // olive, undimmed
+      executor.setRayTracingDebug(RtDebugView::Classes, std::vector<std::uint32_t>(scene.materials.size(), 0xFF0000FFu));   // RGBA8: red
+      hitAndMiss(hit, miss);
+      CHECK(hit[0] >= 160 && hit[1] == 0 && hit[2] == 0 && miss[0] == 5 && miss[2] == 15);
+      executor.setRayTracingDebug(RtDebugView::Instance);
+    }
+
     // Replacing the world under frames in flight: the old one is retired, the new one is whole.
     executor.enableRayTracing(scene, RtOptions{true, 1});
     CHECK(submits(*device, executor, stream, targets));

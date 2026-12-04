@@ -26,6 +26,10 @@
 #include "host/file_bytes.h"
 #include "host/frame_builder.h"
 #include "host/options.h"
+#include "host/prepared_race.h"
+#include "host/picture_series.h"
+#include "host/shot_range.h"
+#include "host/view_presses.h"
 #include "host/race_modes.h"
 #include "host/pacing_choice.h"
 #include "host/race_command.h"
@@ -78,6 +82,14 @@ static void theCommandLineIsRead() {
   CHECK(resized.resizeAt && resized.resizeAt->afterPictures == 30 && resized.resizeAt->width == 800 && resized.resizeAt->height == 600 && !plain.resizeAt);
   // --remove-device-at N (the developer's test of the device-lost path): a picture count, 0 included.
   CHECK(parsed({"--race", "--remove-device-at", "30"}).removeDeviceAt == 30u && parsed({"--race", "--remove-device-at", "0"}).removeDeviceAt == 0u && !plain.removeDeviceAt);
+  // --settings-hold T:N (the developer's hold of the windowed run, settings plan S1): a tick and a count of pictures, 0 included.
+  const host::RaceOptions held = parsed({"--race", "--settings-hold", "120:600"});
+  CHECK(held.settingsHold && held.settingsHold->tick == 120 && held.settingsHold->pictures == 600 && !plain.settingsHold);
+  CHECK(parsed({"--race", "--settings-hold", "0:0"}).settingsHold.has_value());
+  // --live-rate P:RATE (the developer's check of the live rate change, S1b): a picture count and a rate as --rate spells it.
+  const host::RaceOptions liveRate = parsed({"--race", "--live-rate", "100:120"});
+  CHECK(liveRate.liveRateAt && liveRate.liveRateAt->pictures == 100 && liveRate.liveRateAt->rate == host::RateChoice(120) && !plain.liveRateAt);
+  CHECK(parsed({"--race", "--live-rate", "5:uncapped"}).liveRateAt->rate.isUncapped() && parsed({"--race", "--live-rate", "5:0"}).liveRateAt->rate.isDisplay());
   // --scene-parts N (K10 deck pacing): none given is the renderer's default; 0 to 8 is taken, the windowed and the deterministic run have it.
   CHECK(!plain.sceneParts && parsed({"--race", "--scene-parts", "3"}).sceneParts == 3u && parsed({"--race", "--scene-parts", "0"}).sceneParts == 0u && parsed({"--race", "--deterministic", "--scene-parts", "1"}).sceneParts == 1u);
   // The replay may come before or after the options.
@@ -114,6 +126,79 @@ static void theScriptHoldsEachPressForAFewTicks() {
   const host::ControlState escape = host::scriptedControls(script, 21);
   CHECK(escape.escape && escape.back && !escape.start && !host::scriptedControls(script, 20 + host::kPressTicks).escape);
   CHECK(host::scriptedButtonOf("confirm") == host::ScriptedButton::Confirm && !host::scriptedButtonOf("jump"));
+  // The race's view button (ours, `--race-press view@T`): the controls' Triangle for the same few ticks, and nothing else of the controls.
+  const std::vector<host::ScriptedPress> view = {{host::ScriptedButton::View, 60}};
+  CHECK(host::scriptedButtonOf("view") == host::ScriptedButton::View && !host::scriptedControls(view, 59).triangle && host::scriptedControls(view, 60).triangle &&
+        host::scriptedControls(view, 59 + host::kPressTicks).triangle && !host::scriptedControls(view, 60 + host::kPressTicks).triangle && !host::scriptedControls(view, 60).start);
+}
+
+// The recording options of the deterministic run (ours): the command lines that are accepted and what they set, and the combinations that are refused.
+static void theRecordingOptionsAreReadAndTheirCombinationsChecked() {
+  const host::RaceOptions plain = parsed({"--race"});
+  CHECK(!plain.autodrive && !plain.shotRange && plain.soundOut.empty() && plain.raceScript.empty() && plain.viewPressTicks.empty());
+  // --autodrive and --race-press view@T: the deterministic run and the headless run only.
+  CHECK(parsed({"--race", "--headless", "--autodrive"}).autodrive && parsed({"--race", "--deterministic", "--autodrive"}).autodrive && parsed({"--race", "a.krpl", "--headless", "--autodrive"}).autodrive &&
+        parsed({"--race", "--shot", "5", "--autodrive"}).autodrive && parsed({"--race", "--shot-range", "1-2", "--autodrive"}).autodrive);
+  // --race-press view@T on --race: the race's tick T; any number of them.
+  const host::RaceOptions viewed = parsed({"--race", "--headless", "--race-press", "view@60", "--race-press", "view@600"});
+  CHECK(viewed.viewPressTicks == std::vector<std::uint64_t>({60, 600}) && viewed.raceScript.empty() && !viewed.flow && parsed({"--race", "--shot", "700", "--race-press", "view@5"}).viewPressTicks.size() == 1);
+  // --shot-range A-B implies the deterministic run, as --shot does: the game's own screen, the file's stem, the scene pass's own picture unless --taa asks.
+  const host::RaceOptions range = parsed({"--race", "--shot-range", "1200-1800"});
+  CHECK(range.deterministic && range.shotRange && range.shotRange->first == 1200 && range.shotRange->last == 1800 && !range.shot && range.out == "shot.png" && range.width == 640 && range.height == 448 && !range.temporal);
+  CHECK(parsed({"--race", "--shot-range", "7-7"}).shotRange->last == 7 && parsed({"--race", "--shot-range", "0-2", "--taa"}).temporal && parsed({"--race", "--shot-range", "0-2", "--out", "s\\n.png"}).out == "s\\n.png");
+  CHECK(parsed({"--race", "--shot-range", "0-2", "--pictures-per-tick", "2", "--check-inputs"}).picturesPerTick == 2u);
+  // --sound-out goes with the deterministic run, which --shot-range and --shot imply.
+  CHECK(parsed({"--race", "--deterministic", "--sound-out", "a.wav"}).soundOut == "a.wav" && parsed({"--race", "--shot-range", "0-2", "--sound-out", "a.wav"}).soundOut == "a.wav" &&
+        parsed({"--race", "--shot", "2", "--sound-out", "a.wav"}).soundOut == "a.wav");
+  // The trailer's command line, whole.
+  const host::RaceOptions trailer = parsed({"--race", "--mode", "grand-prix", "--time-of-day", "night", "--autodrive", "--race-press", "view@60", "--shot-range", "1200-1800", "--size", "2560x1440", "--taa", "--ray-shadows",
+                                            "--ray-reflections", "--out", "shots\\night", "--sound-out", "shots\\night.wav", "--disc", "d"});
+  CHECK(trailer.autodrive && trailer.deterministic && trailer.shotRange->last == 1800 && trailer.viewPressTicks == std::vector<std::uint64_t>({60}) && trailer.raceScript.empty() && trailer.width == 2560 && trailer.height == 1440 && trailer.temporal && trailer.rayShadows && trailer.rayReflections &&
+        trailer.out == "shots\\night" && trailer.soundOut == "shots\\night.wav" && trailer.timeOfDay == 2 && trailer.disc == "d");
+
+  const auto refusal = [](std::vector<std::string_view> args, const char* mention) {
+    const auto options = host::parseRaceOptions(args);
+    CHECK(!options.ok());
+    CHECK(options.error.find(mention) != std::string::npos);
+  };
+  refusal({"--autodrive"}, "--autodrive");                                     // the flow has no autopilot to ask for
+  refusal({"--race", "--autodrive"}, "--autodrive");                           // a run played in a window is not a run for footage
+  refusal({"--race", "--hidden", "--autodrive"}, "--autodrive");
+  refusal({"--race", "--race-press", "view@900"}, "--race-press");
+  refusal({"--race", "--hidden", "--race-press", "view@900"}, "--race-press");
+  refusal({"--hidden", "--press", "view@900"}, "--press");                     // the flow's screens ignore the view button
+  refusal({"--shot-range", "1-2"}, "--shot-range");                            // an option of --race
+  refusal({"--sound-out", "a.wav"}, "--sound-out");
+  refusal({"--menus", "--shot", "5", "--shot-range", "1-2"}, "--shot-range");
+  refusal({"--race", "--shot", "5", "--shot-range", "1-2"}, "--shot-range");   // two ways to ask for pictures
+  refusal({"--race", "--shot-range", "5-3"}, "--shot-range");                  // A after B
+  refusal({"--race", "--shot-range", "5"}, "--shot-range");
+  refusal({"--race", "--shot-range", "a-3"}, "--shot-range");
+  refusal({"--race", "--shot-range"}, "--shot-range");                         // a value missing
+  refusal({"--race", "--shot-range", "1-2", "--ticks", "10"}, "--ticks");
+  refusal({"--race", "--headless", "--shot-range", "1-2"}, "--headless");
+  refusal({"--race", "--shot-range", "1-2", "--fullscreen"}, "--fullscreen");
+  refusal({"--race", "--sound-out", "a.wav"}, "--sound-out");                  // the windowed run plays its sound: no file
+  refusal({"--race", "--headless", "--sound-out", "a.wav"}, "--sound-out");
+  refusal({"--race", "--sound-out"}, "--sound-out");
+  refusal({"--race", "--race-press", "start@60"}, "--race-press");             // the menus' buttons are of the menus' shot-race
+  refusal({"--race", "--race-press", "view@60", "--race-press", "down@70"}, "--race-press");
+  refusal({"--race", "--race-press", "view"}, "--race-press");
+  refusal({"--race-press", "view@60"}, "--race-press");                        // and the flow has no race tick
+  refusal({"--race", "--race-shots", "5"}, "--race-shots");
+  // --autodrive with --record is refused where the camera cycle is (a recorded race would not reproduce without the autopilot); the options alone are fine.
+  // (a windowed --autodrive is refused by the parser already; the check is the second guard, with the recordings' plan beside it, on one predicate.)
+  host::RaceOptions both;
+  both.autodrive = true;
+  both.record = "r.krpl";
+  CHECK(!both.padsReproduceRace() && !host::checkDebugOptions(both).ok() && host::checkDebugOptions(both).error.find("--autodrive") != std::string::npos);
+  both.record.clear();
+  CHECK(host::checkDebugOptions(both).ok());
+  host::RaceOptions cycled;
+  cycled.debugCameraCycle = true;
+  CHECK(!cycled.padsReproduceRace() && host::RaceOptions{}.padsReproduceRace() && host::checkDebugOptions(cycled).ok());
+  cycled.record = "r.krpl";
+  CHECK(!host::checkDebugOptions(cycled).ok() && host::checkDebugOptions(cycled).error.find("KAMATA_DEBUG_CAMERA_CYCLE") != std::string::npos);
 }
 
 static void theStandingsJumpIsAcceptedWithItsShots() {
@@ -153,6 +238,17 @@ static void aBadCommandLineIsRefusedAndNamed() {
   refusal({"--race", "--remove-device-at", "soon"}, "--remove-device-at");         // not a count
   refusal({"--race", "--headless", "--remove-device-at", "3"}, "--remove-device-at");   // no device to remove
   refusal({"--race", "--deterministic", "--remove-device-at", "3"}, "--remove-device-at");   // no window to pace
+  refusal({"--race", "--live-rate"}, "--live-rate");                            // no value
+  refusal({"--race", "--live-rate", "100"}, "--live-rate");                     // no rate
+  refusal({"--race", "--live-rate", "100:30"}, "--live-rate");                  // not a rate
+  refusal({"--race", "--headless", "--live-rate", "3:120"}, "--live-rate");     // no pictures to pace
+  refusal({"--race", "--deterministic", "--live-rate", "3:120"}, "--live-rate");   // no window to pace
+  refusal({"--race", "--live-rate", "3:120", "--remove-device-at", "9"}, "--live-rate");   // one per-picture check at a time
+  refusal({"--race", "--settings-hold"}, "--settings-hold");                    // no value
+  refusal({"--race", "--settings-hold", "60"}, "--settings-hold");              // no count of pictures
+  refusal({"--race", "--settings-hold", "60:soon"}, "--settings-hold");         // not a count
+  refusal({"--race", "--headless", "--settings-hold", "60:3"}, "--settings-hold");        // no pictures to hold
+  refusal({"--race", "--deterministic", "--settings-hold", "60:3"}, "--settings-hold");   // no window to pace
   CHECK(parsed({"--race"}).sceneMinWeight == 400u && parsed({"--race", "--scene-part-weight", "20"}).sceneMinWeight == 20u);
   refusal({"--race", "--scene-part-weight", "0"}, "--scene-part-weight");
   refusal({"--race", "--scene-parts"}, "--scene-parts");                  // no value
@@ -321,6 +417,70 @@ static host::RaceSource sourceOf(const core::Replay& r, const char* name) {
   CHECK(source.ok());
   std::filesystem::remove(path);
   return source.value;
+}
+
+// `--shot-range`'s pick of the pictures to write (host/shot_range.h) and their names (host/picture_series.h): the last picture of every tick of the range, whatever the pictures to a tick.
+static void theRangeNamesTheLastPictureOfEachTickAndTheirFiles() {
+  // One picture to a tick: the picture drawn after T + 1 ticks is tick T's.
+  host::RangePictures one({2, 4}, 1);
+  CHECK(!one.onPicture(0) && !one.onPicture(1) && !one.onPicture(2) && one.onPicture(3) == 2u && one.onPicture(4) == 3u && one.onPicture(5) == 4u && !one.onPicture(6) && !one.onPicture(7));
+  // Tick 0 and a range of one tick.
+  host::RangePictures first({0, 0}, 1);
+  CHECK(first.onPicture(1) == 0u && !first.onPicture(2));
+  // Two pictures to a tick: the second of each, once; the first of a tick is not written.
+  host::RangePictures two({1, 2}, 2);
+  CHECK(!two.onPicture(1) && !two.onPicture(1) && !two.onPicture(2) && two.onPicture(2) == 1u && !two.onPicture(3) && two.onPicture(3) == 2u && !two.onPicture(4) && !two.onPicture(4));
+  host::RangePictures four({0, 0}, 4);
+  CHECK(!four.onPicture(1) && !four.onPicture(1) && !four.onPicture(1) && four.onPicture(1) == 0u);
+  CHECK(host::describe(host::ShotRange{1200, 1800}) == "1200-1800");
+  // The names: the stem without its .png, the tick in 6 digits (more when it needs them).
+  CHECK(host::shotRangePath("shots/night", 7) == "shots/night-000007.png" && host::shotRangePath("a.png", 1200) == "a-001200.png" && host::shotRangePath("a", 0) == "a-000000.png");
+  CHECK(host::shotRangePath("a", 1234567) == "a-1234567.png" && host::shotRangePath(".png", 5) == ".png-000005.png" && host::seriesPath("m.png", "r9") == "m-r9.png");
+}
+
+// The scripted view presses are checked before the run (host/view_presses.h): past the last tick refused, the two-player race refused, a press in the flyover warned.
+static void aViewPressIsCheckedAgainstTheRun() {
+  const std::vector<std::uint64_t> late = {800, 1002}, none, early = {60, 800};
+  CHECK(host::judgeViewPresses(none, 0, 720, false).refusal.empty() && host::judgeViewPresses(none, 0, 720, true).refusal.empty());   // no press: nothing to say
+  CHECK(host::judgeViewPresses(late, 1003, 720, false).refusal.empty() && host::judgeViewPresses(late, 1003, 720, false).warning.empty());
+  const host::ViewPressVerdict past = host::judgeViewPresses(late, 1002, 720, false);   // the run steps ticks 0 to 1001
+  CHECK(past.refusal.find("view@1002") != std::string::npos && past.refusal.find("1002 ticks") != std::string::npos);
+  CHECK(host::judgeViewPresses(late, 900, 720, false).refusal.find("view@1002") != std::string::npos);
+  const host::ViewPressVerdict flyover = host::judgeViewPresses(early, 1000, 720, false);
+  CHECK(flyover.refusal.empty() && flyover.warning.find("view@60") != std::string::npos && host::judgeViewPresses(early, 1000, 0, false).warning.empty());   // unknown flyover: no warning
+  CHECK(host::judgeViewPresses(late, 1003, 720, true).refusal.find("two-player") != std::string::npos);
+}
+
+// A scripted press of the view button (ours, `RaceSource::withViewPresses`) is the pad's Triangle for `kPressTicks` ticks from its tick: over the designed race's idle pads and over the pads of a replay file; nothing else of the pads
+// changes, an absent pad stays absent, a source with no press gives what it always gave.
+static void aScriptedViewPressReachesThePadsOfTheSource() {
+  const auto designed = host::RaceSource::open("");
+  CHECK(designed.ok());
+  const host::RaceSource pressed = designed.value.withViewPresses(std::vector<std::uint64_t>{10});
+  const std::uint16_t view = static_cast<std::uint16_t>(host::controllerSamples({}, false)[0].buttons | 0x0010);
+  CHECK(pressed.input(9, std::nullopt).value.pads[0].buttons == 0 && pressed.input(10, std::nullopt).value.pads[0].buttons == view && pressed.input(10 + host::kPressTicks - 1, std::nullopt).value.pads[0].buttons == view &&
+        pressed.input(10 + host::kPressTicks, std::nullopt).value.pads[0].buttons == 0 );
+  host::ControlState held;
+  held.left = true;
+  CHECK(pressed.input(10, held).value.pads[0].buttons == (host::controllerSamples(held)[0].buttons | view) && pressed.input(11, held).value.pads[0].present);   // over the live controls too
+  const auto alone = designed.value.input(10, std::nullopt);
+  CHECK(alone.ok() && alone.value.pads[0].buttons == 0 && alone.value.frameWord == pressed.input(10, std::nullopt).value.frameWord);
+  // Over a replay file (threeTicks: player 0 absent at ticks 0 and 1, Cross held at tick 2).
+  const host::RaceSource fromFile = sourceOf(threeTicks(), "kamata_host_race_view_test.krpl").withViewPresses(std::vector<std::uint64_t>{1});
+  const auto absent = fromFile.input(1, std::nullopt), cross = fromFile.input(2, std::nullopt), before = fromFile.input(0, std::nullopt);
+  CHECK(before.ok() && !before.value.pads[0].present && before.value.pads[0].buttons == 0);
+  CHECK(absent.ok() && !absent.value.pads[0].present && absent.value.pads[0].buttons == 0);   // no pad there: nothing to press
+  CHECK(cross.ok() && cross.value.pads[0].buttons == (0x0040 | 0x0010));                      // the file's Cross and the view
+  // A pad that reports pressures (the DualShock's) gets the Triangle's pressure too.
+  sim::PadSample analog;
+  analog.present = true;
+  analog.type = 2;
+  host::pressViewButton(analog);
+  CHECK(analog.buttons == 0x0010 && analog.analog[8] == 0xFF);
+  sim::PadSample digital;
+  digital.present = true;
+  host::pressViewButton(digital);
+  CHECK(digital.buttons == 0x0010 && digital.analog[8] == 0);
 }
 
 // The tick's own record is the pause menu's final choice (REPLAY.md 2.4): a recorded Retire is the tick's; a byte that is no choice refuses the file when it is opened, with the record's number (and, through `RaceSource`,
@@ -665,11 +825,11 @@ static void thePacingFollowsTheRateTheDisplayOrTheClock() {
   CHECK(!host::choosePacingFor({host::RateChoice(0), true}, {true, 16'666'667}).value.pacing.catchUp && !host::choosePacingFor({host::RateChoice(0), true}, {true, 4'166'700}).value.pacing.catchUp);   // --vrr alone: the panel's top rate
   CHECK(!host::choosePacingFor({host::RateChoice(0), false}, {true, 0}).ok());
   CHECK(!host::choosePacingFor({host::RateChoice(0), true}, {true, 40'000'000}).ok());   // a variable-refresh panel's best below 60 Hz is still refused: its own clock runs the rate
-  // --vrr: always the program's own clock; the rate asked for, else the compositor's period, is the top of the panel's range (a 144 Hz panel runs 120, a 240 Hz one 240).
+  // --vrr: always the program's own clock; the pictures as fast as the machine draws them (uncapped), capped under the compositor's top rate (owner, 2026-12-01); the rate asked for is the top of the range.
   const auto vrr240 = host::choosePacingFor({host::RateChoice(0), true}, {true, 4'166'700});
-  CHECK(vrr240.ok() && vrr240.value.presentation == host::Presentation::OwnClockTearing && vrr240.value.ownClock() && vrr240.value.pacing.kind == render::PacingKind::Fixed && vrr240.value.pacing.framesPerTick == 4);
+  CHECK(vrr240.ok() && vrr240.value.presentation == host::Presentation::OwnClockTearing && vrr240.value.ownClock() && vrr240.value.pacing.kind == render::PacingKind::Uncapped && vrr240.value.pacing.minPicturePeriod > 4'166'700);
   const auto vrr144 = host::choosePacingFor({host::RateChoice(0), true}, {true, 6'944'444});
-  CHECK(vrr144.ok() && vrr144.value.ownClock() && vrr144.value.pacing.kind == render::PacingKind::Fixed && vrr144.value.pacing.framesPerTick == 2);
+  CHECK(vrr144.ok() && vrr144.value.ownClock() && vrr144.value.pacing.kind == render::PacingKind::Uncapped && vrr144.value.pacing.minPicturePeriod > 6'944'444);
   const auto vrrAsked = host::choosePacingFor({host::RateChoice(180), true}, {false, 0});
   CHECK(vrrAsked.ok() && vrrAsked.value.pacing.framesPerTick == 3 && vrrAsked.value.description.find("variable refresh") != std::string::npos);
   const auto vrrBlind = host::choosePacingFor({host::RateChoice(0), true}, {false, 0});
@@ -811,6 +971,10 @@ int main() {
   aBadCommandLineIsRefusedAndNamed();
   theStandingsJumpIsAcceptedWithItsShots();
   theScriptHoldsEachPressForAFewTicks();
+  theRecordingOptionsAreReadAndTheirCombinationsChecked();
+  aScriptedViewPressReachesThePadsOfTheSource();
+  theRangeNamesTheLastPictureOfEachTickAndTheirFiles();
+  aViewPressIsCheckedAgainstTheRun();
   theDefaultRaceIsOneTheLoaderAccepts();
   theInputOfATickCountsTheFrameWord();
   aReplayIsCheckedAgainstTheComputedEndOfTheFlyover();

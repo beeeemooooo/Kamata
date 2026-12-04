@@ -13,6 +13,9 @@ void showLaunchMessage(const std::string& title, const std::string& body, bool e
 // A Yes/No question in a message box (and on standard error); true for Yes.
 bool askLaunchQuestion(const std::string& title, const std::string& body);
 
+// The same question with the information icon, for a notice that is no warning (the update check's: a newer release is out); true for Yes.
+bool askLaunchNotice(const std::string& title, const std::string& body);
+
 class SystemDiscSetupUi final : public DiscSetupUi {
  public:
   bool welcome(const std::filesystem::path& target) override;

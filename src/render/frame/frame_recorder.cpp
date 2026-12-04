@@ -329,6 +329,9 @@ void FrameRecorder::enableRayTracing(const Scene& scene, const RtOptions& option
 }
 std::uint64_t FrameRecorder::sceneTextureLevels() const { return impl_->executor.sceneTextureLevels(); }
 const RtBuildStats* FrameRecorder::rayTracingStats() const { return impl_->executor.rayTracingStats(); }
+const RtBakeStats* FrameRecorder::bakeStats() const { return impl_->executor.bakeStats(); }
+void FrameRecorder::setRayTracingDebug(RtDebugView view, std::vector<std::uint32_t> materialPalette) { impl_->executor.setRayTracingDebug(view, std::move(materialPalette)); }
+std::shared_ptr<rhi::Texture> FrameRecorder::rayTracingDebugPicture() const { return impl_->executor.rayTracingDebugPicture(); }
 std::shared_ptr<const HudSheets> FrameRecorder::makeHudSheets(std::span<const assets::HudSheet> hudSheets) const { return std::make_shared<const HudSheets>(impl_->device, hudSheets); }
 
 void FrameRecorder::useHudSheets(std::shared_ptr<const HudSheets> sheets) {

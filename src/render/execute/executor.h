@@ -17,6 +17,7 @@
 #include "render/frontend/scene.h"
 #include "render/raytrace/rt_debug_pass.h"
 #include "render/raytrace/ray_trace_scene.h"
+#include "render/raytrace/rt_bake.h"
 #include "render/targets/scene_targets.h"
 #include "rhi/gpu.h"
 
@@ -102,11 +103,13 @@ class Executor {
   void enableRayTracing(const Scene& scene, const RtOptions& options, std::shared_ptr<const RtGeometryTable> table = nullptr);   // `table` as for `StagedScene`
   // Whether the scene in place has its ray-traced world, and what building it cost (null when it has none).
   const RtBuildStats* rayTracingStats() const;
+  const RtBakeStats* bakeStats() const;   // RT lighting (L2a): what the load's bake of the course's light took; null when the scene in place has none
   // The mip levels of every texture of the scene in place, summed (what the GPU holds: a test of the reflections' mip chains reaching it, K9 RT3).
   std::uint64_t sceneTextureLevels() const;
   // The dev check picture: while a view is set, each frame whose stream carries ray-tracing instances also traces the camera's rays into its structure and draws `view` into `rayTracingDebugPicture()` (the render size,
   // RGBA8; read it with `readTexture`). Not a feature: it proves the structure matches the scene. `None` (the default) records nothing.
-  void setRayTracingDebug(RtDebugView view);
+  // `Classes` (RT M4) also takes the palette of the scene in place (`rtMaterialPalette`): one colour per material, which goes to the debug pass's own buffer. A scene swap clears it (the material ids change): set it again.
+  void setRayTracingDebug(RtDebugView view, std::vector<std::uint32_t> materialPalette = {});
   std::shared_ptr<rhi::Texture> rayTracingDebugPicture() const;
 
   unsigned frameSlots() const;

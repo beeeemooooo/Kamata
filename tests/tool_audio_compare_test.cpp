@@ -9,6 +9,7 @@
 
 #include "check.h"
 #include "commands/audio_compare.h"
+#include "core/wav_bytes.h"
 #include "wav_file.h"
 
 using namespace kamata;
@@ -263,8 +264,13 @@ void aWavIsReadWhateverItsFormAndChunks() {
   CHECK(!parseWav(bad).ok());
   // What the tool writes, it reads back: the 16-bit form divided by 32,768.
   const std::vector<std::int16_t> samples = {0, 16384, -32768, 32767};
-  const auto back = parseWav(wavBytes(samples, 2, 48000));
+  const auto back = parseWav(core::wavBytes(samples, 2, 48000));
   CHECK(back.ok() && back.value.frames() == 2 && back.value.samples[1] == 0.5f && back.value.samples[2] == -1.0f);
+  // The writer's own bytes (the deterministic run's --sound-out is the same function): a 44-byte header of 16-bit PCM stereo at 48 kHz, then the samples little endian.
+  const std::vector<std::uint8_t> bytes = core::wavBytes(samples, 2, 48000);
+  const std::vector<std::uint8_t> header = {'R', 'I', 'F', 'F', 44, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xBB, 0, 0, 0x00, 0xEE, 0x02, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a', 8, 0, 0, 0};
+  CHECK(bytes.size() == 44 + 8 && std::vector<std::uint8_t>(bytes.begin(), bytes.begin() + 44) == header);
+  CHECK(bytes[46] == 0x00 && bytes[47] == 0x40 && bytes[48] == 0x00 && bytes[49] == 0x80);   // 16384 (0x4000), then -32768 (0x8000)
 }
 
 }  // namespace

@@ -1,6 +1,7 @@
 #include "commands/frame_draw_command.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -20,8 +21,11 @@
 #include "render/frontend/rt_frame.h"
 #include "render/pass_names.h"
 #include "render/frontend/build_frame.h"
+#include "render/frontend/material_table.h"
 #include "render/frontend/prepare_scene.h"
 #include "render/hud/hud_coverage.h"
+#include "render/raytrace/rt_debug_pass.h"
+#include "render/raytrace/rt_material_palette.h"
 #include "rhi/error.h"
 
 namespace kamata::tool {
@@ -84,7 +88,7 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
       o.hudLit = true;
     } else if (a == "--hud-out" && hasValue) {
       o.hudOut = value, ++i;
-    } else if (a == "--rt-view" && hasValue) {
+    } else if ((a == "--rt-view" || a == "--rt-debug") && hasValue) {
       o.rtView = value, ++i;
     } else if (a == "--rt-out" && hasValue) {
       o.rtOut = value, ++i;
@@ -132,7 +136,7 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
       return false;
     }
   }
-  return !o.disc.empty() && !o.out.empty() && o.rtView.empty() == o.rtOut.empty() && (o.rtView.empty() || o.rtView == "distance" || o.rtView == "instance" || o.rtView == "material");
+  return !o.disc.empty() && !o.out.empty() && o.rtView.empty() == o.rtOut.empty() && (o.rtView.empty() || o.rtView == "distance" || o.rtView == "instance" || o.rtView == "material" || o.rtView == "materials");
 }
 
 double medianOf(std::vector<double> v) {
@@ -211,7 +215,24 @@ int runRtBench(rhi::Device& gpu, render::Executor& executor, const DrawOptions& 
 }
 
 render::RtDebugView rtViewOf(const std::string& name) {
-  return name == "instance" ? render::RtDebugView::Instance : name == "material" ? render::RtDebugView::Material : name == "distance" ? render::RtDebugView::Distance : render::RtDebugView::None;
+  return name == "materials" ? render::RtDebugView::Classes : name == "instance" ? render::RtDebugView::Instance : name == "material" ? render::RtDebugView::Material : name == "distance" ? render::RtDebugView::Distance : render::RtDebugView::None;
+}
+
+// RT M4: the materials view's data: the runtime table of this scene, its palette to the executor (the data reaches the GPU only here, with ray tracing and this view on), and the legend and the counts on stdout.
+void setMaterialsView(render::Executor& executor, const render::Scene& scene, const assets::RenderAssets& assets, std::size_t course) {
+  const render::MaterialTable table = render::buildMaterialTable(scene, assets, course);
+  executor.setRayTracingDebug(render::RtDebugView::Classes, render::rtMaterialPalette(scene, table));
+  std::fputs(render::rtMaterialLegend().c_str(), stdout);
+  std::array<std::size_t, render::kMaterialClasses> materialsByClass{};   // the scene's materials (what a hit reads), by the class of their texture
+  for (std::size_t m = 0; m < scene.materials.size(); ++m) ++materialsByClass[static_cast<std::size_t>(table.ofMaterial(scene, render::MaterialId{static_cast<std::uint32_t>(m)}).classId)];
+  std::printf("%zu materials by class:", scene.materials.size());
+  for (std::size_t k = 0; k < render::kMaterialClasses; ++k)
+    if (materialsByClass[k] != 0) std::printf(" %s %zu", std::string(render::className(static_cast<render::MaterialClass>(k))).c_str(), materialsByClass[k]);
+  std::printf("\n");
+  const render::TableCounts counts = render::countTable(table, 0, table.courseKeys + table.carTextures);
+  std::printf("course %zu: %zu course keys and %zu car textures; by source: signal %zu, label %zu, fallback %zu; unclassified: %zu\n", course, table.courseKeys, table.carTextures,
+              counts.bySource[static_cast<std::size_t>(render::ClassSource::Signal)], counts.bySource[static_cast<std::size_t>(render::ClassSource::Label)], counts.bySource[static_cast<std::size_t>(render::ClassSource::Fallback)],
+              table.unclassifiedCourse.size() + table.unclassifiedCar.size() + table.unclassifiedOther.size());
 }
 
 // K9 RT1: the check picture of the ray-traced world, written once the frame is done (the structure is built from the stream's instances before the scene's pass).
@@ -277,7 +298,8 @@ int runFrameDraw(std::span<const std::string_view> args) {
       const auto made = std::chrono::steady_clock::now();
       executor.enableRayTracing(scene.value, rt, choice.table);
       std::printf("ray-traced world made and built in %.1f ms of CPU (the load path, waiting for the GPU)\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - made).count());
-      if (!options.rtView.empty()) executor.setRayTracingDebug(rtViewOf(options.rtView));
+      if (options.rtView == "materials") setMaterialsView(executor, scene.value, source.value.assets, options.course);
+      else if (!options.rtView.empty()) executor.setRayTracingDebug(rtViewOf(options.rtView));
     }
     const render::SceneTargets targets = render::makeSceneTargets(*gpu, options.width, options.height);
     const auto fence = submitStream(*gpu, executor, frame.value.stream, targets);

@@ -12,6 +12,10 @@ namespace kamata::render {
 // player chose, the deterministic runs (--deterministic, --shot, --expect, the pins) are drawn with Taa.
 enum class AntiAliasing : std::uint8_t { Taa, Dlaa, Fsr };
 
+// The lighting the player chose (RT piece S, kamata.ini `lighting`): the game's own, or the ray-traced look (one look: RT_PLAN decision 5). Taken at the race's load like the K9 options; `Rt` turns the ray-traced
+// shadows on and falls back to `Game` (with a line) where the device has no ray queries. Every run nobody plays has `Game` unless a command-line switch says otherwise.
+enum class Lighting : std::uint8_t { Game, Rt };
+
 struct Settings {
   std::uint32_t renderWidth = 1280;   // the size of the scene targets, in pixels (the aspect is the picture's; the vertical field of view stays the game's)
   std::uint32_t renderHeight = 720;
@@ -21,6 +25,7 @@ struct Settings {
   // K9's ray tracing options, off by default: they never change a frame while they are off, and a deterministic run has them off unless a command-line flag says otherwise.
   bool rayShadows = false;            // ray-traced sun shadows (kamata.ini ray_shadows, --ray-shadows)
   bool rayReflections = false;        // ray-traced reflections (kamata.ini ray_reflections, --ray-reflections)
+  Lighting lighting = Lighting::Game; // the lighting of the next race load (kamata.ini lighting, --rt-lighting); `Rt` implies the ray-traced shadows (`rtOptionsOf`). Read at the load: `RtOptions::rtLighting` is the decision
   ScreenFill fill;                   // the letterboxed picture enlarged to the output (screen_fill.h): the opening cinematic's in the window; none (the game's picture) for every other builder
 };
 

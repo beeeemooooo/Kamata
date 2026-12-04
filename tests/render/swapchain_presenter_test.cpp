@@ -26,9 +26,10 @@ class FakeClock final : public core::WaitingClock {
  public:
   core::Nanoseconds now() const override { return now_; }
   void sleepUntil(core::Nanoseconds time) override {
-    if (time > now_) now_ = time;
+    if (time > now_) now_ = time + (sleeps % 2 == 1 ? overshoot : 0);   // a real sleep wakes a little late, now and then
     ++sleeps;
   }
+  core::Nanoseconds overshoot = 0;
   void set(core::Nanoseconds time) { now_ = time; }
   int sleeps = 0;
 
@@ -53,6 +54,10 @@ class FakeSwapchain final : public rhi::Swapchain {
   bool waitForFrame(uint32_t) override {
     ++waits;
     if (timeoutNext) return false;
+    if (fixedWait > 0) {   // a GPU-bound run: the picture is done (and the wait returns) this long after the last one's start, on no grid
+      clock_.set(clock_.now() + fixedWait);
+      return true;
+    }
     if (valid && movesClock) clock_.set(realTiming().nextRefreshAfter(clock_.now()) + startOffset + (startJitter ? startJitter(waits) : 0));   // 0.5 ms after the refresh the last picture flipped at
     return true;
   }
@@ -91,6 +96,7 @@ class FakeSwapchain final : public rhi::Swapchain {
   std::function<core::Nanoseconds(int)> startJitter;          // added to it, by the number of the wait: a start that moves about
   bool valid = true, occludedNext = false, timeoutNext = false;
   bool movesClock = true;   // the latency wait takes time up to the next refresh (a swap chain that is shown); off: it returns at once
+  core::Nanoseconds fixedWait = 0;   // set: the wait takes this long whatever the grid (a display that flips when a late picture is done), before anything else
   int waits = 0;
   std::vector<rhi::PresentMode> modes;
 
@@ -468,6 +474,304 @@ void aGpuBoundRunOnARightDisplayIsBelievedAndSaidOnce() {
   CHECK(run.events.size() == 1 && run.events[0] == PacingEventKind::MultipleBelieved);
 }
 
+// The rate ladder (render-present.md 5g) as the host makes it for a 240 Hz display: 120 and 60 on the display's own periods, own timeline, NoSync, with the early start, catch-up.
+SwapchainPresenterConfig aLadderConfig(core::Nanoseconds period = 4'166'667) {
+  SwapchainPresenterConfig config = displayConfig(period);
+  config.refreshFallback = aFallback();
+  RateLadder ladder;
+  for (std::uint32_t pictures = config.pacing.framesPerTick - 1; pictures >= 1; --pictures) {
+    if (config.pacing.framesPerTick % pictures != 0) continue;
+    Pacing level = fixedPacing(pictures);
+    level.framePeriod = period * (config.pacing.framesPerTick / pictures);
+    level.catchUp = true;
+    ladder.lower.push_back(level);
+  }
+  config.rateLadder = ladder;
+  return config;
+}
+
+// A run in which each picture's cost is told, as the host's log does a few pictures late: `cost` before every picture. The events (kind, periods) and the ticks a second at the end.
+struct LadderRun {
+  std::vector<PacingEvent> events;
+  std::uint64_t pictures = 0, ticks = 0;
+  float alphaBeforeEvent = -1.0f, alphaAtEvent = -1.0f;
+  std::uint32_t ticksAtEvent = 0;
+};
+LadderRun runWithCost(SwapchainPresenter& presenter, FakeClock& clock, core::Nanoseconds duration, core::Nanoseconds work, core::Nanoseconds cost) {
+  LadderRun run;
+  const core::Nanoseconds start = clock.now();
+  float lastAlpha = -1.0f;
+  while (clock.now() - start < duration) {
+    if (cost > 0) presenter.noteGpuCost(cost);
+    const FrameTiming timing = presenter.beginFrame();
+    ++run.pictures;
+    run.ticks += timing.ticks;
+    if (timing.event.kind != PacingEventKind::None) {
+      run.events.push_back(timing.event);
+      if (run.events.size() == 1) {
+        run.alphaBeforeEvent = lastAlpha;
+        run.alphaAtEvent = timing.alpha;
+        run.ticksAtEvent = timing.ticks;
+      }
+    }
+    lastAlpha = timing.alpha;
+    clock.set(clock.now() + work);
+    presenter.endFrame();
+  }
+  return run;
+}
+
+// The owner's bug (2026-12-01): RT at 4K on a 240 Hz panel, the pictures done every 6.1 ms (the GPU's 5.9 ms and 0.3 ms of CPU), 164 a second against 240, no whole multiple of the 4.17 ms period. With the
+// cost of the pictures told the refresh check does not reject the compositor (the machine explains the intervals), and the presenter steps down to 120 a second at the start of a tick, once, said once
+// with the periods; on the own timeline at 120 the game runs 60 ticks a second (the run's last three seconds), the pictures presented without waiting for the flip.
+void aGpuBoundDisplayStepsDownToAnEvenRateAtATick() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.fixedWait = 5'800'000;
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  const LadderRun first = runWithCost(presenter, clock, 5 * kSecond, 300'000, 5'900'000);
+  CHECK(presenter.rejectedPeriod() == 0 && presenter.syntheticPictures() > 0);
+  CHECK(first.events.size() == 1 && first.events[0].kind == PacingEventKind::SteppedDown && first.events[0].reported == 4'166'667 && first.events[0].measured == 2 * 4'166'667);
+  CHECK(presenter.picturesPerTick() == 2 && chain.modes.back() == rhi::PresentMode::NoSync);
+  CHECK(first.alphaBeforeEvent == 0.75f && first.alphaAtEvent == 0.0f && first.ticksAtEvent == 1);   // the last picture of a tick of four, then a tick's own picture of two
+  const LadderRun later = runWithCost(presenter, clock, 3 * kSecond, 300'000, 5'900'000);
+  CHECK(later.events.empty() && later.ticks >= 179 && later.ticks <= 181 && later.pictures >= 359 && later.pictures <= 361);   // 120 a second, 60 ticks a second
+}
+
+// The same run without the pictures' cost (a device that cannot time its pictures): the continuous intervals are no whole multiple, nothing explains them, and the compositor's period is rejected as it
+// was: the cost is what decides. A display-timed run with no ladder, or an own-clock one, never steps.
+void withoutTheCostTheSameRunIsRejectedAndOnlyAHandedLadderSteps() {
+  {
+    FakeClock clock;
+    FakeSwapchain chain(clock, 4'166'667);
+    chain.fixedWait = 5'800'000;
+    SwapchainPresenter presenter(chain, clock, aLadderConfig());
+    const LadderRun run = runWithCost(presenter, clock, 6 * kSecond, 300'000, 0);
+    CHECK(presenter.rejectedPeriod() == 4'166'667 && run.events.size() >= 1 && run.events[0].kind == PacingEventKind::RefreshRejected);
+    for (const PacingEvent& event : run.events) CHECK(event.kind != PacingEventKind::SteppedDown);
+    CHECK(presenter.picturesPerTick() == 1);   // the refresh fallback's 60, and the ladder is off for good
+    const LadderRun after = runWithCost(presenter, clock, 20 * kSecond, 300'000, 5'900'000);
+    CHECK(after.events.empty());
+  }
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.fixedWait = 5'800'000;
+  SwapchainPresenterConfig bare = aLadderConfig();
+  bare.rateLadder.reset();
+  SwapchainPresenter plain(chain, clock, bare);
+  const LadderRun noLadder = runWithCost(plain, clock, 8 * kSecond, 300'000, 5'900'000);   // no ladder: the cost excuses nothing, the old rejection keeps the game at 60
+  CHECK(!noLadder.events.empty() && noLadder.events[0].kind == PacingEventKind::RefreshRejected && plain.rejectedPeriod() != 0);
+  for (const PacingEvent& event : noLadder.events) CHECK(event.kind != PacingEventKind::SteppedDown);
+  FakeClock ownClock;
+  FakeSwapchain ownChain(ownClock, 4'166'667);
+  SwapchainPresenterConfig own = aLadderConfig();
+  own.source = TimingSource::Synthetic;
+  own.mode = rhi::PresentMode::NoSync;
+  own.refreshFallback.reset();
+  SwapchainPresenter onTheClock(ownChain, ownClock, own);
+  CHECK(runWithCost(onTheClock, ownClock, 8 * kSecond, 8'000'000, 7'900'000).events.empty() && onTheClock.picturesPerTick() == 4);
+}
+
+// A display that holds its rate is left alone: a day course's pictures every 4.17 ms with 1.7 ms of GPU for half a minute give no event, 60 ticks a second, still on the display's timing and in sync.
+void aDisplayThatHoldsItsRateIsNeverStepped() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  const LadderRun run = runWithCost(presenter, clock, 30 * kSecond, 600'000, 1'700'000);
+  CHECK(run.events.empty() && presenter.picturesPerTick() == 4 && presenter.syntheticPictures() == 0 && chain.modes.back() == rhi::PresentMode::Sync);
+  CHECK(run.ticks >= 1799 && run.ticks <= 1801);
+}
+
+// The way back up: once the GPU has room (1.5 ms against the 4.17 ms of 240 Hz) for five seconds the presenter returns to the display's timing and sync, again at the start of a tick, said once, and a
+// refresh check afresh; the game is 60 ticks a second on both sides of it. (The first run is the owner's night course, the second the light stretch after it.)
+void theGpuHavingRoomStepsBackUpToTheDisplaysRate() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.fixedWait = 5'800'000;
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  runWithCost(presenter, clock, 5 * kSecond, 300'000, 5'900'000);
+  CHECK(presenter.picturesPerTick() == 2);
+  chain.fixedWait = 0;   // the light stretch: the wait is the display's own flip again
+  const LadderRun light = runWithCost(presenter, clock, 10 * kSecond, 600'000, 1'500'000);
+  CHECK(light.events.size() == 1 && light.events[0].kind == PacingEventKind::SteppedUp && light.events[0].reported == 2 * 4'166'667 && light.events[0].measured == 4'166'667);
+  CHECK(presenter.picturesPerTick() == 4 && chain.modes.back() == rhi::PresentMode::Sync && presenter.rejectedPeriod() == 0);
+  CHECK(light.alphaBeforeEvent == 0.5f && light.alphaAtEvent == 0.0f && light.ticksAtEvent == 1);   // the last picture of a tick of two, then a tick's own picture of four
+  const LadderRun held = runWithCost(presenter, clock, 3 * kSecond, 600'000, 1'500'000);
+  CHECK(held.events.empty() && held.ticks >= 179 && held.ticks <= 181);
+}
+
+// A compositor that lies is still rejected with the ladder set, and the ladder then stays off for good (the refresh fallback's 60 own clock, one picture to a tick, has nothing below): a 240 Hz
+// report over a 90 Hz panel with cheap pictures.
+void aRefreshRejectionTurnsTheLadderOffForGood() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.realPeriod = 11'111'111;
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  const LadderRun run = runWithCost(presenter, clock, 30 * kSecond, 600'000, 600'000);
+  CHECK(presenter.rejectedPeriod() == 4'166'667 && presenter.picturesPerTick() == 1);
+  CHECK(!run.events.empty() && run.events[0].kind == PacingEventKind::RefreshRejected);
+  for (const PacingEvent& event : run.events) CHECK(event.kind != PacingEventKind::SteppedDown && event.kind != PacingEventKind::SteppedUp);
+}
+
+// A GPU-bound run where no ladder can act (144 Hz: Accumulated pacing, nothing below) is still rejected, whatever cost is told: the cost excuses the intervals only where a step down can follow, because the
+// rejection is what keeps the game at 60 ticks a second on the own clock there (review, 2026-12-01).
+void aGpuBoundRunWithNoLadderIsStillRejected() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 6'944'444);
+  chain.fixedWait = 9'700'000;
+  SwapchainPresenterConfig config = displayConfig(6'944'444);
+  config.refreshFallback = aFallback();
+  SwapchainPresenter presenter(chain, clock, config);
+  const LadderRun run = runWithCost(presenter, clock, 6 * kSecond, 300'000, 9'800'000);
+  CHECK(presenter.rejectedPeriod() == 6'944'444 && !run.events.empty() && run.events[0].kind == PacingEventKind::RefreshRejected);
+  const LadderRun after = runWithCost(presenter, clock, 3 * kSecond, 300'000, 9'800'000);
+  CHECK(after.ticks >= 178 && after.ticks <= 182);   // 60 a second on the own clock
+}
+
+// A machine slower than 60 pictures a second at the top of 240 Hz (55 a second, 18 ms a picture) is slow, not stalled: the level-independent stall floor lets the window count, and it steps down.
+void aMachineBelowSixtyPicturesASecondStillStepsDown() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.fixedWait = 17'800'000;
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  const LadderRun run = runWithCost(presenter, clock, 8 * kSecond, 400'000, 18'000'000);
+  CHECK(!run.events.empty() && run.events[0].kind == PacingEventKind::SteppedDown && presenter.rejectedPeriod() == 0);
+}
+
+// The flap memory survives the climb back to the top: down, up, down at once, and the second wait for the way up is twice the first (10 windows against 5), through the presenter.
+void theWaitForTheWayUpDoublesAcrossTheTop() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  const auto stage = [&](std::uint32_t want, core::Nanoseconds wait, core::Nanoseconds cost) {   // seconds until the presenter is at `want`, -1 after 40
+    chain.fixedWait = wait;
+    const core::Nanoseconds begin = clock.now();
+    while (presenter.picturesPerTick() != want && clock.now() - begin < 40 * kSecond) runWithCost(presenter, clock, 100'000'000, 300'000, cost);
+    return presenter.picturesPerTick() == want ? static_cast<double>(clock.now() - begin) / 1e9 : -1.0;
+  };
+  CHECK(stage(2, 5'800'000, 5'900'000) > 0);
+  const double first = stage(4, 0, 1'500'000);
+  CHECK(stage(2, 5'800'000, 5'900'000) > 0);
+  const double second = stage(4, 0, 1'500'000);
+  CHECK(first > 4.5 && first < 8.0 && second > 9.5 && second < 14.0);
+}
+
+// A window that is not shown has no flips to miss: pictures held back by an occluded stretch are not a missing window, however busy the costs.
+void anOccludedStretchIsNoMissingWindow() {
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  SwapchainPresenter presenter(chain, clock, aLadderConfig());
+  for (int round = 0; round < 8; ++round) {
+    chain.occludedNext = true;
+    runWithCost(presenter, clock, 900'000'000, 400'000, 5'900'000);
+    chain.occludedNext = false;
+    runWithCost(presenter, clock, 300'000'000, 300'000, 5'900'000);
+  }
+  CHECK(presenter.picturesPerTick() == 4);
+}
+
+// The `--vrr` cap (`Pacing::minPicturePeriod`, host::kVrrCapPercent): no two pictures start closer than the cap on a machine that could draw faster (1 ms pictures, 4.3 ms cap), the starts are exactly a
+// cap apart (a grid of the clock: jitter of a sleep does not add up), a stall is not caught up by a burst (the picture after it starts at once and the next a cap later), and a machine slower than the cap is
+// never slept (the clock's sleeps stop with the cap not met).
+void aCappedUncappedTimelineSpacesThePicturesAndNeverBursts() {
+  constexpr core::Nanoseconds cap = 4'295'567;
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.movesClock = false;
+  SwapchainPresenterConfig config;
+  config.pacing = uncappedPacing(cap, 4'166'667);
+  config.source = TimingSource::Synthetic;
+  config.mode = rhi::PresentMode::Tearing;
+  SwapchainPresenter presenter(chain, clock, config);
+  clock.set(5'000'000);
+  std::vector<core::Nanoseconds> starts;
+  for (int picture = 0; picture < 600; ++picture) {
+    const FrameTiming timing = presenter.beginFrame();
+    starts.push_back(timing.display);
+    CHECK(timing.dropped == 0 && timing.ticks <= 1);
+    clock.set(clock.now() + (picture == 300 ? 30'000'000 : 1'000'000));   // one stall of 30 ms
+    presenter.endFrame();
+  }
+  for (std::size_t k = 1; k < starts.size(); ++k) {
+    CHECK(starts[k] - starts[k - 1] >= cap);
+    if (k != 301 && k != 302) CHECK(starts[k] - starts[k - 1] == cap);   // the picture after the stall starts at once, the one after it a cap later
+  }
+  CHECK(starts[301] - starts[300] >= 30'000'000 && starts[302] - starts[301] == cap);
+  CHECK(chain.modes.back() == rhi::PresentMode::Tearing);
+  // A machine slower than the cap: 9 ms pictures, no sleeps from the cap.
+  presenter.beginFrame();   // (the first is still held to the cap by the last fast picture)
+  clock.set(clock.now() + 9'000'000);
+  presenter.endFrame();
+  const int sleeps = clock.sleeps;
+  for (int picture = 0; picture < 50; ++picture) {
+    presenter.beginFrame();
+    clock.set(clock.now() + 9'000'000);
+    presenter.endFrame();
+  }
+  CHECK(clock.sleeps == sleeps);
+  // A sleep that wakes late every other time (0.4 ms): the grid does not drift (the average gap stays the cap) and no gap is under the floor, the panel's own period, which a pair of pictures after a long
+  // sleep and a short one would otherwise be (the owner's panel: starts 3.8 ms apart against a 4.17 ms panel, measured with the grid alone).
+  {
+    FakeClock late;
+    late.overshoot = 400'000;
+    FakeSwapchain lateChain(late, 4'166'667);
+    lateChain.movesClock = false;
+    SwapchainPresenterConfig lateConfig = config;
+    SwapchainPresenter jittery(lateChain, late, lateConfig);
+    late.set(5'000'000);
+    core::Nanoseconds first = 0, last = 0, tightest = 1'000'000'000;
+    constexpr int pictures = 2000;
+    for (int picture = 0; picture < pictures; ++picture) {
+      const core::Nanoseconds start = jittery.beginFrame().display;
+      if (picture == 0) first = start;
+      else tightest = std::min(tightest, start - last);
+      last = start;
+      late.set(late.now() + 1'000'000);
+      jittery.endFrame();
+    }
+    CHECK(tightest >= 4'166'667);
+    const core::Nanoseconds average = (last - first) / (pictures - 1);   // (the floor counts from the real start, so the overshoot of every other sleep slows the average a little: 1.7 % here)
+    CHECK(average >= cap - cap / 100 && average <= cap + cap * 3 / 100);
+  }
+  // Uncapped with no cap (`--rate uncapped`): never slept for a shown window, as before.
+  FakeClock free;
+  FakeSwapchain freeChain(free, 4'166'667);
+  freeChain.movesClock = false;
+  SwapchainPresenterConfig open;
+  open.pacing = uncappedPacing();
+  open.source = TimingSource::Synthetic;
+  SwapchainPresenter uncapped(freeChain, free, open);
+  for (int picture = 0; picture < 20; ++picture) {
+    uncapped.beginFrame();
+    free.set(free.now() + 500'000);
+    uncapped.endFrame();
+  }
+  CHECK(free.sleeps == 0);
+}
+
+// After a pause the cap's grid starts afresh: the first picture after `resume` starts at once, not a cap after a start from before the pause (a minute earlier).
+void theCapRestartsAfterAPause() {
+  constexpr core::Nanoseconds cap = 4'295'567;
+  FakeClock clock;
+  FakeSwapchain chain(clock, 4'166'667);
+  chain.movesClock = false;
+  SwapchainPresenterConfig config;
+  config.pacing = uncappedPacing(cap);
+  config.source = TimingSource::Synthetic;
+  SwapchainPresenter presenter(chain, clock, config);
+  clock.set(5'000'000);
+  for (int picture = 0; picture < 5; ++picture) {
+    presenter.beginFrame();
+    presenter.endFrame();
+  }
+  clock.set(clock.now() + 60 * kSecond);
+  presenter.resume();
+  const core::Nanoseconds before = clock.now();
+  const int sleeps = clock.sleeps;
+  const FrameTiming timing = presenter.beginFrame();
+  CHECK(timing.display == before && clock.sleeps == sleeps);
+}
+
 // After a switch `changePacing` retunes the fallback's own-clock pacing: the source stays the own timeline and the present mode the fallback's (a display pacing is never put on the own timeline, and
 // the config is not changed under the presenter): 120 pictures a second after it, still NoSync, all timed on the timeline.
 void changePacingAfterASwitchKeepsTheFallbacksSourceAndMode() {
@@ -822,6 +1126,17 @@ int runSwapchainPresenterUnit() {
   aRearmWithNoPacingIsRefusedAndChangesNothing();
   aRightCompositorIsNotDoubtedAndBadPicturesAreNoSample();
   aGpuBoundRunOnARightDisplayIsBelievedAndSaidOnce();
+  aGpuBoundDisplayStepsDownToAnEvenRateAtATick();
+  withoutTheCostTheSameRunIsRejectedAndOnlyAHandedLadderSteps();
+  aDisplayThatHoldsItsRateIsNeverStepped();
+  theGpuHavingRoomStepsBackUpToTheDisplaysRate();
+  aRefreshRejectionTurnsTheLadderOffForGood();
+  aGpuBoundRunWithNoLadderIsStillRejected();
+  aMachineBelowSixtyPicturesASecondStillStepsDown();
+  theWaitForTheWayUpDoublesAcrossTheTop();
+  anOccludedStretchIsNoMissingWindow();
+  aCappedUncappedTimelineSpacesThePicturesAndNeverBursts();
+  theCapRestartsAfterAPause();
   changePacingAfterASwitchKeepsTheFallbacksSourceAndMode();
   aDisplayBelowSixtyKeepsSixtyTicksThroughTheFallback();
   aPanelSlowerThanTheTimelineDropsOneSlotInAWhile();

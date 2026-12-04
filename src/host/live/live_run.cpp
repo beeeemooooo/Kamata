@@ -14,8 +14,13 @@
 #include "core/profile.h"
 #include "core/status.h"
 #include "host/apply_settings.h"
+#include "host/control_swallow.h"
 #include "host/demo_stage.h"
 #include "host/display_change.h"
+#include "host/hold_script.h"
+#include "host/live/overlay_pictures.h"
+#include "host/menu_script.h"
+#include "host/settings_overlay.h"
 #include "host/file_bytes.h"
 #include "host/live/cinematic_pictures.h"
 #include "host/live/cinematic_stage.h"
@@ -27,6 +32,7 @@
 #include "host/focus_watch.h"
 #include "host/frame_latency_choice.h"
 #include "host/frame_log_sink.h"
+#include "host/live_settings.h"
 #include "host/live/device_support.h"
 #include "host/live/problem_dialog.h"
 #include "host/live/launch_splash.h"
@@ -69,7 +75,8 @@ PacingRequest pacingRequestOf(const RaceOptions& options, bool tearingAvailable)
 // The frame log's rows as the run produces them: the collector holds them until the GPU has finished their frames, the sink writes what it hands out.
 class Log final : public FrameLogger {
  public:
-  Log(rhi::Device& device, std::unique_ptr<FrameLogSink> sink) : device_(device), sink_(std::move(sink)) {
+  // `finished` (empty: none) is told each row the GPU has finished, in order: the presenter reads the machine's time for a picture from it (`SwapchainPresenter::noteGpuCost`).
+  Log(rhi::Device& device, std::unique_ptr<FrameLogSink> sink, std::function<void(const render::FrameLogRecord&)> finished = {}) : device_(device), sink_(std::move(sink)), finished_(std::move(finished)) {
     if (sink_ != nullptr) sampleVram();   // the first query makes the DXGI factory and adapter: done at the start, not inside the first frame
   }
 
@@ -105,6 +112,9 @@ class Log final : public FrameLogger {
     device_.takeScopeTimes(scopes_);
     for (const rhi::ScopeTime& time : scopes_) collector_.gpuTime(time);
     const std::vector<render::FrameLogRecord> rows = all ? collector_.takeAll() : collector_.takeFinished();
+    if (finished_) {
+      for (const render::FrameLogRecord& row : rows) finished_(row);
+    }
     if (sink_ == nullptr) return;
     for (const render::FrameLogRecord& row : rows) {
       const core::Status written = sink_->append(row);
@@ -114,6 +124,7 @@ class Log final : public FrameLogger {
 
   rhi::Device& device_;
   std::unique_ptr<FrameLogSink> sink_;
+  std::function<void(const render::FrameLogRecord&)> finished_;
   render::FrameLogCollector collector_;
   std::vector<rhi::ScopeTime> scopes_;
   unsigned framesSinceVram_ = 0;
@@ -126,23 +137,37 @@ constexpr core::Nanoseconds kMinimisedWait = 20'000'000;
 
 // The window as the loop's host: its events and controls, and the swap chain and the recorders' sized parts made again for the window's size when it changes (each waits for the GPU
 // first). `resizeAt` is the check of the resize (`--resize-at`): the window is made another size once, after that many pictures.
-class WindowHost final : public LoopHost, public RumbleSink {
+class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings {
  public:
   // `watchFocus`: the window is shown and played by hand, so a window with no input focus suspends the run (a hidden window never has focus and is never suspended). `sound`, when given, is paused with it.
-  // `presenter` and `request` are the run's pacing: a change of the display under the window re-picks it (`presenterSetupFor`, `displayLatency` the options') and re-arms the presenter (`display_change.h`).
+  // `presenter` and `request` are the run's pacing: a change of the display under the window re-picks it (`presenterSetupFor`, `displayLatency` the options') and re-arms the presenter (`display_change.h`), and so does
+  // `setPacing`, which changes the request. `rumbleWired`: the race's pad setup has the vibration on, so the motors can be switched (`setRumble`).
   WindowHost(Window& window, rhi::Swapchain& chain, std::vector<render::FrameRecorder*> recorders, core::WaitingClock& clock, std::optional<ResizeAt> resizeAt, bool watchFocus, SoundDevice* sound,
-             render::SwapchainPresenter& presenter, const PacingRequest& request, std::uint32_t displayLatency, std::function<void(std::uint64_t)> perPicture)
+             render::SwapchainPresenter& presenter, const PacingRequest& request, std::uint32_t displayLatency, bool rumbleWired, std::function<void(std::uint64_t)> perPicture)
       : window_(window), chain_(chain), recorders_(std::move(recorders)), clock_(clock), resize_(resizeAt), watchFocus_(watchFocus), sound_(sound), presenter_(presenter), request_(request),
-        displayLatency_(displayLatency), perPicture_(std::move(perPicture)) {}
+        displayLatency_(displayLatency), rumbleWired_(rumbleWired), perPicture_(std::move(perPicture)) {}
 
   bool pump(std::uint64_t pictures, bool escapeQuits) override {
-    if (!window_.pump(escapeQuits)) return false;
+    if (!window_.pump(escapeQuits && (overlay_ == nullptr || !overlay_->open()))) return false;   // Escape is the menu's Back while it is up
+    feedOverlay();
     if (const auto resize = resize_.due(pictures)) window_.resize(resize->width, resize->height);
     if (perPicture_) perPicture_(pictures);
     for (const DisplayEvent event : window_.takeDisplayEvents()) display_.note(event, pictures);
     pictures_ = pictures;
+    if (holders_) holders_();   // last: whoever holds the run does it before the loop reads the hold (race_loop.h)
     return true;
   }
+  // What holds the run (the developer's `--settings-hold` script, the settings menu) runs once a pump, after the window's events and before the loop reads the hold.
+  void setHolders(std::function<void()> holders) { holders_ = std::move(holders); }
+
+  // The settings menu (host/settings_overlay.h): the window's presses are its, and a press that closed it is not the game's (`ControlSwallow`). Null: no menu in this run, the keys are dropped.
+  // `ready(start)`: whether the menu's pictures are made; with `start` it also starts reading them if that has not begun (they are read lazily). Until they are, a Select press is remembered and the menu opens when they
+  // are made (nothing is held meanwhile: the game goes on, and the press is no game's input).
+  void setOverlay(SettingsOverlay* overlay, std::function<bool(bool start)> ready) {
+    overlay_ = overlay;
+    overlayReady_ = std::move(ready);
+  }
+  LiveSettings& liveSettings() { return *this; }
 
   // A device failure while resizing throws `rhi::Error`, which `runLive` reports and which ends the run; the outcome is for what is checked here.
   core::Outcome<SizeFollow> follow() override {
@@ -189,11 +214,74 @@ class WindowHost final : public LoopHost, public RumbleSink {
     }
     return suspended;
   }
-  ControlState controls() override { return window_.controls(); }
-  void set(const RumbleLevels& levels) override { window_.rumble(levels); }
+  // The run is held (`RunHold`, the settings menu's): the game's sound stops at once (the device plays the hold's lane, which the menu's own cues will use, instead of the game's ring) and the controller goes quiet; no tick
+  // runs while it is held, so nothing sends the motors levels again. On release the ring is the device's again and the first race tick after it sets the motors as the race wants them.
+  void hold(bool held) override {
+    if (sound_ != nullptr) sound_->hold(held);
+    if (held) window_.rumble(RumbleLevels{});
+  }
+  ControlState controls() override { return swallow_.filter(window_.controls()); }
+  void set(const RumbleLevels& levels) override { window_.rumble(rumbleOn_ ? levels : RumbleLevels{}); }
+
+  // The settings menu's changes while the run goes (`LiveSettings`, settings plan S1b).
+  core::Status setPacing(RateChoice rate, bool variableRefresh) override {
+    PacingRequest wanted = request_;
+    wanted.rate = rate;
+    wanted.variableRefresh = variableRefresh;
+    if (wantsTearing(wanted) && !chain_.tearingAvailable()) return core::failed("this pacing needs tearing presents, and the swap chain was made without them (they are asked for when it is made): it takes a restart");
+    // The same choice the later settle makes (`rearmForDisplay`), made now: a request the settle would refuse is refused here, with its reason, and stored nowhere.
+    PacingRequest checked = wanted;
+    checked.tearingAvailable = chain_.tearingAvailable();
+    const rhi::DisplayTiming timing = chain_.displayTiming();
+    if (const auto setup = presenterSetupFor(checked, {timing.valid, timing.refreshPeriodNs}, displayLatency_); !setup.ok()) return core::failed(setup.error);
+    request_ = wanted;
+    display_.note(DisplayEvent::PacingChanged, pictures_);   // settles and is applied by `follow`, as a change of the display is
+    return core::done();
+  }
+  core::Status setFullScreen(bool on) override {
+    window_.setFullScreen(on);
+    return core::done();
+  }
+  core::Status setWindowSize(std::uint32_t width, std::uint32_t height) override {
+    window_.setWindowedSize(width, height);
+    return core::done();
+  }
+  core::Status setPadLayout(PadLayout layout) override {
+    window_.setPadLayout(layout);
+    return core::done();
+  }
+  std::string setFullScreenMode(FullScreenMode mode) override { return window_.setFullScreenMode(mode); }
+  core::Status setRumble(bool on) override {
+    if (on && !rumbleWired_) return core::failed("the race's pad setup was made with the vibration off (the game's switch is set when the race is made): it takes a restart");
+    rumbleOn_ = on;
+    if (!on) window_.rumble(RumbleLevels{});
+    return core::done();
+  }
 
  private:
+  void feedOverlay() {
+    const std::vector<OverlayKey> keys = window_.takeOverlayKeys();
+    if (overlay_ == nullptr) return;
+    if (!overlay_->open() && overlayReady_) {
+      const bool wanted = openWanted_ || std::find(keys.begin(), keys.end(), OverlayKey::Select) != keys.end();
+      if (!overlayReady_(wanted)) {   // starts the read on the first press
+        openWanted_ = wanted;
+        return;
+      }
+      if (openWanted_) {   // the pictures came after the press: the menu opens now
+        openWanted_ = false;
+        overlay_->openNow();
+      }
+    }
+    for (const OverlayKey key : keys) overlay_->press(key);
+    if (overlay_->takeClosed()) swallow_.arm(window_.controls());   // the mask is taken now, with the buttons as they are at the close, not at the next tick's sample
+  }
+
   Window& window_;
+  SettingsOverlay* overlay_ = nullptr;
+  std::function<bool(bool)> overlayReady_;
+  bool openWanted_ = false;   // Select was pressed while the menu's pictures were being read
+  ControlSwallow swallow_;
   rhi::Swapchain& chain_;
   std::vector<render::FrameRecorder*> recorders_;   // one for each scene on the GPU: all are the window's size
   core::WaitingClock& clock_;
@@ -204,7 +292,10 @@ class WindowHost final : public LoopHost, public RumbleSink {
   render::SwapchainPresenter& presenter_;
   PacingRequest request_;
   std::uint32_t displayLatency_;
+  bool rumbleWired_;       // the race's pad setup has the vibration on (`setRumble`)
+  bool rumbleOn_ = true;   // the player's switch: off holds the motors quiet whatever the race asks
   std::function<void(std::uint64_t)> perPicture_;   // called with the picture count at every pump (empty: nothing): the developer's `--remove-device-at`, made by the run
+  std::function<void()> holders_;                   // called at the end of every pump (`setHolders`)
   DisplayChangeWatch display_;
   std::uint64_t pictures_ = 0;   // the picture the last `pump` was for
   bool everFocused_ = false;   // the window has had the input focus once (`suspendedForFocus`)
@@ -255,8 +346,8 @@ core::Outcome<RaceRecordings> planRecordings(const RaceOptions& options) {
   if (!options.record.empty()) {
     if (const core::Status writable = checkWritable(options.record); !writable.ok()) return core::Outcome<RaceRecordings>::failure("--record: " + writable.error);
   }
-  if (options.debugCameraCycle) {   // no recording of any kind: a race with the camera cycle would not reproduce without it (`checkDebugOptions` refused --record already)
-    if (options.playedByHand()) std::printf("debug camera cycle: the race is not recorded (not even to the last-race file)\n");
+  if (!options.padsReproduceRace()) {   // no recording of any kind: a race with the camera cycle or the autopilot would not reproduce without it (`checkDebugOptions` refused --record already)
+    if (options.playedByHand()) std::printf("the race is not recorded (not even to the last-race file): its pads do not reproduce it (the debug camera cycle)\n");
     return core::Outcome<RaceRecordings>::success(std::move(files));
   }
   if (options.playedByHand() && (options.flow || options.record.empty())) {
@@ -374,12 +465,14 @@ class LiveRun {
     if (!recordings.ok()) return core::failed(recordings.error);
     recordings_ = recordings.value;
     if (!clock_.highResolution()) std::printf("clock: this system has no high-resolution timer, so the waits are coarse (up to 15 ms late)\n");
-    auto window = Window::create("Kamata", options_.width, options_.height, options_.fullScreen);
+    auto window = Window::create("Kamata", options_.width, options_.height, options_.fullScreen, options_.fullScreenMode);
     if (!window.ok()) return core::failed(window.error);
     window_ = std::move(window.value);
+    if (!window_->fullScreenModeReport().empty()) std::printf("display: %s\n", window_->fullScreenModeReport().c_str());
     window_->setPadLayout(options_.padLayout);
-    if (options_.rayShadows || options_.rayReflections || options_.antiAliasing != render::AntiAliasing::Taa) {
-      std::printf("graphics: ray_shadows %s, ray_reflections %s, anti_aliasing %s\n", options_.rayShadows ? "on" : "off", options_.rayReflections ? "on" : "off", antiAliasingName(options_.antiAliasing));
+    window_->setBrowserOwnsF1(options_.browse);   // the screen browser's F1 stays its own; the menu is opened by the pad's Select there
+    if (options_.rayShadows || options_.rayReflections || options_.lighting == render::Lighting::Rt || options_.antiAliasing != render::AntiAliasing::Taa) {
+      std::printf("graphics: ray_shadows %s, ray_reflections %s, lighting %s, anti_aliasing %s\n", options_.rayShadows ? "on" : "off", options_.rayReflections ? "on" : "off", lightingName(options_.lighting), antiAliasingName(options_.antiAliasing));
     }
     if (window_->nativeHandle() == nullptr) return core::failed("the window has no native handle to make a swap chain on");
     sized_.width = window_->width();   // the picture is the window's size in pixels
@@ -544,7 +637,9 @@ class LiveRun {
       if (!opened.ok()) return core::failed(opened.error);
       frameLog = std::move(opened.value);
     }
-    log_.emplace(*device_, std::move(frameLog));
+    log_.emplace(*device_, std::move(frameLog), [presenter = &*presenter_](const render::FrameLogRecord& row) {
+      if (row.gpuEndFromStartNs > 0) presenter->noteGpuCost(row.gpuEndFromStartNs);   // the machine's time for the picture, for the refresh check and the rate ladder
+    });
     pictures_.emplace(*recorder_, *presenter_, rhi::UsePresent, screens_.get(), demoRecorder_.get());
     std::vector<render::FrameRecorder*> recorders{&*recorder_};
     if (demoRecorder_) recorders.push_back(demoRecorder_.get());
@@ -557,9 +652,54 @@ class LiveRun {
         device->removeDevice();
       };
     }
-    host_.emplace(*window_, *chain_, std::move(recorders), clock_, options_.resizeAt, options_.watchFocus(), sound_.device.get(), *presenter_, request, options_.displayLatency, std::move(perPicture));
+    if (options_.liveRateAt) {   // `--live-rate`: the rate is changed once while the run goes, through the settings menu's call (`LiveSettings::setPacing`)
+      perPicture = [this, at = *options_.liveRateAt, done = false](std::uint64_t pictures) mutable {
+        if (done || pictures < at.pictures) return;
+        done = true;
+        const core::Status changed = host_->setPacing(at.rate, options_.vrr);
+        std::printf("live rate: %s\n", changed.ok() ? "asked for" : changed.error.c_str());
+      };
+    }
+    host_.emplace(*window_, *chain_, std::move(recorders), clock_, options_.resizeAt, options_.watchFocus(), sound_.device.get(), *presenter_, request, options_.displayLatency,
+                  options_.vibration() == Vibration::On, std::move(perPicture));
     rumble_.follow(&*host_);
+    makeSettingsOverlay();
     return core::done();
+  }
+
+  // The settings menu (S3/S4): in a run played by hand (the entry point enables it from kamata.ini) or when `--settings-menu-at` asks. Its pictures are read from the disc on a worker from here on.
+  void makeSettingsOverlay() {
+    const RaceOptions::SettingsMenuSetup& setup = options_.settingsMenu;
+    if (!setup.enabled && !options_.settingsMenuAt) return;
+    SettingsOverlayInit init;
+    init.menu.rayQueries = device_->caps().rayQuery;
+    init.menu.written = setup.written.empty() ? defaultWrittenValues() : setup.written;
+    init.menu.byCommandLine = setup.byCommandLine;
+    init.hold = &hold_;
+    init.live = &host_->liveSettings();
+    init.iniFile = setup.iniFile;
+    init.pacing = {options_.rate, options_.vrr};
+    init.firstStart = setup.firstStart && options_.playedByHand();
+    settingsOverlay_ = std::make_unique<SettingsOverlay>(std::move(init));
+    overlayPictures_ = std::make_unique<OverlayPictures>(discPath(options_), settingsOverlay_->firstStartPending() ? 1u : std::max(1u, options_.threads / 2), *settingsOverlay_);   // the art is the same for any thread count: at boot (the first start's menu) one thread, so the logo's fade keeps the cores the background loads leave it (`sizeBackgroundLoads`); read at a press, half of them
+    host_->setOverlay(settingsOverlay_.get(), [this](bool start) {
+      if (start) overlayPictures_->start();
+      return overlayPictures_->poll(*device_);
+    });
+    if (settingsOverlay_->firstStartPending()) overlayPictures_->start();   // read at boot only for the first start's menu; any other run reads the art at the first Select or F1 (the script's, at the loop's start)
+    if (options_.settingsMenuAt) menuScript_.emplace(*options_.settingsMenuAt);
+  }
+
+  // Once a pump, after the window's events (`WindowHost::setHolders`): the developer's scripts and the menu's first-start opening. `ticks` are the ticks as `--press` counts them.
+  void holdersStep() {
+    const std::uint64_t ticks = lead_ ? lead_->lead.ticks() : races_->loopRace() != nullptr ? races_->loopRace()->ticks() : 0;
+    if (holdScript_) holdScript_->advance(ticks);
+    if (!settingsOverlay_) return;
+    if (menuScript_) {
+      if (const std::optional<OverlayKey> key = menuScript_->advance(ticks)) settingsOverlay_->press(*key);
+    }
+    const bool inLoad = lead_ && lead_->lead.mode() == flow::Mode::Loading;   // the first start's menu waits for the first load to end
+    if (settingsOverlay_->firstStartPending() && !inLoad && overlayPictures_->poll(*device_)) settingsOverlay_->openNow();
   }
 
   // The demos one after the other (D813): the stage owns the demo in place and loads the next, its scene is put in the demo recorder's place at the wait's end; the player's races (ours, D1045) or the loop's own race; the
@@ -606,6 +746,11 @@ class LiveRun {
   std::uint64_t limit() { return options_.flow ? options_.maxTicks : std::min(races_->inPlace()->source().ticks(), options_.maxTicks); }
 
   int play() {
+    if (options_.settingsHold) holdScript_.emplace(hold_, *options_.settingsHold);   // the developer's hold: advanced from the host's pump, by the ticks as `--press` counts them (the flow's, else the loop's own race's)
+    if (menuScript_) {   // a developer's menu opens at a tick that must be the same in every run: its pictures are waited for
+      if (const core::Status made = overlayPictures_->waitAndMake(*device_); !made.ok()) return reportError(made.error);
+    }
+    if (holdScript_ || settingsOverlay_) host_->setHolders([this] { holdersStep(); });
     const RaceLoop loop{.race = races_->loopRace(),
                         .pacer = *presenter_,
                         .sink = *pictures_,
@@ -615,8 +760,11 @@ class LiveRun {
                         .limit = limit(),
                         .playedByHand = options_.playedByHand(),
                         .lead = lead_ ? &lead_->lead : nullptr,
-                        .flowMusic = sound_.music};
+                        .flowMusic = sound_.music,
+                        .hold = &hold_,
+                        .overlay = overlayPictures_.get()};
     auto totals = runRaceLoop(loop);
+    if (settingsOverlay_) settingsOverlay_->closeIfOpen();   // a window closed with the menu up: what the player changed is written all the same
     device_->flush();   // the GPU is done: the last frames' times are in
     const std::string logProblem = log_->finish();
     return finish(totals, logProblem);
@@ -666,6 +814,8 @@ class LiveRun {
   std::optional<render::MenuRecorder> menuArtRecorder_;   // the game's menus' pictures
   std::unique_ptr<MenuScenePainter> menuPainter_;          // their 3D scenes (after the recorder it draws the 2D with: released before it)
   std::unique_ptr<ScreenPictures> screens_;
+  std::unique_ptr<SettingsOverlay> settingsOverlay_;      // the settings menu's state (made with the presentation); its pictures read it
+  std::unique_ptr<OverlayPictures> overlayPictures_;      // its pictures and the recorder they draw with: released with the GPU idle, before the menu's state
   std::optional<FlushOnExit> flush_;
   std::optional<CinematicLive> cinematic_;   // the opening cinematic's plan, pictures and stage (its scene is dropped and loaded again, P4; the stage is released before the pictures it draws through)
   render::Settings cinematicSettings_;             // what the city is loaded for
@@ -678,6 +828,9 @@ class LiveRun {
   std::optional<DemoStage> stage_;
   std::optional<RecorderSceneGpu> playerGpu_;
   std::unique_ptr<FlowLead> lead_;
+  RunHold hold_;                           // the run's hold (host/run_hold.h): what the settings overlay will switch; the developer's `--settings-hold` does it by its script now
+  std::optional<HoldScript> holdScript_;   // `--settings-hold`
+  std::optional<MenuScript> menuScript_;   // `--settings-menu-at`
   std::optional<RunRaces> races_;   // last: released first (see the comment of the class)
 };
 

@@ -127,15 +127,52 @@ static void aRateAskedForRunsSixtyTicksASecond() {
   }
 }
 
-// --vrr: the top of the panel's range is a multiple of 60 and the pictures are on the own timer: 60 ticks a second at 60, 120, 180 and 240.
-static void aVariableRefreshPanelRunsSixtyTicksASecond() {
-  for (const auto& [panelHz, pictures] : {std::pair<std::int64_t, std::int64_t>{60, 60}, {90, 60}, {120, 120}, {144, 120}, {165, 120}, {240, 240}}) {
-    const auto choice = host::choosePacingFor({host::RateChoice(0), true}, {true, kSecond / panelHz});
-    CHECK(choice.ok() && choice.value.ownClock() && choice.value.presentation == host::Presentation::OwnClockTearing && choice.value.pacing.kind == render::PacingKind::Fixed);
-    CHECK(choice.value.pacing.framesPerTick == static_cast<std::uint32_t>(pictures / 60));
-    const Counts minute = simulate(choice.value.pacing, pictures * 60, [&](std::int64_t k) { return gridTime(pictures, k); });
-    CHECK(minute.ticks == 3600 && minute.mostInAPicture == 1 && minute.dropped == 0);
+// --vrr (owner, 2026-12-01): the pictures come as fast as the machine draws them (the uncapped path, presented with tearing) and no faster than `kVrrCapPercent` of the panel's top rate, so the panel never leaves its
+// variable-refresh range; 60 ticks a second whatever the picture rate (the game time of a picture is its own, at most a tick's). The cap is the rounded-up period of that share of the rate, in one named constant.
+static void aVariableRefreshPanelRunsSixtyTicksASecondUnderACap() {
+  for (const std::int64_t panelHz : {90, 120, 144, 165, 240, 360}) {
+    const Nanoseconds period = kSecond / panelHz;
+    const auto choice = host::choosePacingFor({host::RateChoice(0), true}, {true, period});
+    CHECK(choice.ok() && choice.value.ownClock() && choice.value.presentation == host::Presentation::OwnClockTearing && choice.value.pacing.kind == render::PacingKind::Uncapped);
+    const Nanoseconds cap = choice.value.pacing.minPicturePeriod;
+    CHECK(cap == (period * 100 + host::kVrrCapPercent - 1) / host::kVrrCapPercent && cap > period && cap * 100 < period * 104 && !choice.value.pacing.catchUp);   // a little under the top rate: 97 %
+    CHECK(choice.value.pacing.tightestPicturePeriod == period);   // and no pair of pictures closer than the panel's own period
+    CHECK(choice.value.description.find("variable refresh") != std::string::npos && choice.value.description.find(std::to_string(kSecond / cap) + " a second") != std::string::npos);
+    // A minute of pictures exactly at the cap (what a machine that could draw faster gives): 3,600 ticks, none more than one in a picture, none dropped.
+    const std::int64_t pictures = 60 * kSecond / cap;
+    const Counts minute = simulate(choice.value.pacing, pictures, [&](std::int64_t k) { return 5'000'000 + k * cap; });
+    CHECK(minute.ticks >= 3599 && minute.ticks <= 3601 && minute.mostInAPicture == 1 && minute.dropped == 0);
   }
+  // A panel whose capped rate would be under the game's 60 (a 60 Hz panel) keeps the Fixed pacing on the own timer at its top, as before: a cap under 60 a second would run the game slow.
+  const auto sixty = host::choosePacingFor({host::RateChoice(0), true}, {true, kSecond / 60});
+  CHECK(sixty.ok() && sixty.value.pacing.kind == render::PacingKind::Fixed && sixty.value.pacing.framesPerTick == 1 && sixty.value.pacing.minPicturePeriod == 0);
+  // An explicit rate with --vrr is the top of the range (not capped again), and a compositor that gives no timing keeps the old 60.
+  const auto asked = host::choosePacingFor({host::RateChoice(120), true}, {true, kSecond / 240});
+  CHECK(asked.ok() && asked.value.pacing.kind == render::PacingKind::Fixed && asked.value.pacing.framesPerTick == 2 && asked.value.presentation == host::Presentation::OwnClockTearing);
+  const auto blind = host::choosePacingFor({host::RateChoice(0), true}, {false, 0});
+  CHECK(blind.ok() && blind.value.pacing.kind == render::PacingKind::Fixed && blind.value.pacing.framesPerTick == 1 && blind.value.pacing.minPicturePeriod == 0);
+  // Uncapped beats --vrr (no cap), and a system that refuses tearing keeps today's refusal of --vrr.
+  const auto uncapped = host::choosePacingFor({host::RateChoice::uncapped(), true, false, true}, {true, kSecond / 240});
+  CHECK(uncapped.ok() && uncapped.value.pacing.kind == render::PacingKind::Uncapped && uncapped.value.pacing.minPicturePeriod == 0);
+  CHECK(host::tearingRefusal({host::RateChoice(0), true}).find("--vrr") != std::string::npos);
+}
+
+// The even rates below a display pacing (render-present.md 5g): the divisors of its pictures to a tick, each a multiple of 60 Hz, largest first, on the display's own period.
+static void theRatesBelowADisplayAreItsEvenDivisors() {
+  const auto lower = [](std::int64_t hz) {
+    const auto choice = host::choosePacingFor({host::RateChoice(0), false}, {true, kSecond / hz});
+    CHECK(choice.ok());
+    return host::lowerRates(choice.value.pacing);
+  };
+  const auto at240 = lower(240);
+  CHECK(at240.size() == 2 && at240[0].framesPerTick == 2 && at240[1].framesPerTick == 1);
+  CHECK(at240[0].framePeriod == 2 * (kSecond / 240) && at240[1].framePeriod == 4 * (kSecond / 240) && at240[0].catchUp && at240[1].catchUp && at240[0].kind == render::PacingKind::Fixed);
+  const auto at120 = lower(120), at180 = lower(180), at360 = lower(360);
+  CHECK(at120.size() == 1 && at120[0].framesPerTick == 1);
+  CHECK(at180.size() == 1 && at180[0].framesPerTick == 1);   // 90 is no multiple of 60
+  CHECK(at360.size() == 3 && at360[0].framesPerTick == 3 && at360[1].framesPerTick == 2 && at360[2].framesPerTick == 1);
+  CHECK(lower(60).empty() && lower(144).empty() && lower(165).empty());   // one picture to a tick, or Accumulated: nothing below
+  CHECK(host::lowerRates(render::uncappedPacing()).empty() && host::lowerRates(render::fixedPacing(4)).size() == 2);
 }
 
 // A made-up run of irregular picture intervals, from `low` to `high` ns, the same every time.
@@ -279,7 +316,8 @@ int main() {
   ninetyHertzIsNotATickAPicture();
   aCompositorThatLiesAboutNinetyHertzRunsTwoThirdsSpeedUntilTheCheckRejectsIt();
   aRateAskedForRunsSixtyTicksASecond();
-  aVariableRefreshPanelRunsSixtyTicksASecond();
+  aVariableRefreshPanelRunsSixtyTicksASecondUnderACap();
+  theRatesBelowADisplayAreItsEvenDivisors();
   uncappedRunsSixtyTicksASecondAtAnyPictureRate();
   uncappedNeverTicksTwiceInAPicture();
   uncappedWithoutTearingFallsBackToTheDisplaysRate();

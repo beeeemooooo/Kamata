@@ -12,7 +12,9 @@
 #include "core/outcome.h"
 #include "host/control_state.h"
 #include "host/hash_chain.h"
+#include "host/run_hold.h"
 #include "host/frame_builder.h"
+#include "host/overlay_picture.h"
 #include "host/race_command.h"
 #include "host/race_stage.h"
 #include "host/race_sound.h"
@@ -53,6 +55,12 @@ class FrameSink {
   // Draws the picture of the screen in front (the screen's last tick as plain data). `newTick` says the screen has been stepped since the last picture: a screen whose picture reads the one before it
   // (the Namco logo's glow) draws a new field only then and shows the last one again between ticks. Returns the fence value the GPU reaches after the picture.
   virtual core::Outcome<std::uint64_t> drawScreen(const ScreenPicture& picture, bool newTick) = 0;
+  // Draws the settings menu's page over what the target holds (`OverlayPicture`, ours): after the picture of a screen, a race or the demo, on every path. Returns the fence value the GPU reaches after it. A sink that
+  // draws no menu says so by failing; the loop asks for an overlay only when it was given a source.
+  virtual core::Outcome<std::uint64_t> drawOverlay(const OverlayPicture& picture) {
+    (void)picture;
+    return core::Outcome<std::uint64_t>::failure("this sink draws no settings menu");
+  }
   // The CPU time of each pass of the last picture (the frame log's columns).
   virtual const std::array<std::int64_t, render::kLoggedPassCount>& passTimes() const = 0;
   // The fence of the first list of the last picture, when it was recorded in several (K10 deck pacing); 0 when it was one list or the sink does not know (then the picture's lists are its last one alone).
@@ -79,6 +87,8 @@ class LoopHost {
   // Whether the run is suspended (ours, race-flow-host.md 5): a window played by hand that has no input focus. While it is, the loop steps no tick, times no picture and records nothing (it idles as it does for a minimised window); the
   // host has the controller quiet and the sound device paused, and the race is as it was on refocus: not paused, not advanced. A run that is not played by a window (a test, a hidden window) is never suspended.
   virtual bool suspended() { return false; }
+  // The run is held or let go (`RunHold`; called when the state changes, before the picture it applies to): the host stops its sound and quiets the controller while the run is held, and has them as before when it is let go.
+  virtual void hold(bool held) { (void)held; }
   // What the player does now.
   virtual ControlState controls() = 0;
 };
@@ -106,6 +116,11 @@ struct RaceLoop {
   bool playedByHand = false;
   LeadIn* lead = nullptr;
   FlowMusic* flowMusic = nullptr;       // the screens' music, stepped with each screen tick (null: the screens are silent)
+  // The hold (`run_hold.h`; null: the run is never held): while `hold` says so no tick is stepped and no input is read, and each picture is the last one's scene again (its tick, its interpolation); on release the pacer
+  // is re-based (`FramePacer::resume`). The loop only reads it, once a picture, after `LoopHost::pump`: whoever holds the run (the settings menu, the developer's `--settings-hold` script) does it from the host's pump.
+  RunHold* hold = nullptr;
+  // The settings menu's page (`overlay_picture.h`; null: the run has none): asked for once a picture, after the picture is drawn by any path (a screen, a race in front, the loop's own race), and drawn over it.
+  OverlaySource* overlay = nullptr;
 };
 
 // Runs until `limit` ticks have run, the user ends the run, or the simulation refuses a tick. Fails for an input the source cannot give, a frame the builder refuses, a size the host

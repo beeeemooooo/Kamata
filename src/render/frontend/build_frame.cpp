@@ -20,8 +20,8 @@ namespace {
 
 // The light and ambient of a frame whose facts carry none (the light is draw selection's, S4; docs/behaviour/render-frontend.md 5): a sun from above and
 // the side, ours.
-constexpr core::Vec4 kDefaultLightDirection = {0.3f, -0.8f, 0.5f, 0.0f};
-constexpr float kDefaultLightLevel = 0.6f;
+constexpr core::Vec4 kDefaultLightDirection = kFrameDefaultLightDirection;   // (rt_shadows.h: the sun at load reads the same two numbers)
+constexpr float kDefaultLightLevel = kFrameDefaultLightLevel;
 constexpr float kDefaultAmbientLevel = 0.45f;
 
 core::Status check(const FrameInputs& in, const Settings& settings) {
@@ -163,7 +163,8 @@ core::Status addRayTracingIfOn(CommandStream& stream, const Scene& scene, const 
   stream.rayTracing.shadows = rt.shadows;
   stream.rayTracing.reflections = rt.reflections;
   addRaySunShadows(stream, rt, state);   // the sun, and the game's volumes the ray-traced shadow replaces (the cars' draws are made by now)
-  if (rt.shadows) addRayLights(stream.rayTracing, stream, scene, drawn, widening);   // the local lights (Kamata's addition, rt_light_values.h)
+  addRtObjectLight(stream, rt);          // RT lighting L3: the objects' light is the one sun and nothing else (the rest is the shader's)
+  if (rt.rtLighting && rt.bake) addRayLights(stream.rayTracing, scene, drawn, widening);   // the cars' lights (Kamata's addition, rt_lighting_values.h): only under RT lighting; the street lamps are in the course's baked light
   return core::done();
 }
 

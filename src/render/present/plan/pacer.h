@@ -42,6 +42,11 @@ struct Pacing {
   // of a hitch. The host sets it only for the pacing it falls back to when the display cannot show 60 (`host::fallbackPacing`) and for the own clock at 60 a second. Accumulated pacing on the own clock
   // (`host::choosePacingFor`, owner 2026-11-29) uses it too: a picture counts the time it took, at most `kMaxTicksPerPicture` ticks' worth, and steps the ticks that holds.
   bool catchUp = false;
+  // Uncapped only (0: none, as `--rate uncapped`): the cap that keeps a variable-refresh panel's pictures under the top of its range (`--vrr`, owner 2026-12-01). `minPicturePeriod` is the average time between
+  // two pictures' starts: the presenter sleeps to a grid of the clock with that spacing (a sleep that overshoots does not add up; a late picture starts at once and no burst follows). `tightestPicturePeriod`
+  // (0: none) is the floor under any one gap: no start comes sooner than that after the last (the panel's own period, so the overshoot of one sleep cannot make a pair of pictures faster than the panel can
+  // show). Not the picture period of any grid (`framePeriod` stays the tick's).
+  core::Nanoseconds minPicturePeriod = 0, tightestPicturePeriod = 0;
 };
 
 // Fixed pacing at `picturesPerTick` pictures to a tick (at least 1), the picture period exact to the nanosecond: 60, 120, 180 and 240 Hz for 1 to 4. The deterministic
@@ -49,8 +54,9 @@ struct Pacing {
 // and one with no period never drops a picture.)
 Pacing fixedPacing(std::uint32_t picturesPerTick);
 
-// The pacing of pictures drawn as fast as the machine goes (`PacingKind::Uncapped`), the tick still 60 a second.
-Pacing uncappedPacing();
+// The pacing of pictures drawn as fast as the machine goes (`PacingKind::Uncapped`), the tick still 60 a second; with a `minPicturePeriod` (the average) and a `tightestPicturePeriod` (the floor under any
+// one gap) the pictures are capped (`--vrr`).
+Pacing uncappedPacing(core::Nanoseconds minPicturePeriod = 0, core::Nanoseconds tightestPicturePeriod = 0);
 
 // The mode for a display (PLAN 6.3). A fixed display whose rate is within half a percent of a multiple of 60 is Fixed at that multiple (59.94 Hz is 60 and runs the
 // simulation 0.1 % slow, 60.2 Hz runs it 0.3 % fast: this is a speed change, not only a presentation choice); any other rate above 60 Hz is Accumulated. A variable
@@ -73,6 +79,8 @@ enum class PacingEventKind : std::uint8_t {
   None,
   RefreshRejected,   // the compositor's period was not the display's: the presenter switched to its refresh fallback
   MultipleBelieved,  // the pictures are shown every whole number of reported periods for a long time: believed (a GPU-bound run, or a compositor that reports a multiple)
+  SteppedDown,       // the pictures kept missing flips: the presenter went to the next even rate below (`RateStepper`); `reported` and `measured` are the picture period before and after
+  SteppedUp,         // the GPU has room again: the presenter went back to the next even rate above; `reported` and `measured` are the picture period before and after
 };
 struct PacingEvent {
   PacingEventKind kind = PacingEventKind::None;

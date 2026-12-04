@@ -122,11 +122,12 @@ std::uint64_t mixGrade(std::uint64_t h, const ColourGrade& grade) {
 
 // The ray-tracing record is hashed only when it is on, so every stream made with ray tracing off hashes as it did before the record was added (no version moved).
 std::uint64_t mixRayTracing(std::uint64_t h, const RayTracingFrame& rayTracing) {
-  const auto& [on, instances, shadows, reflections, sunOn, sun, animatedMaterials, lights] = rayTracing;
+  const auto& [on, instances, shadows, reflections, sunOn, sun, animatedMaterials, lights, objectsLit] = rayTracing;
   h = mixValue(mixValue(h, on), static_cast<std::uint64_t>(instances.size()));
   h = mixValue(mixValue(h, shadows), reflections);
   h = mixValue(h, sunOn);
   if (sunOn) h = mixVector(h, sun);
+  if (objectsLit) h = mixValue(h, objectsLit);   // (RT lighting L3: a frame of the other look hashes as before)
   h = mixValue(h, static_cast<std::uint64_t>(lights.size()));
   for (const RtLight& light : lights) {
     const auto& [position, range, direction, cosOuter, colour, cosInner] = light;

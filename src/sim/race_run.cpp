@@ -11,6 +11,7 @@
 #include "sim/race_step.h"
 #include "sim/replay_step.h"
 #include "sim/scenery_input.h"
+#include "sim/scenery_sound_stage.h"
 #include "sim/silent_listener.h"
 #include "sim/sound_flush_step.h"
 #include "sim/sound_stream_step.h"
@@ -108,11 +109,16 @@ void stepViewedRaceTick(SimState& state, const SimData& data, const ViewData& vi
   if (!beganPaused && isViewed(state)) stepStartSignal(run.signal, startSignalInputOf(state, data));
   // A paused tick (a retire or a quit tick is one: the pause word stays set) advances nothing of the view side: [measured] in the 159 paused ticks of `k5-pause-a` no word of the cars, the camera's and the trails' ranges changes (BASELINES "K5-A");
   // [code] 0x2123E8, 0x220150 and 0x218968 do run in a paused tick but have nothing to move (the car is still), and `0x2123E8` is skipped in the retire and quit ticks. Not modelled: the view toggle 0x200E28, which a camera button flips while paused.
-  if (raceIsPaused(state.race)) return;
+  // The exception is the scenery: 0x218968 calls 0x239740 in a paused tick too (0x218BB0, after its branches join), whose objects do not step (the pause word) but whose sound follows the voices that
+  // play (scenery-objects.md 7.1); the blink counters and the beacon hold, so the picture does not change.
+  if (raceIsPaused(state.race)) {
+    if (isViewed(state)) stepSceneryWithSound(run.scenery, view.scenery, sceneryInputOf(state), state, data, run.camera.listener);
+    return;
+  }
   stepView(state, data, view, run, events.intro.empty() ? std::nullopt : std::optional<IntroTick>(events.intro.back()));
   if (!isViewed(state)) return;
   stepSparkLog(run.sparks, events);
-  stepScenery(run.scenery, view.scenery, sceneryInputOf(state));
+  stepSceneryWithSound(run.scenery, view.scenery, sceneryInputOf(state), state, data, run.camera.listener);   // 0x239740, then 0x23A290's steps and their positional sound
   lightScenery(run.scenery, view.draw.light);
 }
 

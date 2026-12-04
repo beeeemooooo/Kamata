@@ -22,8 +22,12 @@
 #include "render/frontend/lamp_tables.h"
 #include "render/frontend/menu_floor_frame.h"
 #include "render/frontend/projection.h"
+#include "render/frontend/rt_lighting.h"
+#include "render/frontend/rt_lighting_values.h"
+#include "render/raytrace/rt_dynamic_pass.h"
+#include "render/raytrace/rt_object_light.h"
+#include "render/raytrace/rt_layout.h"
 #include "render/raytrace/rt_scale.h"
-#include "render/raytrace/rt_light_pass.h"
 #include "render/raytrace/rt_shadow_pass.h"
 #include "view/view_facts.h"
 
@@ -44,6 +48,10 @@ static_assert(offsetof(FrameConstants, fog) == FC_FOG);
 static_assert(offsetof(FrameConstants, fogColour) == FC_FOG_COLOUR);
 static_assert(sizeof(LitConstants) == LG_BYTES);
 static_assert(offsetof(LitConstants, lightCount) == LG_LIGHT_COUNT);
+static_assert(RT_OBJECT_SUN_BIAS == kRtObjectSunBias && RT_OBJECT_SUN_BIAS_PER_DISTANCE - kRtObjectSunBiasPerDistance < 1e-9 && kRtObjectSunBiasPerDistance - RT_OBJECT_SUN_BIAS_PER_DISTANCE < 1e-9, "the object shader's sun bias is the values' (rt_layout.h)");
+static_assert(RT_PROBE_BYTES == 112, "the probe struct");
+static_assert(kLitPropMark == LG_PROP_MARK, "the shader's prop mark is the frontend's");
+static_assert((rtOwnerOf(RtKind::Car, 3, 2) >> LG_OWNER_KIND_SHIFT) == LG_OWNER_CAR && (rtOwnerOf(RtKind::Scenery, 3, 2) >> LG_OWNER_KIND_SHIFT) != LG_OWNER_CAR, "the shader's car kind is the frontend's");
 static_assert(offsetof(LitConstants, rtSet) == LG_RT_PADDING && offsetof(LitConstants, rtOwner) == LG_RT_PADDING + 4);
 static_assert(offsetof(LitConstants, lightDirection) == LG_LIGHT_DIRECTION);
 static_assert(offsetof(LitConstants, lightColour) == LG_LIGHT_COLOUR);
@@ -53,6 +61,14 @@ static_assert(offsetof(FrameConstants, renderWidth) == FC_RENDER_WIDTH);
 static_assert(offsetof(FrameConstants, billboardAxes) == FC_BILLBOARD_AXES);
 static_assert(offsetof(FrameConstants, billboardWeight) == FC_BILLBOARD_WEIGHT);
 static_assert(offsetof(FrameConstants, previousBillboardAxes) == FC_PREVIOUS_BILLBOARD_AXES);
+// RT lighting L4: the shaders' constants of the cars' lights and the lamps' shadows are the values' (rt_layout.h; a number moved in one and not the other stops the build here).
+constexpr bool sameValue(double a, double b) { return a - b < 1e-6 && b - a < 1e-6; }
+static_assert(RT_CAR_LIGHTS_PER_PIXEL == kRtCarLightsPerPixel && RT_LAMP_SHADOW_LAMPS == kRtLampShadowLamps, "the shaders' arrays are the values' counts");
+static_assert(sameValue(RT_CAR_LIGHT_MIN_WEIGHT, kRtCarLightMinWeight) && sameValue(RT_CAR_LIGHT_CLEARANCE, kRtCarLightClearance) && sameValue(RT_CAR_LIGHT_BIAS, kRtCarLightBias) &&
+              sameValue(RT_CAR_LIGHT_BIAS_PER_DISTANCE, kRtCarLightBiasPerDistance) && sameValue(RT_LIGHT_MIN_FACING, kRtLightMinFacing) && sameValue(RT_LAMP_SHADOW_MIN_WEIGHT, kRtLampShadowMinWeight) &&
+              sameValue(RT_LAMP_CLEARANCE, kRtLampClearance), "the shaders' limits are the values'");
+static_assert(sameValue(RT_CAR_PAINT_KNEE, kRtCarPaintKnee) && sameValue(RT_CAR_PAINT_CEILING, kRtCarPaintCeiling) && sameValue(RT_CAR_REFLECTION_KNEE, kRtCarReflectionKnee) &&
+              sameValue(RT_CAR_REFLECTION_CEILING, kRtCarReflectionCeiling) && sameValue(RT_CAR_FRESNEL_CEILING, kRtCarFresnelCeiling) && sameValue(RT_CAR_PROBE_OPEN_SCALE, kRtCarProbeOpenScale), "the shaders' car shoulders and Fresnel ceiling are the values'");
 
 // The room for a frame's transforms: the course's identity, the nine frames of each car of a race (the car, four wheels, four fixed pieces) and its shadow volume's, a transform for each part of each scenery object, and one for each
 // tile and platform of the menus' floor.
@@ -130,7 +146,39 @@ struct Executor::Impl {
   std::unique_ptr<RayTraceScene> rt;   // the scene's ray-traced world, only when ray tracing is on (K9 RT1); null otherwise, and nothing of it is recorded
   std::shared_ptr<RtDebugPass> debug;  // the dev check picture's pass, made when a view is first asked for (it survives a scene swap)
   RtDebugView debugView = RtDebugView::None;
-  std::unique_ptr<RtLightPass> lightPass;     // RT2 part 2: the local lights, made at the first frame that has any
+  // RT lighting (L2a): the course's baked light (a per-vertex stream, made at the scene's load by `bakeLighting`) and what the course pipeline needs of it; null / empty unless the load chose RT lighting.
+  std::shared_ptr<const RtLightingBake> lighting;
+  std::shared_ptr<rhi::Buffer> lightStream, lightFactors, lightTunnel;
+  RtBakeStats bakeStats;
+  void bakeLighting(const std::shared_ptr<const RtLightingBake>& bake);
+  // RT lighting L3 (docs/status/rt/l3.md): the owner of the objects' light (the lamp grid and the bounce albedo kept from the bake, the probe pass), made by `bakeLighting` when the load made the objects' variants; null
+  // otherwise. Whether a frame's car-shaded passes take the objects' light is the frontend's one decision (`RayTracingFrame::objectsLit`); a frame that says so with no owner here is refused (`objectLighting`).
+  std::unique_ptr<RtObjectLight> objectLight;
+  std::vector<std::uint32_t> probeTransforms;   // (scratch: the transforms a frame's lit object draws use)
+  // RT lighting L4: the cars' lights and the lamps' shadows from objects are added after the scene's pass from the light the scene's pixel shaders store in a fourth target (made here for the targets' size, for the frames
+  // that are lit; the hosts' scene targets are three), and the pass that does it (made at the load: a pass made in a frame costs that frame 10 ms).
+  std::unique_ptr<RtDynamicPass> dynamicPass;
+  // One light target for each size of view the executor has drawn (a split screen draws two sizes into one list, so a target is never retired while the list that records it is open); kept across a scene swap and freed with
+  // the executor (`~Device` retires them). A size seen for the first time makes its target in that frame (the first lit frame of a race: inside the warm-up).
+  std::vector<std::shared_ptr<rhi::Texture>> lightTargets;
+  rhi::Texture& lightTargetFor(std::uint32_t width, std::uint32_t height) {
+    for (const auto& t : lightTargets) {
+      if (t->width() == width && t->height() == height) return *t;
+    }
+    rhi::TextureDesc d;
+    d.fmt = kSceneLightFormat;
+    d.w = width;
+    d.h = height;
+    d.usage = rhi::UseRenderTarget | rhi::UseShaderRead;
+    d.name = "rt scene light";
+    lightTargets.push_back(device.createTexture(d));
+    return *lightTargets.back();
+  }
+  bool objectLighting(const RayTracingFrame& rays) const {
+    if (!rays.on || !rays.objectsLit) return false;
+    if (!objectLight || !lightStream || pipelines.rtObjectSteps.empty()) core::contractViolation("a frame says its objects are lit by RT lighting and the executor holds no owner of the objects' light (the load's bake and the executor's disagree)");
+    return true;
+  }
   std::unique_ptr<RtShadowPass> shadowPass;   // the ray-traced sun shadow's pass (K9 RT2), made at the first frame that asks for it
 
 
@@ -200,14 +248,62 @@ struct Executor::Impl {
   }
 };
 
+// Bakes the course's light for the scene in place (its ray-traced world is built): the stream of the vertices up to the end of the course's meshes in the shared buffer (the course's meshes come first; the draws of the
+// course pipeline are of these meshes only).
+void Executor::Impl::bakeLighting(const std::shared_ptr<const RtLightingBake>& bake) {
+  if (!bake || !rt) return;
+  std::uint32_t vertices = 0;
+  for (std::size_t i = 0; i < bake->meshes.size(); ++i) {
+    const auto mesh = static_cast<std::size_t>(bake->meshes[i]);
+    if (mesh >= gpu.meshes.size()) core::contractViolation("the bake's input names a mesh the scene on the GPU does not hold");
+    vertices = std::max(vertices, static_cast<std::uint32_t>(gpu.meshes[mesh].baseVertex) + bake->meshVertices[i]);
+  }
+  if (lightStream) device.retire(std::move(lightStream), device.mark());   // (a stream baked earlier may still be read by frames in flight)
+  std::vector<float> tunnelWeights(std::max(vertices, 1u), 0.0f);   // the game's tunnel weight of every vertex of the course's meshes, by their place in the shared buffer
+  for (std::size_t i = 0; i < bake->tunnelOfMesh.size() && i < bake->meshes.size(); ++i) {
+    const MeshPlacement& place = gpu.meshes[static_cast<std::size_t>(bake->meshes[i])];
+    for (std::size_t v = 0; v < bake->tunnelOfMesh[i].size(); ++v) tunnelWeights[static_cast<std::size_t>(place.baseVertex) + v] = bake->tunnelOfMesh[i][v];
+  }
+  rhi::BufferDesc tunnelDesc;
+  tunnelDesc.bytes = tunnelWeights.size() * 4;
+  tunnelDesc.mem = rhi::Memory::Upload;
+  tunnelDesc.stride = 4;
+  tunnelDesc.name = "rt tunnel weights";
+  if (lightTunnel) device.retire(std::move(lightTunnel), device.mark());
+  lightTunnel = device.createBuffer(tunnelDesc, tunnelWeights.data(), tunnelWeights.size() * 4);
+  lightStream = bakeCourseLight(device, *rt, *bake, vertices, *lightTunnel, bakeStats);
+  rhi::BufferDesc factors;   // the materials' albedo factors, for the reflection rays that hit the course (RT_SLOT_FACTORS)
+  factors.bytes = std::max<std::uint64_t>(bake->albedoFactor.size() * 4, 16);
+  factors.mem = rhi::Memory::Upload;
+  factors.stride = 4;
+  factors.name = "rt albedo factors";
+  if (lightFactors) device.retire(std::move(lightFactors), device.mark());
+  lightFactors = device.createBuffer(factors, bake->albedoFactor.data(), bake->albedoFactor.size() * 4);
+  rt->setCourseLight(*lightStream, static_cast<std::uint32_t>(lightStream->bytes()), *lightFactors, static_cast<std::uint32_t>(bake->albedoFactor.size()), *lightTunnel, vertices);
+  lighting = bake;
+  // D2017: a pass made in the first frame that uses it costs that frame about 10 ms of the submit thread (measured at L3: the lights pass, since removed, at the first frame with a local light; `docs/status/rt/l3.md`).
+  // Under RT lighting every pass and every pipeline variant is made here, at the scene's load, so no variant is first used in the race.
+  if (!shadowPass) shadowPass = std::make_unique<RtShadowPass>(device, kSceneColourFormat, kSceneReactiveFormat);
+  if (!dynamicPass) dynamicPass = std::make_unique<RtDynamicPass>(device, kSceneColourFormat, kSceneReactiveFormat);
+  if (pipelines.rtObjectSteps.empty()) return;   // (the load made no objects' variant: the device or the options say no objects' light)
+  if (objectLight) objectLight->retire(device, device.mark());   // (an owner made earlier: frames in flight may still read its buffers)
+  objectLight = std::make_unique<RtObjectLight>(device, *rt, *bake, kMaxTransforms);   // the objects' light (L3): the lamp grid, the bounce albedo, the probe pass
+}
+
 struct StagedScene::Impl {
   Impl(rhi::Device& d, const Scene& scene, std::uint64_t ringBytes, bool keep, std::shared_ptr<rhi::Buffer> reused, const RtOptions& rayTracing, std::shared_ptr<const RtGeometryTable> table)
       : device(d), upload(d, scene, ringBytes, std::move(reused)), pipelines(makeScenePipelines(d, scene.materials)), keepRing(keep) {
     if (rayTracing.enabled) rtTable = table && rayTracing.carLevels == 1 ? *table : buildRtGeometry(scene, rayTracing.carLevels);
     // The structures are sized and allocated here, on the loader's thread (RT2: the swap on the submit thread then only builds, compacts and makes the units); a scene with nothing to trace, a menu's, has none.
     if (rtTable && !rtTable->structures.empty()) rtPrepared = std::make_unique<RayTraceScene>(RayTraceScene::PrepareOnly{}, d, *rtTable, rtBuffersOf(upload.scene()));
-    if (rayTracing.enabled && rayTracing.reflections) makeRtReflectionSteps(d, scene.materials, pipelines);   // the ray-traced reflection variant of the scene shader (K9 RT3)
+    if (rayTracing.enabled && rayTracing.reflections) makeRtReflectionSteps(d, scene.materials, pipelines, rayTracing.rtLighting && rayTracing.bake);   // the ray-traced reflection variant of the scene shader (K9 RT3)
+    if (rayTracing.enabled && rayTracing.rtLighting && rayTracing.bake) {   // RT lighting (L2a): the course variant of the scene shader and the bake's input
+      lighting = rayTracing.bake;
+      makeRtLightingSteps(d, scene.materials, lighting->albedoFactor, pipelines);
+      makeRtObjectSteps(d, scene.materials, rayTracing.reflections, pipelines);   // (RT lighting, L3: the objects' light variant of every material)
+    }
   }
+  std::shared_ptr<const RtLightingBake> lighting;   // set with RT lighting on: baked once the swap has built the ray-traced world (`Executor::replaceScene`)
   rhi::Device& device;
   std::optional<RtGeometryTable> rtTable;   // the ray-tracing geometry, only when ray tracing was asked for with the scene
   bool rtBegun = false;                        // the staged build was started (`stepRayTracing`)
@@ -313,6 +409,7 @@ void Executor::replaceScene(StagedScene& staged) {
     rt = std::move(s.rtPrepared);
   }
   swapIn(s.upload.take(), std::move(s.pipelines), fence, std::move(rt));
+  if (s.lighting && impl_->rt) impl_->bakeLighting(s.lighting);   // RT lighting (L2a): the course's light, baked at the load, waiting for the GPU
 }
 
 void Executor::dropScene() {
@@ -350,13 +447,19 @@ void Executor::swapIn(GpuScene&& scene, ScenePipelines&& pipelines, std::uint64_
   retire(old.gpu.vertices);
   retire(old.gpu.indices);
   retire(old.gpu.materials);
+  retire(old.lightStream);
+  retire(old.lightTunnel);
+  retire(old.lightFactors);   // (RT lighting, L2a: frames in flight read the course's baked light as a vertex buffer)
+  if (old.objectLight) old.objectLight->retire(device, lastUse);   // (RT lighting, L3: the objects' lamp grid and albedo)
   for (const auto& texture : old.gpu.textures) retire(texture);
   for (const auto& pipeline : old.pipelines.owned) retire(pipeline);
   for (const FrameSlot& slot : old.slots) retire(slot.set);   // (the slots' buffers go on in the new scene's slots)
   if (old.rt) old.rt->retire(device, lastUse);   // (the new scene has none until it builds its own)
   fresh->rt = std::move(rayTraced);
+  fresh->lightTargets = std::move(old.lightTargets);   // (a size's target outlives the scene: the frames in flight of the old scene drew into it and a retire at a swap would free it under the new scene's next frame)
   fresh->debug = old.debug;                      // the check picture's pass and its view are the executor's, not the scene's
   fresh->debugView = old.debugView;
+  if (fresh->debug) fresh->debug->setMaterialPalette({});   // (the palette is of the old scene's materials)
   impl_ = std::move(fresh);
   sceneFence_ = sceneFence;   // after the swap has gone through
 }
@@ -366,9 +469,12 @@ void Executor::enableRayTracing(const Scene& scene, const RtOptions& options, st
   if (options.enabled && !isSceneOf(m.gpu, scene)) core::contractViolation("Executor::enableRayTracing is given a scene other than the one in place");
   std::unique_ptr<RayTraceScene> made;   // (made before the old one goes: a failure leaves the executor as it was)
   if (options.enabled) made = makeRayTraceScene(m.device, table && options.carLevels == 1 ? *table : buildRtGeometry(scene, options.carLevels), m.gpu, m.slots.size());
-  if (options.enabled && options.reflections && m.pipelines.rtReflectionSteps.empty()) makeRtReflectionSteps(m.device, scene.materials, m.pipelines);   // (the ray-traced reflection variant, K9 RT3)
+  if (options.enabled && options.reflections && m.pipelines.rtReflectionSteps.empty()) makeRtReflectionSteps(m.device, scene.materials, m.pipelines, options.rtLighting && options.bake);   // (the ray-traced reflection variant, K9 RT3)
+  if (options.enabled && options.rtLighting && options.bake && m.pipelines.rtLightingSteps.empty()) makeRtLightingSteps(m.device, scene.materials, options.bake->albedoFactor, m.pipelines);   // (RT lighting, L2a)
+  if (options.enabled && options.rtLighting && options.bake) makeRtObjectSteps(m.device, scene.materials, options.reflections, m.pipelines);   // (RT lighting, L3)
   if (m.rt) m.rt->retire(m.device, m.device.mark());
   m.rt = std::move(made);
+  if (options.enabled && options.rtLighting && options.bake) m.bakeLighting(options.bake);   // (the course's light, baked now, waiting for the GPU)
 }
 
 std::uint64_t Executor::sceneTextureLevels() const {
@@ -377,11 +483,13 @@ std::uint64_t Executor::sceneTextureLevels() const {
   return levels;
 }
 const RtBuildStats* Executor::rayTracingStats() const { return impl_->rt ? &impl_->rt->stats() : nullptr; }
+const RtBakeStats* Executor::bakeStats() const { return impl_->lightStream ? &impl_->bakeStats : nullptr; }
 
-void Executor::setRayTracingDebug(RtDebugView view) {
+void Executor::setRayTracingDebug(RtDebugView view, std::vector<std::uint32_t> materialPalette) {
   Impl& m = *impl_;
   m.debugView = view;
   if (view != RtDebugView::None && !m.debug) m.debug = std::make_shared<RtDebugPass>(m.device);
+  if (view == RtDebugView::Classes) m.debug->setMaterialPalette(std::move(materialPalette));
 }
 
 std::shared_ptr<rhi::Texture> Executor::rayTracingDebugPicture() const { return impl_->debug ? impl_->debug->picture() : nullptr; }
@@ -489,6 +597,15 @@ struct PassRecorder {
   bool onEffects = false;   // the scene's vertex and index buffers are bound until a draw takes the frame's own geometry; the buffers are put back for the draw after it
   // K9 RT3: the cars' and the scenery objects' environment passes use the ray-traced reflection variant of the scene shader.
   const std::vector<PassSteps>* reflectionSteps = nullptr;
+  // RT lighting (L2a): the course's two passes draw their lit surfaces with the variant that reads the baked light (a second vertex buffer, bound before each such pass's draws), the albedo factor of the material in the
+  // draw's tint; a material the variant has no steps for keeps its default steps.
+  const std::vector<PassSteps>* lightingSteps = nullptr;
+  const std::vector<float>* lightingFactors = nullptr;
+  rhi::VertexBinding lightBinding{};
+  rhi::Texture* lightTarget = nullptr;   // RT lighting L4: the scene pass's fourth attachment, when the frame's objects are lit (the pipelines of the lit surfaces write it)
+  // RT lighting L3: the steps of the car-shaded passes made with the objects' light (and, for the environment passes under ray-traced reflections, the reflection variant of them).
+  const std::vector<PassSteps>* objectSteps = nullptr;
+  const std::vector<PassSteps>* objectReflectSteps = nullptr;
 
   // What one pass kind's draws have set so far: the pipeline, the stencil reference and the blend constant (each set when it changes).
   struct StepState {
@@ -509,6 +626,7 @@ struct PassRecorder {
     pass.colors[0] = {targets.colour.get(), load, {clearColour[0], clearColour[1], clearColour[2], clearColour[3]}};
     pass.colors[1] = {targets.motion.get(), load, {0.0f, 0.0f, 0.0f, 0.0f}};
     pass.colors[2] = {targets.reactive.get(), load, {0.0f, 0.0f, 0.0f, 0.0f}};
+    if (lightTarget != nullptr) pass.colors[3] = {lightTarget, load, {0.0f, 0.0f, 0.0f, 0.0f}};
     if (attachDepth) {
       pass.depth = targets.depth.get();
       pass.depthLoad = load;
@@ -550,11 +668,10 @@ struct PassRecorder {
     bindPassState();
   }
 
-  // The ray-traced shadow and lights (K9 RT2) run in two places of the scene's pass: the lights' first phase (the course's surfaces) before the course's additive glows, halos and strips, so that a lamp's own glow is not
-  // brightened by its own light; and the shadow and the lights' second phase (cars, props, scenery objects) between the car bodies and what the game draws after its shadow volume (the glass, the reflections, the glows,
-  // trails, sparks and smoke). At each the scene's pass is ended, the callback records its own passes over the colour and the reactive mask (reading the depth) and ends and begins the scene's scope (the frame log's
-  // scene column adds the parts), and the scene's pass goes on, nothing cleared, with its state bound again. Each callback is called once.
-  std::function<void()> rayLightsFirst, rayPasses;
+  // The ray-traced sun shadow and (RT lighting, L4) the dynamic light's pass run inside the scene's pass: the sun pass before the first object is drawn (under RT lighting) or between the car bodies and what the game draws after its
+  // shadow volume (the glass, the reflections, the glows, trails, sparks and smoke); the dynamic light's pass at the second. At each the scene's pass is ended, the callback records its own passes (reading the depth) and ends and
+  // begins the scene's scope (the frame log's scene column adds the parts), and the scene's pass goes on, nothing cleared, with its state bound again. Each callback is called once.
+  std::function<void()> rayPasses, raySunFirst;
   void interruptFor(std::function<void()>& callback) {
     cl.endPass();
     cl.use(targets.depth.get(), rhi::UseShaderRead);
@@ -577,7 +694,7 @@ struct PassRecorder {
     };
     for (std::size_t p = part.begin.pass; p < kPassCount && p <= part.end.pass; ++p) {
       const PassInfo& info = kPassInfo[p];
-      if (rayLightsFirst && p == static_cast<std::size_t>(PassKind::CourseGlow2)) interruptFor(rayLightsFirst);   // (before the lamps' glows, whether or not any is drawn)
+      if (raySunFirst && p == static_cast<std::size_t>(PassKind::Props)) interruptFor(raySunFirst);   // (RT lighting L3: before the first object is drawn)
       if (rayPasses && info.shading == PassShading::Shadow) interruptFor(rayPasses);   // (where the game's volume is, whether or not any car still draws one)
       const std::span<const Draw> draws = drawsOfPart(stream, part, p);
       if (draws.empty()) continue;
@@ -589,7 +706,12 @@ struct PassRecorder {
         cl.use(targets.depth.get(), depthAttached ? rhi::UseDepthStencil : rhi::UseShaderRead);
         beginPass(false, depthAttached);
       }
-      recordPass(info.shading, draws, reflective ? reflectionSteps : nullptr);
+      const bool lit = lightingSteps != nullptr && (p == static_cast<std::size_t>(PassKind::Course0) || p == static_cast<std::size_t>(PassKind::Course1));
+      if (lit) cl.setVertexBuffers(1, &lightBinding, 1);
+      // RT lighting L3: the car-shaded passes (props, scenery objects, car bodies, glass, the environment passes) take the objects' light variant of the steps, the environment passes with the ray-traced reflections the one that has them.
+      const std::vector<PassSteps>* steps = reflective ? reflectionSteps : nullptr;
+      if (objectSteps != nullptr && usesObjectLight(info)) steps = reflective && objectReflectSteps != nullptr ? objectReflectSteps : objectSteps;
+      recordPass(info.shading, draws, steps, lit);
     }
     reflectionScope(false);
     cl.endPass();
@@ -597,12 +719,21 @@ struct PassRecorder {
 
   // A shadow is drawn in its own three steps (the volume's front faces, its back faces, the darkening: `ScenePipelines::shadow`), a halo or a glare in its one (`ScenePipelines::overlay`); every other draw as many
   // times as its material's state needs (the pixels that pass its alpha test, the ones that fail it).
-  void recordPass(PassShading shading, std::span<const Draw> draws, const std::vector<PassSteps>* materialSteps = nullptr) {
+  void recordPass(PassShading shading, std::span<const Draw> draws, const std::vector<PassSteps>* materialSteps = nullptr, bool lit = false) {
     const auto mode = static_cast<std::uint32_t>(shading);
     StepState state;
     if (materialSteps == nullptr) materialSteps = &pipelines.steps;
     for (const Draw& draw : draws) {
-      const PassSteps& steps = shading == PassShading::Shadow ? pipelines.shadow : readsDepthAsTexture(shading) ? pipelines.overlay : (*materialSteps)[static_cast<std::size_t>(draw.material)];
+      const auto material = static_cast<std::size_t>(draw.material);
+      if (lit && draw.mesh != kEffectMesh && (*lightingSteps)[material].count != 0) {   // the baked light's variant (the frame's own geometry has no baked light): the factor of the class times the draw's tint (white for the course)
+        const float f = (*lightingFactors)[material];
+        Draw tinted = draw;
+        tinted.tint = {draw.tint.x * f, draw.tint.y * f, draw.tint.z * f, draw.tint.w};
+        const PassSteps& steps = (*lightingSteps)[material];
+        for (unsigned s = 0; s < steps.count; ++s) recordStep(tinted, mode, steps.step[s], state);
+        continue;
+      }
+      const PassSteps& steps = shading == PassShading::Shadow ? pipelines.shadow : readsDepthAsTexture(shading) ? pipelines.overlay : (*materialSteps)[material];
       for (unsigned s = 0; s < steps.count; ++s) recordStep(draw, mode, steps.step[s], state);
     }
   }
@@ -684,42 +815,74 @@ core::Status Executor::recordPart(rhi::CommandList& cl, const CommandStream& str
   if (rays.on && rays.reflections && m.pipelines.rtReflectionSteps.empty()) core::contractViolation("a frame asks for ray-traced reflections and the executor has no reflection pipelines (enableRayTracing with reflections was not called)");
   const bool rayReflections = rays.on && rays.reflections;
   const bool rayShadows = rays.on && rays.shadows;
-  if (rayReflections) {   // the environment pass's pixel shader reads the structure's triangles
+  const bool objectsLit = m.objectLighting(rays);   // RT lighting L3: the car-shaded passes take the objects' light (the probes, the sun's ray, the lamps)
+  if (objectsLit && part.first()) {
+    // The probes: one for every transform a lit object draw uses, in ascending order (a deterministic list), traced against the finished structure of this frame, before the scene's pass.
+    m.probeTransforms.clear();
+    std::array<bool, kMaxTransforms> seen{};
+    for (std::size_t p = 0; p < kPassCount; ++p) {
+      if (!usesObjectLight(kPassInfo[p])) continue;
+      for (const Draw& draw : stream.draws[p]) seen[draw.transform] = true;
+    }
+    for (std::uint32_t t = 0; t < kMaxTransforms; ++t) {
+      if (seen[t]) m.probeTransforms.push_back(t);
+    }
+    m.objectLight->recordProbes(cl, *m.rt, slot, frame.set->baseIndex() + SCENE_SLOT_TRANSFORMS, *m.lightStream, m.probeTransforms);
+  }
+  if (rayReflections || objectsLit) {   // the environment pass's pixel shader reads the structure's triangles; the objects' light variant reads the structure, the probes and the lamps
     tagLitConstantsForRays(frame, stream.constants.size(), m.rt->set(slot).baseIndex());
     cl.use(&m.rt->vertices(), rhi::UseVertex | rhi::UseShaderRead);
     cl.use(&m.rt->indices(), rhi::UseIndex | rhi::UseShaderRead);
+    if (m.lightStream) cl.use(m.lightStream.get(), rhi::UseVertex | rhi::UseShaderRead);   // (RT lighting: a reflection ray that hits the course reads its baked light; the course draws read it as a vertex buffer)
   }
   cl.beginScope(kScenePassName);  // the GPU time, a PIX event and a Tracy zone; the frame log's scene column (render/present/plan/frame_log.h)
   cl.use(targets.colour.get(), rhi::UseRenderTarget);
   cl.use(targets.motion.get(), rhi::UseRenderTarget);
   cl.use(targets.reactive.get(), rhi::UseRenderTarget);
+  rhi::Texture* lightTarget = objectsLit ? &m.lightTargetFor(targets.width, targets.height) : nullptr;   // (RT lighting L4)
+  if (lightTarget != nullptr) cl.use(lightTarget, rhi::UseRenderTarget);
   if (part.first()) cl.use(targets.depth.get(), rhi::UseDepthStencil);   // (a later part's `resume` moves the depth from where the part before left it)
   // (The depth's state when a part ends depends on which passes had draws: no exit state is promised, the next pass that reads the depth declares its own `use`.)
   PassRecorder recorder(cl, targets, m.gpu, m.pipelines, frame);
   // (the stream says which of the game's shadow volumes the ray-traced shadow replaces: the frame builder left the others in; with no sun, in a tunnel, it left them all)
   const bool rayShadowsDrawn = rayShadows && rays.sunOn;
-  const bool rayLightsDrawn = rayShadows && !rays.lights.empty();
   if (rayReflections) recorder.reflectionSteps = &m.pipelines.rtReflectionSteps;
+  recorder.lightTarget = lightTarget;
+  if (objectsLit) {
+    recorder.objectSteps = &m.pipelines.rtObjectSteps;
+    if (rayReflections) {
+      if (m.pipelines.rtObjectReflectSteps.empty()) core::contractViolation("a frame asks for ray-traced reflections with RT lighting and the executor has no reflection pipelines of the objects' light");
+      recorder.objectReflectSteps = &m.pipelines.rtObjectReflectSteps;
+    }
+  }
+  if (rays.on && m.lightStream && m.lighting) {   // RT lighting (L2a): the course's baked light
+    recorder.lightingSteps = &m.pipelines.rtLightingSteps;
+    recorder.lightingFactors = &m.lighting->albedoFactor;
+    recorder.lightBinding = {m.lightStream.get(), 0, static_cast<std::uint32_t>(m.lightStream->bytes()), kRtLightStreamStride};
+  }
   const std::uint32_t depthIndex = frame.set->baseIndex() + SCENE_SLOT_DEPTH;
-  const auto lightPhase = [&](std::uint32_t phase) {
-    if (!m.lightPass) m.lightPass = std::make_unique<RtLightPass>(m.device, kSceneColourFormat, kSceneReactiveFormat);
-    m.lightPass->record(cl, *m.rt, slot, stream.frame, static_cast<std::uint32_t>(rays.lights.size()), phase, *targets.colour, *targets.reactive, *targets.depth, depthIndex, targets.width, targets.height);
+  const auto sunPass = [&] {
+    if (!m.shadowPass) m.shadowPass = std::make_unique<RtShadowPass>(m.device, kSceneColourFormat, kSceneReactiveFormat);
+    m.shadowPass->record(cl, *m.rt, slot, stream.frame, rays.sun, *targets.colour, *targets.reactive, *targets.depth, depthIndex, targets.width, targets.height);
   };
-  if (rayLightsDrawn) {   // phase 0: the course's surfaces, before its glows
-    recorder.rayLightsFirst = [&] {
+  // RT lighting L3: the objects shade themselves (their own sun ray, which counts every object), so the sun pass runs before the props are drawn: the depth then holds only the course, and the pass darkens the course
+  // under an object's shadow and never an object a second time (docs/status/rt/l3.md).
+  const bool sunBeforeObjects = rayShadowsDrawn && objectsLit;
+  if (sunBeforeObjects) {
+    recorder.raySunFirst = [&] {
       cl.endScope();
-      lightPhase(0);
+      sunPass();
       cl.beginScope(kScenePassName);
     };
   }
-  if (rayShadowsDrawn || rayLightsDrawn) {
+  // RT lighting L4: once the cars' bodies are drawn (the slot of the game's shadow volume) the cars' lights and the lamps' shadows from objects are added to what the scene's pixels stored (rt_dynamic.hlsl).
+  if (objectsLit && !m.dynamicPass) core::contractViolation("a frame says its objects are lit by RT lighting and the executor made no dynamic light pass at the load");
+  const bool dynamicDrawn = objectsLit && (!rays.lights.empty() || !m.lighting->lamps.lamps.empty());
+  if ((rayShadowsDrawn && !sunBeforeObjects) || dynamicDrawn) {
     recorder.rayPasses = [&] {
       cl.endScope();
-      if (rayShadowsDrawn) {
-        if (!m.shadowPass) m.shadowPass = std::make_unique<RtShadowPass>(m.device, kSceneColourFormat, kSceneReactiveFormat);
-        m.shadowPass->record(cl, *m.rt, slot, stream.frame, rays.sun, *targets.colour, *targets.reactive, *targets.depth, depthIndex, targets.width, targets.height);
-      }
-      if (rayLightsDrawn) lightPhase(1);   // phase 1: what was drawn after the glows (cars, props, scenery objects)
+      if (rayShadowsDrawn && !sunBeforeObjects) sunPass();
+      if (dynamicDrawn) m.dynamicPass->record(cl, *m.rt, slot, stream.frame, static_cast<std::uint32_t>(rays.lights.size()), &m.lighting->lamps, *targets.colour, *targets.reactive, *lightTarget, *targets.depth, depthIndex, targets.width, targets.height);
       cl.beginScope(kScenePassName);
     };
   }

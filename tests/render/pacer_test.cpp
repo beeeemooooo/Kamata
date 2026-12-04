@@ -9,6 +9,7 @@
 #include "check.h"
 #include "core/clock.h"
 #include "render/present/plan/pacer.h"
+#include "render/present/plan/rate_stepper.h"
 #include "render/present/plan/refresh_monitor.h"
 
 using namespace kamata::render;
@@ -362,6 +363,270 @@ int runPacerUnit() {
       CHECK(second.window(k60, k90).kind == RefreshVerdictKind::Pending);
       CHECK(second.window(k60, 7'000'000).kind == RefreshVerdictKind::Pending);    // the display changed: this is the first window against the new period, not the second against 90 Hz
       CHECK(second.window(k60, 7'000'000, false).kind == RefreshVerdictKind::Reject);
+    }
+    // A GPU-bound run is not a lying compositor (owner's bug, 2026-12-01: RT at 4K on a 240 Hz panel, 5.1 to 6.7 ms intervals against a reported 4.17, the GPU's end of a picture a median of 5.6 ms after its
+    // start). The intervals are continuous (the display flips when the late picture is done), no whole multiple, and the machine's own time for a picture explains them: Bound, never Reject. Without the
+    // costs (a device that cannot time, a deterministic clock) the same intervals are rejected as before, which pins that the cost is what decides.
+    {
+      constexpr Nanoseconds reported = 4'166'600;
+      const auto bound = [&](bool withCost) {
+        Feed feed;
+        std::array<RefreshVerdictKind, 3> kinds{};
+        for (std::size_t w = 0; w < kinds.size(); ++w) {
+          RefreshVerdict last;
+          for (std::size_t k = 0; k < RefreshMonitor::kWindow + (w == 0 ? 1 : 0); ++k) {
+            if (withCost) feed.monitor.noteCost(5'600'000 + static_cast<Nanoseconds>(k % 7) * 20'000);
+            last = feed.picture(5'000'000 + static_cast<Nanoseconds>(k % 17) * 100'000, reported);   // 5.0 to 6.6 ms
+          }
+          kinds[w] = last.kind;
+        }
+        return kinds;
+      };
+      for (const RefreshVerdictKind kind : bound(true)) CHECK(kind == RefreshVerdictKind::Bound);
+      const auto without = bound(false);
+      CHECK(without[0] == RefreshVerdictKind::Pending && without[1] == RefreshVerdictKind::Reject);
+      Feed feed;
+      for (std::size_t k = 0; k < 60; ++k) feed.monitor.noteCost(5'600'000);
+      const RefreshVerdict v = feed.window(5'700'000, reported);
+      CHECK(v.kind == RefreshVerdictKind::Bound && v.measured == 5'700'000 && v.cost == 5'600'000);
+    }
+    // The cost explains an interval only when it is most of it: the Deck's lying compositor (90 Hz reported over 60 shown, cheap pictures of 3 ms every 16.7 ms) is still rejected, a picture that is more than
+    // 80 % of the interval is not told from a GPU-bound one (reported 90 over a 60 Hz panel with pictures that take 14 ms: nothing to tell it by, and a game that cannot make 90 anyway), and an interval
+    // SHORTER than reported is never explained by cost (a display faster than it says).
+    {
+      Feed cheap;
+      for (std::size_t k = 0; k < 60; ++k) cheap.monitor.noteCost(3'000'000);
+      CHECK(cheap.window(k60, k90).kind == RefreshVerdictKind::Pending && cheap.window(k60, k90, false).kind == RefreshVerdictKind::Reject);
+      Feed heavy;
+      for (std::size_t k = 0; k < 60; ++k) heavy.monitor.noteCost(14'000'000);
+      CHECK(heavy.window(k60, k90).kind == RefreshVerdictKind::Bound);
+      Feed edge;   // 80 % exactly explains, a little less does not
+      for (std::size_t k = 0; k < 60; ++k) edge.monitor.noteCost(8'000'000);
+      CHECK(edge.window(10'000'000, 7'000'000).kind == RefreshVerdictKind::Bound);
+      Feed under;
+      for (std::size_t k = 0; k < 60; ++k) under.monitor.noteCost(7'999'999);
+      CHECK(under.window(10'000'000, 7'000'000).kind == RefreshVerdictKind::Pending);
+      Feed faster;
+      for (std::size_t k = 0; k < 60; ++k) faster.monitor.noteCost(3'000'000);
+      CHECK(faster.window(3'000'000, 4'166'600).kind == RefreshVerdictKind::Pending);   // 0.72 periods: the display is not the 240 Hz it reports, whatever the pictures cost
+      Feed few;   // fewer than half a window of costs say nothing
+      for (std::size_t k = 0; k < 29; ++k) few.monitor.noteCost(14'000'000);
+      CHECK(few.window(k60, k90).kind == RefreshVerdictKind::Pending);
+    }
+    // Pictures that miss flips on a fixed display are shown a whole number of periods apart, a mix of ones, twos and threes: such a window never rejects the period (the owner's item: "intervals near a whole
+    // number of the reported period must not reject"), whichever whole number the median falls on and with a few percent of jitter, and with no cost told. Each interval to its nearest whole number is the same
+    // test as the median's here: a window with nine tenths of its intervals on the grid has its median on it. 1.5 periods (the game-mode case) is near no whole number and still rejects.
+    {
+      constexpr Nanoseconds p = 4'166'600;
+      const auto mix = [&](std::size_t ones, std::size_t twos, Nanoseconds jitter) {   // 60 intervals: `ones` of one period, `twos` of two, the rest of three
+        Feed feed;
+        std::array<RefreshVerdictKind, 3> kinds{};
+        for (std::size_t w = 0; w < kinds.size(); ++w) {
+          RefreshVerdict last;
+          for (std::size_t k = 0; k < RefreshMonitor::kWindow + (w == 0 ? 1 : 0); ++k) {
+            const std::size_t slot = (k * 7) % RefreshMonitor::kWindow;   // the three are interleaved, not in runs
+            const Nanoseconds whole = (slot < ones ? 1 : slot < ones + twos ? 2 : 3) * p;
+            last = feed.picture(whole + (k % 2 ? jitter : -jitter), p);
+          }
+          kinds[w] = last.kind;
+        }
+        return kinds;
+      };
+      for (const auto& [ones, twos] : {std::pair<std::size_t, std::size_t>{20, 20}, {35, 15}, {10, 40}, {5, 5}}) {   // the median on one period, on two, on three
+        for (const RefreshVerdictKind kind : mix(ones, twos, 150'000)) CHECK(kind == RefreshVerdictKind::Agrees || kind == RefreshVerdictKind::Inconclusive || kind == RefreshVerdictKind::InconclusiveLong);
+      }
+      Feed half;   // the game-mode case: every interval 1.5 periods
+      CHECK(half.window(p * 3 / 2, p).kind == RefreshVerdictKind::Pending && half.window(p * 3 / 2, p, false).kind == RefreshVerdictKind::Reject);
+    }
+    // A cheap run on a panel that is a quarter of what it reports (reported 240, shown at 60: every interval four periods) is a whole multiple, as before: inconclusive, never a rejection; the fifth is told once.
+    // The rate ladder is what turns it into the right rate: its pictures are four periods apart, so it steps down to 60.
+    {
+      Feed feed;
+      for (int w = 0; w < 4; ++w) CHECK(feed.window(16'666'667, 4'166'667, w == 0).kind == RefreshVerdictKind::Inconclusive);
+      CHECK(feed.window(16'666'667, 4'166'667, false).kind == RefreshVerdictKind::InconclusiveLong);
+    }
+  }
+
+  // The rate ladder's stepper (rate_stepper.h): pictures drawn a second against the flips of a window, the stall rule, the room for the way back, the hold that doubles when the two rates flap.
+  {
+    constexpr Nanoseconds p240 = 4'166'667;
+    // Pictures every `interval` ns from `*clock` for `seconds` of the clock, each followed by `cost` told; the last move that was not None.
+    const auto run = [](RateStepper& stepper, Nanoseconds& clock, Nanoseconds interval, double seconds, Nanoseconds cost) {
+      RateMove last = RateMove::None;
+      const Nanoseconds end = clock + static_cast<Nanoseconds>(seconds * 1e9);
+      std::size_t downs = 0, ups = 0;
+      while (clock < end) {
+        clock += interval;
+        stepper.noteCost(cost);
+        const RateMove move = stepper.observe(clock);
+        if (move != RateMove::None) last = move;
+        downs += move == RateMove::Down;
+        ups += move == RateMove::Up;
+      }
+      return std::array<std::size_t, 3>{downs, ups, static_cast<std::size_t>(last)};
+    };
+    // The owner's night course: 5.8 ms pictures against a 240 Hz pacing (172 a second, 28 % short): the second window in a row steps down to 120, then to 60 when 120 is too many too (9 ms pictures).
+    {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      CHECK(stepper.enabled() && stepper.picturesPerTick() == 4 && stepper.periodAt(2) == 2 * p240 && stepper.periodAt(1) == 4 * p240);
+      auto r = run(stepper, clock, 5'800'000, 1.9, 5'700'000);
+      CHECK(r[0] == 0 && stepper.picturesPerTick() == 4);   // one window is not sustained
+      r = run(stepper, clock, 5'800'000, 0.5, 5'700'000);
+      CHECK(r[0] == 1 && stepper.picturesPerTick() == 2);
+      r = run(stepper, clock, 9'000'000, 5.0, 8'900'000);   // at 120 (an 8.33 ms period) the pictures are 111 a second: 7 % short, inside the tolerance
+      CHECK(r[0] == 0 && stepper.picturesPerTick() == 2);
+      r = run(stepper, clock, 12'000'000, 5.0, 11'900'000);   // 83 a second against 120: 31 % short
+      CHECK(r[0] == 1 && stepper.picturesPerTick() == 1);
+      r = run(stepper, clock, 30'000'000, 10.0, 29'000'000);   // nothing below one picture to a tick
+      CHECK(r[0] == 0 && stepper.picturesPerTick() == 1);
+    }
+    // A hitch is not sustained misses: every second holds one 100 ms stall (10 % of 240 Hz's flips) and the rest at full rate, for a minute; and a window that holds under a quarter of its pictures is a
+    // stall's (the start-up: ten pictures over two seconds, then full rate) and counts for nothing either way.
+    {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      std::size_t downs = 0;
+      for (int second = 0; second < 60; ++second) {
+        for (int k = 0; k < 216; ++k) {
+          clock += p240;
+          downs += stepper.observe(clock) == RateMove::Down;
+        }
+        clock += 100'000'000;
+        downs += stepper.observe(clock) == RateMove::Down;
+      }
+      CHECK(downs == 0);
+      RateStepper start(4, p240);
+      Nanoseconds t = 0;
+      for (int k = 0; k < 10; ++k) {
+        t += 200'000'000;
+        CHECK(start.observe(t) == RateMove::None);
+      }
+      CHECK(run(start, t, p240, 5.0, 2'000'000)[0] == 0 && start.picturesPerTick() == 4);
+    }
+    // The way back: at 120 the next level up is clear after five windows with the 95th percentile of the cost at most 75 % of 4.17 ms (3.125 ms); a cost a little above it never goes up, the percentile
+    // (not the mean or the maximum) decides, and a window that misses flips breaks the run of windows.
+    {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      run(stepper, clock, 5'800'000, 2.5, 5'700'000);
+      CHECK(stepper.picturesPerTick() == 2);
+      auto r = run(stepper, clock, 2 * p240, 12.0, 3'200'000);
+      CHECK(r[1] == 0 && stepper.picturesPerTick() == 2);   // 3.2 ms is over the limit
+      r = run(stepper, clock, 2 * p240, 3.0, 3'100'000);
+      CHECK(r[1] == 0);   // clear, but not for five windows yet
+      r = run(stepper, clock, 2 * p240, 3.0, 3'100'000);
+      CHECK(r[1] == 1 && stepper.picturesPerTick() == 4);
+      // The percentile: 6 % of the costs over the limit, the median far under: not clear (the 95th is over); 2 % over: clear.
+      RateStepper pct(4, p240);
+      Nanoseconds c = 0;
+      run(pct, c, 5'800'000, 2.5, 5'700'000);
+      std::size_t ups = 0;
+      for (int k = 0; k < 120 * 12; ++k) {
+        c += 2 * p240;
+        pct.noteCost(k % 50 < 3 ? 6'000'000 : 1'000'000);   // 6 % high
+        ups += pct.observe(c) == RateMove::Up;
+      }
+      CHECK(ups == 0);
+      for (int k = 0; k < 120 * 12; ++k) {
+        c += 2 * p240;
+        pct.noteCost(k % 50 < 1 ? 6'000'000 : 1'000'000);   // 2 % high
+        ups += pct.observe(c) == RateMove::Up;
+      }
+      CHECK(ups == 1);
+    }
+    // No flapping: a step down within 30 s of a step up doubles the wait for the next one (5, 10, 20 windows); a step up that holds for two minutes starts the wait afresh. And too few costs say nothing.
+    {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      // Pictures until the stepper makes `want` (the slow pictures of the night course for a step down, the level's own rate and a light cost for a step up): the seconds that took, or -1 after `most`.
+      const auto until = [&](RateMove want, double most) {
+        const Nanoseconds begin = clock;
+        while (clock - begin < static_cast<Nanoseconds>(most * 1e9)) {
+          clock += want == RateMove::Down ? 5'800'000 : stepper.periodAt(stepper.picturesPerTick());
+          stepper.noteCost(want == RateMove::Down ? 5'700'000 : 1'000'000);
+          if (stepper.observe(clock) == want) return static_cast<double>(clock - begin) / 1e9;
+        }
+        return -1.0;
+      };
+      const auto between = [](double seconds, double low, double high) { return seconds >= low && seconds <= high; };
+      CHECK(between(until(RateMove::Down, 10), 1.9, 2.1) && stepper.picturesPerTick() == 2);
+      CHECK(between(until(RateMove::Up, 30), 5.0, 6.1) && stepper.picturesPerTick() == 4);     // the first wait is 5 windows
+      CHECK(between(until(RateMove::Down, 10), 1.9, 2.1) && stepper.picturesPerTick() == 2);   // back down at once: the wait doubles
+      CHECK(between(until(RateMove::Up, 30), 10.0, 11.1) && stepper.picturesPerTick() == 4);   // 10 windows
+      run(stepper, clock, p240, 130.0, 1'000'000);                                              // holds at 240 for over two minutes
+      CHECK(between(until(RateMove::Down, 10), 1.9, 3.1) && stepper.picturesPerTick() == 2);   // (the window under way held pictures at the old rate)
+      CHECK(between(until(RateMove::Up, 30), 5.0, 6.1) && stepper.picturesPerTick() == 4);     // the wait is 5 windows again
+      RateStepper blind(4, p240);   // never told a cost: it cannot tell the machine from a hitch, so it never steps down (nor up)
+      Nanoseconds b = 0;
+      for (int k = 0; k < 1200; ++k) { b += 5'800'000; blind.observe(b); }
+      CHECK(blind.picturesPerTick() == 4);
+    }
+    // Pictures 10 % short at the top with busy costs step down (a run the refresh monitor no longer rejects must not stay short), and 55 a second, under the game's 60 and over a quarter of it, does too.
+    for (const Nanoseconds interval : {static_cast<Nanoseconds>(p240 * 10 / 9), Nanoseconds{18'200'000}}) {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      CHECK(run(stepper, clock, interval, 2.5, interval - 300'000)[0] == 1 && stepper.picturesPerTick() == 2);   // (a longer run would go on down: 55 a second is short of 120 too)
+    }
+    // A load's hitch is not the machine (the owner's attract loop, 2026-12-01: two seconds of 87 to 178 pictures of 240 with a GPU median of 0.3 ms and a p95 of 9 to 11 ms, 34 changes in 50 minutes, some down
+    // for it): the same short windows with cheap pictures (cost 0.3 ms, a few of 10 ms) never step down; with pictures that cost most of the period they do; and the cost under a hitch breaks a count of
+    // missing windows (one hitch second, one busy second, one hitch second is not "sustained").
+    {
+      const auto shortRun = [&](Nanoseconds cheap, double seconds) {
+        RateStepper stepper(4, p240);
+        Nanoseconds clock = 0;
+        std::size_t downs = 0;
+        for (int k = 0; k < static_cast<int>(seconds * 150); ++k) {   // 150 pictures a second against 240: 37 % short
+          clock += 6'666'667;
+          stepper.noteCost(k % 20 == 0 ? 10'000'000 : cheap);
+          downs += stepper.observe(clock) == RateMove::Down;
+        }
+        return downs;
+      };
+      CHECK(shortRun(300'000, 20.0) == 0);
+      CHECK(shortRun(3'500'000, 5.0) == 1);
+      RateStepper mixed(4, p240);
+      Nanoseconds c = 0;
+      const std::array<Nanoseconds, 3> costs{300'000, 4'000'000, 300'000};
+      std::size_t downs = 0;
+      for (int k = 0; k < 150 * 30; ++k) {
+        c += 6'666'667;
+        mixed.noteCost(costs[(k / 150) % 3]);   // a second of each, round and round
+        downs += mixed.observe(c) == RateMove::Down;
+      }
+      CHECK(downs == 0);
+    }
+    // Which displays have levels: 120 Hz (2: 120, 60), 180 (3: 180, 60), 360 (6: 360, 180, 120, 60) go down by divisors; one picture to a tick, or a period of nothing, is off and never moves.
+    {
+      Nanoseconds clock = 0;
+      const auto levels = [&](std::uint32_t top, Nanoseconds period) {
+        RateStepper stepper(top, period);
+        std::vector<std::uint32_t> seen{stepper.picturesPerTick()};
+        for (int step = 0; step < 8; ++step) {
+          const Nanoseconds end = clock + 3'000'000'000;
+          while (clock < end && stepper.picturesPerTick() == seen.back()) {   // 60 % of the level's pictures, two seconds of them
+            clock += stepper.periodAt(stepper.picturesPerTick()) * 5 / 3;
+            stepper.noteCost(stepper.periodAt(stepper.picturesPerTick()));   // busy: a picture costs the level's period
+            stepper.observe(clock);
+          }
+          if (stepper.picturesPerTick() != seen.back()) seen.push_back(stepper.picturesPerTick());
+        }
+        return seen;
+      };
+      CHECK((levels(2, 8'333'333) == std::vector<std::uint32_t>{2, 1}) && (levels(3, 5'555'556) == std::vector<std::uint32_t>{3, 1}));
+      CHECK((levels(6, 2'777'778) == std::vector<std::uint32_t>{6, 3, 2, 1}) && (levels(4, p240) == std::vector<std::uint32_t>{4, 2, 1}));
+      CHECK(!RateStepper(1, 16'666'667).enabled() && !RateStepper(4, 0).enabled() && !RateStepper().enabled());
+      RateStepper off;
+      CHECK(off.observe(5) == RateMove::None && off.observe(5'000'000'000) == RateMove::None);
+    }
+    // A restart (a pause, a rebased timeline) drops the window in progress: a minute-long pause does not close a window of one picture as a stall that counts.
+    {
+      RateStepper stepper(4, p240);
+      Nanoseconds clock = 0;
+      run(stepper, clock, 5'800'000, 1.5, 5'700'000);   // one missing window and the half of another
+      stepper.restartWindow();
+      clock += 60'000'000'000;
+      CHECK(run(stepper, clock, 5'800'000, 1.5, 5'700'000)[0] == 0 && stepper.picturesPerTick() == 4);   // the count of missing windows started again
     }
   }
 

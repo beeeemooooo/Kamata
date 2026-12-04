@@ -21,6 +21,7 @@
 #include "host/race_session.h"
 #include "host/race_sound.h"
 #include "host/race_source.h"
+#include "render/frontend/material_table.h"
 
 namespace kamata::host {
 
@@ -30,6 +31,7 @@ struct PreparedRace {
   core::Nanoseconds sceneTime = 0;   // `render::prepareScene`, after the load
   std::unique_ptr<FrameBuilder> frames;
   std::unique_ptr<RaceSession> session;
+  std::optional<render::MaterialTable> materials;   // `--rt-debug materials` only (RT M4): the runtime material table of the scene, made while the assets are still in hand
   std::unique_ptr<RaceSound> sound;   // the race's sound (made and hashed whether or not a device plays it), the demo's too (K8 A2)
 };
 
@@ -55,7 +57,7 @@ std::string discPath(const RaceOptions& options);
 // parsed; the tests set the fields directly.
 core::Status resolveEnvironment(RaceOptions& options);
 
-// Refuses the options that must not meet: the camera cycle with `--record` (a recorded race would not reproduce without the cycle).
+// Refuses the options that must not meet: the camera cycle and `--autodrive` with `--record` (a recorded race would not reproduce without the cycle or the autopilot).
 core::Status checkDebugOptions(const RaceOptions& options);
 
 // The demo race of the attract that `plan` names (`demoRaceStart`), loaded and set up like a race of its own: its source, its scene and frame builder, its session.

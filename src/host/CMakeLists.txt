@@ -22,11 +22,19 @@ kamata_warnings(kamata_host_files)
 kamata_sanitize(kamata_host_files)
 
 # The portable launch (docs/status/k8/portable-launch.md): the data root beside the exe and kamata.ini (parsed, its schema and defaults, the file made, read and set aside). On core alone, no SDL.
-add_library(kamata_host_settings STATIC ini_document.cpp settings_schema.cpp settings_file.cpp data_root.cpp)
+add_library(kamata_host_settings STATIC ini_document.cpp settings_schema.cpp settings_rows.cpp settings_file.cpp data_root.cpp)
 target_include_directories(kamata_host_settings PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(kamata_host_settings PUBLIC kamata_host_files kamata_core)
 kamata_warnings(kamata_host_settings)
 kamata_sanitize(kamata_host_settings)
+
+# The settings menu (docs/SETTINGS_PLAN.md S3, S4): its state machine, how a change reaches the running game, and the overlay that holds the run while it is open and writes kamata.ini when it closes. No SDL, no device: the live
+# run lends it the window's presses and draws its page (host/live/overlay_pictures.h).
+add_library(kamata_host_settings_menu STATIC settings_menu.cpp settings_apply.cpp settings_overlay.cpp)
+target_include_directories(kamata_host_settings_menu PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(kamata_host_settings_menu PUBLIC kamata_host_settings kamata_ui_pc_settings kamata_core)
+kamata_warnings(kamata_host_settings_menu)
+kamata_sanitize(kamata_host_settings_menu)
 
 # The disc a run reads and the first start that unpacks the player's CHD beside the exe (the dialogs behind an interface: host/live/launch_dialogs.h has the system's). No SDL.
 add_library(kamata_host_disc_setup STATIC disc_extract.cpp disc_setup.cpp)
@@ -78,15 +86,15 @@ kamata_sanitize(kamata_host_sound)
 
 # The race's composition (K3 plan 3.9): the load from the disc, the simulation's session, the frontend's builder and `kamata --race`'s command and options, and the screens before the race (the Namco logo
 # over `ui`, the flow's lead-in). No SDL and no device either: `--headless` is the whole race with neither, and the tests link it.
-add_library(kamata_host_race STATIC controller_sample.cpp gamepad_mapping.cpp rumble.cpp rumble_sender.cpp tick_observers.cpp tail_worker.cpp race_stage.cpp race_swap.cpp player_stage.cpp run_races.cpp race_recordings.cpp player_race_flow_screen.cpp race_modes.cpp replay_flow_screen.cpp default_race.cpp demo_race.cpp demo_flow_screen.cpp logo_flow_screen.cpp race_source.cpp race_load.cpp race_session.cpp frame_builder.cpp prepared_race.cpp tick_step.cpp pacing_choice.cpp display_change.cpp size_follow.cpp headless_run.cpp race_loop.cpp race_command.cpp options.cpp apply_settings.cpp launch_policy.cpp demo_stage.cpp cinematic_music.cpp
-  menu_services.cpp menu_sound.cpp menu_tables.cpp menu_layers.cpp course_card_art.cpp menu_data.cpp menu_browser.cpp menu_flow_screen.cpp menu_setup.cpp menu_text_bank.cpp menu_race_start.cpp menu_live_pads.cpp menu_record_defaults.cpp menu_scene_facts.cpp turntable_pose.cpp turntable_lamps.cpp turntable_frames.cpp menu_car_set.cpp menu_floor.cpp menu_mode_band.cpp menu_figure.cpp game_pause.cpp game_results.cpp results_jump.cpp game_replay_overlay.cpp game_ending.cpp ending_art.cpp ending_picture_fill.cpp menu_entry_flow_screen.cpp menu_loader.cpp)   # from menu_services: the game's menus in the window (K8 H0; the entry: fast boot)
+add_library(kamata_host_race STATIC controller_sample.cpp gamepad_mapping.cpp rumble.cpp rumble_sender.cpp tick_observers.cpp tail_worker.cpp race_stage.cpp race_swap.cpp player_stage.cpp run_races.cpp race_recordings.cpp player_race_flow_screen.cpp race_modes.cpp replay_flow_screen.cpp default_race.cpp demo_race.cpp demo_flow_screen.cpp logo_flow_screen.cpp race_source.cpp view_presses.cpp race_load.cpp race_session.cpp frame_builder.cpp prepared_race.cpp tick_step.cpp pacing_choice.cpp display_change.cpp size_follow.cpp headless_run.cpp race_loop.cpp race_command.cpp options.cpp apply_settings.cpp launch_policy.cpp demo_stage.cpp cinematic_music.cpp
+  menu_services.cpp menu_sound.cpp menu_tables.cpp menu_layers.cpp course_card_art.cpp menu_data.cpp menu_browser.cpp menu_flow_screen.cpp menu_setup.cpp menu_text_bank.cpp menu_race_start.cpp menu_live_pads.cpp menu_record_defaults.cpp menu_scene_facts.cpp turntable_pose.cpp turntable_lamps.cpp turntable_frames.cpp menu_car_set.cpp menu_floor.cpp menu_mode_band.cpp menu_figure.cpp game_pause.cpp game_results.cpp results_jump.cpp game_replay_overlay.cpp game_ending.cpp ending_art.cpp ending_picture_fill.cpp menu_entry_flow_screen.cpp menu_loader.cpp overlay_art.cpp)   # from menu_services: the game's menus in the window (K8 H0; the entry: fast boot)
 # `ViewAdapterSetup` has no defaults on purpose (a race input left out must not silently mean none): where the host fills it, clang refuses a designated initialiser that leaves a field out. MSVC has no such warning
 # (its C4100-family and /W4 do not cover designated initialisers), so there the rule is the code's alone: the one production caller names every field, and the test helpers do too.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   set_source_files_properties(race_session.cpp PROPERTIES COMPILE_OPTIONS "-Werror=missing-designated-field-initializers")
 endif()
 target_include_directories(kamata_host_race PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(kamata_host_race PUBLIC kamata_ui_menus kamata_render_menu kamata_career kamata_host_career kamata_host_replay kamata_host_title kamata_host_loading kamata_host_demo_plan kamata_host_cinematic kamata_host_sound kamata_flow kamata_ui kamata_view_adapter kamata_render_frontend kamata_render_hud kamata_render_pacer kamata_render_frame_log kamata_view kamata_load kamata_assets kamata_host_settings kamata_host_disc_setup kamata_sim kamata_core kamata_render_present kamata_rhi)
+target_link_libraries(kamata_host_race PUBLIC kamata_ui_pc_settings kamata_ui_menus kamata_render_menu kamata_career kamata_host_career kamata_host_replay kamata_host_title kamata_host_loading kamata_host_demo_plan kamata_host_cinematic kamata_host_sound kamata_flow kamata_ui kamata_view_adapter kamata_render_frontend kamata_render_hud kamata_render_pacer kamata_render_frame_log kamata_view kamata_load kamata_assets kamata_host_settings kamata_host_disc_setup kamata_sim kamata_core kamata_render_present kamata_rhi)
 target_link_libraries(kamata_host_race PRIVATE kamata_profile)
 target_compile_definitions(kamata_host_race PRIVATE _CRT_SECURE_NO_WARNINGS)  # std::getenv for the disc path
 kamata_sim_target(kamata_host_race)
@@ -120,6 +128,20 @@ if(WIN32)
   kamata_sanitize(kamata_host_dlss_addon)
 endif()
 
+# The launch's check for a newer release (docs/status/update-check.md): the decisions with no network or window (version, tag, whether to ask), and the one WinHTTP request. No SDL; the tests link each alone,
+# the real request only when KAMATA_UPDATE_NET_TEST=1.
+add_library(kamata_host_update_check STATIC update_check.cpp)
+target_include_directories(kamata_host_update_check PUBLIC ${CMAKE_SOURCE_DIR}/src)
+kamata_warnings(kamata_host_update_check)
+kamata_sanitize(kamata_host_update_check)
+add_library(kamata_host_update_fetch STATIC live/update_fetch.cpp)
+target_include_directories(kamata_host_update_fetch PUBLIC ${CMAKE_SOURCE_DIR}/src)
+if(WIN32)
+  target_link_libraries(kamata_host_update_fetch PRIVATE winhttp)
+endif()
+kamata_warnings(kamata_host_update_fetch)
+kamata_sanitize(kamata_host_update_fetch)
+
 # The opening cinematic's pictures on the GPU (a recorder for the scene's ticks, the screen pass for the cards'): shared by the windowed run and `kamatatool cinematic-frame`.
 add_library(kamata_host_cinematic_pictures STATIC live/cinematic_pictures.cpp live/character_skin_check.cpp)
 target_include_directories(kamata_host_cinematic_pictures PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -151,10 +173,10 @@ if(KAMATA_BUILD_HOST)
 
   # The windowed run (K3 G slice 2): the SDL window, the device, the swap chain and the loop the presenter paces. The only host code that sees SDL or the RHI (the layering
   # check: `src/host/live/` and `main.cpp`).
-  add_library(kamata_host_live STATIC live/window.cpp live/wine_detect.cpp live/device_support.cpp live/checking_sink.cpp live/screen_pictures.cpp live/mode_band_pictures.cpp live/sound_device.cpp live/user_data.cpp live/launch_dialogs.cpp live/dlss_launch.cpp live/progress_window.cpp live/portable_launch.cpp live/console.cpp live/crash_dump.cpp live/dll_search.cpp live/failure_report.cpp live/problem_dialog.cpp live/relaunch.cpp live/live_run.cpp live/deterministic_run.cpp live/menu_shot_rig.cpp live/menus_shot.cpp live/results_shot.cpp live/turntable_shot.cpp live/menu_scene_painter.cpp live/pause_shot.cpp live/launch_splash.cpp live/cinematic_stage.cpp)
+  add_library(kamata_host_live STATIC live/window.cpp live/wine_detect.cpp live/device_support.cpp live/checking_sink.cpp live/screen_pictures.cpp live/mode_band_pictures.cpp live/sound_device.cpp live/user_data.cpp live/launch_dialogs.cpp live/dlss_launch.cpp live/progress_window.cpp live/portable_launch.cpp live/console.cpp live/crash_dump.cpp live/dll_search.cpp live/failure_report.cpp live/problem_dialog.cpp live/relaunch.cpp live/live_run.cpp live/deterministic_run.cpp live/picture_file.cpp live/shot_range_sink.cpp live/menu_shot_rig.cpp live/menus_shot.cpp live/results_shot.cpp live/turntable_shot.cpp live/menu_scene_painter.cpp live/pause_shot.cpp live/launch_splash.cpp live/cinematic_stage.cpp live/overlay_pictures.cpp live/update_launch.cpp)
   target_include_directories(kamata_host_live PUBLIC ${CMAKE_SOURCE_DIR}/src)
-  target_link_libraries(kamata_host_live PUBLIC SDL3::SDL3-static kamata_host_precise_clock kamata_host_race kamata_host_cinematic_pictures kamata_frame_log_sink kamata_render_frame kamata_render_logo_pass kamata_render_screen_pass kamata_render_hud kamata_render_present kamata_rhi kamata_host_disc_setup kamata_core)
-  target_link_libraries(kamata_host_live PRIVATE kamata_profile kamata_host_dlss_addon)
+  target_link_libraries(kamata_host_live PUBLIC SDL3::SDL3-static kamata_host_precise_clock kamata_host_settings_menu kamata_ui_pc_settings kamata_host_race kamata_host_cinematic_pictures kamata_frame_log_sink kamata_render_frame kamata_render_logo_pass kamata_render_screen_pass kamata_render_hud kamata_render_present kamata_rhi kamata_host_disc_setup kamata_core)
+  target_link_libraries(kamata_host_live PRIVATE kamata_profile kamata_host_dlss_addon kamata_host_update_check kamata_host_update_fetch)
   if(WIN32)
     target_link_libraries(kamata_host_live PRIVATE shell32 ole32 uuid comctl32 gdi32 dbghelp)   # the launch's dialogs and the known folders (host/live/launch_dialogs.h, user_data.h); the crash dump (host/live/crash_dump.h)
   endif()
@@ -166,6 +188,8 @@ if(KAMATA_BUILD_HOST)
   # live/gpu_preference.cpp is in the executables themselves, not in a library: the drivers look for its exports in the exe's table, and a linker may drop an unreferenced object of a static library.
   add_executable(kamata WIN32 main.cpp live/delay_load_hook.cpp live/gpu_preference.cpp live/kamata.manifest live/kamata.rc)
   add_executable(kamata-console main.cpp live/delay_load_hook.cpp live/gpu_preference.cpp live/kamata.manifest live/kamata.rc)
+  # The resource compiler's includes are not scanned by Ninja: without this a new version number left the exe's version resource at the old one (the 1.0.1 package refused it).
+  set_source_files_properties(live/kamata.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/kamata_version.h)
   foreach(_kamata_exe kamata kamata-console)
     target_link_libraries(${_kamata_exe} PRIVATE SDL3::SDL3-static kamata_host_live kamata_host_race)
     kamata_warnings(${_kamata_exe})

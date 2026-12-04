@@ -13,6 +13,8 @@ cbuffer Root : register(b0)
     float4 inverse1;
     float4 inverse2;
     float4 inverse3;
+    uint paletteBase; // RT_VIEW_CLASS: the heap index of the palette (a StructuredBuffer<uint> of its own set), and how many materials it holds (0: none, drawn olive)
+    uint paletteCount;
 };
 
 struct RtRowGpu
@@ -54,6 +56,20 @@ float3 kindColour(uint kind)
     return colours[kind & 3];
 }
 
+// RT M4: the class colour of a material (the host packed one RGB per material: the class's, the unclassified one's or the untextured one's), indexed by the geometry row's material. (Not through RT_SLOT_MATERIAL_MAP: the frame fills that map only with ray-traced reflections on, and an animated variant has its base's class in the palette anyway.)
+// A material outside the palette (or no palette at all) is olive (kNoDataColour in rt_material_palette.cpp): not a class and not a result. A faint distance cue keeps the shapes readable.
+float3 classColour(uint material, float depth)
+{
+    if (paletteCount == 0)
+        return float3(0.502, 0.502, 0.0);
+    StructuredBuffer<uint> palette = KAMATA_HEAP(StructUint, paletteBase);
+    if (material >= paletteCount)
+        return float3(0.502, 0.502, 0.0);
+    const uint packed = palette[material];
+    const float3 rgb = float3(float(packed & 255u), float((packed >> 8) & 255u), float((packed >> 16) & 255u)) / 255.0;
+    return rgb * (1.0 - 0.35 * pow(saturate(depth), 0.35));
+}
+
 [numthreads(8, 8, 1)] void main_cs(uint3 id : SV_DispatchThreadID)
 {
     if (id.x >= width || id.y >= height)
@@ -86,6 +102,8 @@ float3 kindColour(uint kind)
         const RtInfoGpu who = info[q.CommittedInstanceIndex()];
         if (mode == RT_VIEW_DISTANCE)
             colour = pow(saturate(q.CommittedRayT() / ray.TMax), 0.35).xxx;
+        else if (mode == RT_VIEW_CLASS)
+            colour = classColour(rows[q.CommittedInstanceID() + q.CommittedGeometryIndex()].material, q.CommittedRayT() / ray.TMax);
         else if (mode == RT_VIEW_INSTANCE)
             colour = kindColour(who.kind) * (0.45 + 0.55 * hashOf((who.object & 0xFFFFu) * 31u + who.part));
         else

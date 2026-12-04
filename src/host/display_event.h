@@ -9,6 +9,7 @@ enum class DisplayEvent : std::uint8_t {
   MovedToOtherDisplay,   // the window's display is another one (dragged across, the display it was on unplugged)
   ModeChanged,           // the window's display changed its mode or refresh rate (the desktop's resolution or refresh was set again)
   ScaleChanged,          // the window's display scale (DPI) changed: the pixel size follows through the size policy, the compositor's timing may follow too
+  PacingChanged,         // ours, not the display's (settings plan S1b): the player changed the rate or variable refresh while the run goes; it settles and is applied as a display change is (`LiveSettings::setPacing`)
 };
 
 // What the window's display last said, kept to tell a real change from a repeat. SDL sends its scale and mode events at a window's creation and first sync too (and for a display's mode set again to

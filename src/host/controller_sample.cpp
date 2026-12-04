@@ -82,6 +82,12 @@ sim::PadSamples controllerSamples(const ControlState& controls, bool twoPlayers)
   return samples;
 }
 
+void pressViewButton(sim::PadSample& pad) {
+  if (!pad.present) return;
+  press(pad, true, kView);
+  if (pad.type == kPressureAnalogPad) pad.analog[kTrianglePressure] = kPressed;
+}
+
 sim::PadSamples idlePadSamples(bool twoPlayers) { return controllerSamples({}, twoPlayers); }
 
 }  // namespace kamata::host

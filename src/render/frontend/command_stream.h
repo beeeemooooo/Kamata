@@ -102,6 +102,9 @@ constexpr std::array<PassInfo, kPassCount> kPassInfo = {{
     {"turntable-sweep", PassShading::Sweep, true},
 }};
 
+// RT lighting L3: the passes whose draws are lit by the objects' light (props, scenery objects, car bodies and glass, the environment passes): the car-shaded ones that read lit constants.
+constexpr bool usesObjectLight(const PassInfo& info) { return info.readsLitConstants && (info.shading == PassShading::Car || info.shading == PassShading::Reflection); }
+
 constexpr bool passNamesAreSet() {
   for (const PassInfo& info : kPassInfo) {
     if (info.name == nullptr) return false;
@@ -148,6 +151,8 @@ constexpr std::uint32_t kSceneryPartSlots = view::kMaxSceneryObjects * view::kMa
 
 // The turntable sweep's draws name constants of their own (`turntableSweepConstants`): rows 0 and 1 hold the second matrix's first two columns, so that a vertex's sweep coordinate is (world . row0, world . row1) + 0.5;
 // nothing else of them is read.
+constexpr std::uint32_t kLitPropMark = 1;   // `LitConstants::padding` of the props' constants (the shader's `lit.padding == 1u`)
+
 struct LitConstants {
   core::Vec4 row0, row1, row2;     // M610's three rows (lane w 0)
   core::Vec4 map;                  // x: the course's angle at the car (radians), y: the fade (0 to 1), z: the strips' V offset (texels), w: their U offset (texels)
@@ -158,7 +163,7 @@ struct LitConstants {
   // Ray-traced reflections (K9 RT3). Neither word is hashed (they are not the frame's facts): `rtSet` is written by the executor into the slot's upload copy (the heap index of the ray-tracing set plus one; 0: this draw
   // casts no mirror ray); `rtOwner` is the object the draw's surface is (`rtOwnerOf`: a car, or a scenery object's part; 0: none), which its mirror rays skip.
   std::uint32_t rtSet = 0, rtOwner = 0;
-  std::uint32_t padding = 0;
+  std::uint32_t padding = 0;            // `kLitPropMark` on the props' constants (RT lighting L3: a prop's draws are lit like the course, not by their vertex colour); not hashed
   std::array<core::Vec4, view::kMaxLights> lightDirection;  // towards the light, in the world
   std::array<core::Vec4, view::kMaxLights> lightColour;
   core::Vec4 ambient;
