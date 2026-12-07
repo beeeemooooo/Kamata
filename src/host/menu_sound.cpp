@@ -1,5 +1,6 @@
 #include "host/menu_sound.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <memory>
@@ -9,6 +10,8 @@
 
 #include "assets/file_system.h"
 #include "host/menu_sound_tables.h"
+#include "load/dj_package_load.h"
+#include "sim/replay_sound_stage.h"
 #include "sim/sim_fault.h"
 #include "sim/sound_channel_stage.h"
 #include "sim/sound_master.h"
@@ -16,6 +19,8 @@
 #include "sim/sound_flush_stage.h"
 #include "sim/sound_ramp_stage.h"
 #include "sim/sound_request.h"
+#include "sim/sound_request_stage.h"
+#include "sim/sound_stream_setup.h"
 #include "sim/sound_start_stage.h"
 #include "sim/sound_state_open.h"
 #include "sim/sound_stream_flow.h"
@@ -48,6 +53,7 @@ SoundWants menuSoundWants() {
   for (std::uint32_t team = 0; team < load::kTeamVoiceBankCount; ++team) wants.banks.push_back(load::kFirstTeamVoiceBank + 2 * team);
   wants.banks.push_back(load::kTitleBank);
   wants.banks.push_back(load::kLogoBank);
+  for (const std::uint32_t bank : load::kMusicPlayerBanks) wants.banks.push_back(bank);
   return wants;
 }
 
@@ -63,14 +69,37 @@ core::Outcome<std::unique_ptr<MenuSound>> makeMenuSound(assets::GameFiles& game,
     if (!groups.ok()) return Result::failure("the voice bank of team " + std::to_string(team) + ": " + groups.error);
     voiceBanks.emplace(bank, std::move(groups.value));
   }
-  for (const std::uint32_t bank : {load::kTitleBank, load::kLogoBank}) {   // the attract screens' banks (playtest 1.3), brought in and out by the screens
+  for (const std::uint32_t bank : {load::kTitleBank, load::kLogoBank}) {   // the attract screens' banks (playtest 1.3), brought in and out by their screens
     auto groups = load::loadBankGroups(bank, readEntry);
-    if (!groups.ok()) return Result::failure("the attract's bank " + std::to_string(bank) + ": " + groups.error);
+    if (!groups.ok()) return Result::failure("the screens' bank " + std::to_string(bank) + ": " + groups.error);
     voiceBanks.emplace(bank, std::move(groups.value));
   }
-  auto assets = loadSoundAssets(game, menuSoundWants());
+  // The music player's banks and DJ package: refused, the menus' sound is made without them (the player's sounds stay silent, `playerRefused`) rather than not at all.
+  std::string playerRefused;
+  std::map<std::uint32_t, std::vector<load::BankGroup>> playerBanks;
+  for (const std::uint32_t bank : load::kMusicPlayerBanks) {
+    auto groups = load::loadBankGroups(bank, readEntry);
+    if (!groups.ok()) {
+      playerRefused = "the music player's bank " + std::to_string(bank) + ": " + groups.error;
+      break;
+    }
+    playerBanks.emplace(bank, std::move(groups.value));
+  }
+  auto package = load::loadDjPackage(image, game);
+  if (playerRefused.empty() && !package.ok()) playerRefused = "the music player's DJ clips: " + package.error;
+  SoundWants wants = menuSoundWants();
+  if (playerRefused.empty()) {
+    voiceBanks.merge(playerBanks);
+    wants.clipPackage = package.value.entry;
+  } else {
+    std::erase_if(wants.banks, [](std::uint32_t bank) { return std::find(load::kMusicPlayerBanks.begin(), load::kMusicPlayerBanks.end(), bank) != load::kMusicPlayerBanks.end(); });
+  }
+  auto assets = loadSoundAssets(game, wants);
   if (!assets.ok()) return Result::failure("the menus' sound assets: " + assets.error);
-  return Result::success(std::make_unique<MenuSound>(std::move(data.value), std::move(voiceBanks), std::move(assets.value)));
+  auto sound = std::make_unique<MenuSound>(std::move(data.value), std::move(voiceBanks), std::move(assets.value));
+  if (playerRefused.empty()) sound->bindDjClips(package.value.clips);
+  else sound->refusePlayer(playerRefused);
+  return Result::success(std::move(sound));
 }
 
 core::Outcome<std::unique_ptr<MenuSound>> makeMenuSound(const std::filesystem::path& disc) {
@@ -134,6 +163,7 @@ void MenuSound::restart() {
   failure_.clear();
   state_ = std::make_unique<sim::SoundState>();
   pair_ = {};
+  bankSets_.clear();   // (the set-up's groups are the menus' banks')
   pending_.clear();
   mixer_.stopAll();
   guarded("the sound's set-up", [&] { sim::openSoundState(*state_, data_); });
@@ -198,8 +228,17 @@ void MenuSound::cue(std::int32_t sound, std::int32_t volume, std::int32_t ramp) 
 bool MenuSound::soundStart(std::int32_t id, std::int32_t volume, std::int32_t ramp) {
   bool made = false;
   guarded("a sound start", [&] {
-    if (sim::routeOfSoundId(id) != sim::SoundRoute::StartVoice) return;   // the queue and the clip channel: no menu asks for them
+    const sim::SoundRoute route = sim::routeOfSoundId(id);
+    if (route == sim::SoundRoute::Queue) return;   // the queue: no menu asks for it
     MenuSoundTables tables(*state_, data_, pair_);
+    if (route == sim::SoundRoute::AskSecondChannel) {   // a DJ clip (0x2A13F0): the clip channel restarts with the entry's place and blocks
+      const sim::SoundEntry& entry = tables.entry(id);
+      const sim::ChannelCall call{sim::restartCurrentChannel(tables, sim::ChannelRestart::Source::GameMemory, entry.firstWord, entry.secondWord)};
+      sim::applyChannelCall(tables, call, [&](const sim::SoundEvent& event) { pending_.sound.push_back(event); });
+      ++cues_;
+      made = true;
+      return;
+    }
     LentRandom random(random_);
     sim::startSoundOnVoice(tables, id, static_cast<std::uint32_t>(volume) & 0xFFFFu, ramp, random, tables.panTable());
     ++cues_;
@@ -223,6 +262,13 @@ void MenuSound::stopGameSound() {
   guarded("a stop", [&] {
     MenuSoundTables tables(*state_, data_, pair_);
     (void)sim::stopCurrentSound(tables);   // the clip channel's stop request has nothing to stop here: the menus play no clip
+  });
+}
+
+void MenuSound::clearRequests() {
+  guarded("a request reset", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    sim::clearSoundRequests(tables);
   });
 }
 
@@ -358,6 +404,95 @@ void MenuSound::bankOut(std::int32_t entry) {
       if (g.sound >= state_->groups.size() || g.sound >= data_.groups.size()) throw sim::SimFault("a bank's sound number is past the table of groups");
       state_->groups[g.sound] = data_.groups[g.sound];   // what the menus' own banks make there (an empty group when none does)
     }
+  });
+}
+
+void MenuSound::rampTo(std::int32_t ramp, std::int32_t target, std::int32_t frames) {
+  guarded("a ramp's start", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    sim::startSoundRamp(tables, ramp, static_cast<std::uint32_t>(target) & 0xFFFFu, frames);
+  });
+}
+
+void MenuSound::rampSet(std::int32_t ramp, std::int32_t level) {
+  guarded("a ramp's level", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    sim::setRampLevel(tables, ramp, static_cast<std::uint16_t>(level));
+  });
+}
+
+std::int32_t MenuSound::rampLevelOf(std::int32_t ramp) {
+  std::int32_t level = 0;   // after a failure every ramp reads as down: a wait for a fade goes on
+  guarded("a ramp's level query", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    level = sim::rampLevel(tables, ramp);
+  });
+  return level;
+}
+
+std::int32_t MenuSound::optionLevelOf(std::int32_t ramp) {
+  std::int32_t level = 0;
+  guarded("an option level query", [&] { level = sim::rampLevel(data_.rampLevels, ramp); });
+  return level;
+}
+
+std::int32_t MenuSound::rampTableLevel(std::int32_t ramp, std::int32_t step) {
+  std::int32_t level = 0;
+  guarded("a level table's word", [&] {
+    if (ramp < 0 || static_cast<std::size_t>(ramp) >= sim::kLevelRamps || step < 0 || static_cast<std::size_t>(step) >= sim::kLevelSteps) throw sim::SimFault("a level table's word beyond the tables");
+    level = data_.rampLevels.table[static_cast<std::size_t>(ramp)][static_cast<std::size_t>(step)];
+  });
+  return level;
+}
+
+std::int32_t MenuSound::pairPlaying() {
+  std::int32_t playing = 0;
+  guarded("the pair's query", [&] { playing = (pair_[0].word & sim::kHandlePlaying) != 0 ? 1 : 0; });   // 0x2A0580: bit 1 of the first handle's word
+  return playing;
+}
+
+std::int32_t MenuSound::pairHandle() {
+  std::int32_t handle = 0;
+  guarded("the pair's handle", [&] { handle = static_cast<std::int32_t>((pair_[1].word >> 2) & 0x3Fu); });
+  return handle;
+}
+
+void MenuSound::reverbDepth(std::int32_t half, std::int32_t first, std::int32_t second, std::int32_t mode) {
+  guarded("a reverb depth", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    sim::setReverbDepth(tables.reverb(half), static_cast<std::int16_t>(first), static_cast<std::int16_t>(second), static_cast<std::uint32_t>(mode));
+  });
+}
+
+void MenuSound::streamsSetUp() {
+  guarded("the streams' set-up", [&] {
+    MenuSoundTables tables(*state_, data_, pair_);
+    if (!sim::everyStreamIdle(tables.streams())) return;   // the driver's stop of a playing slot is not carried (sound_stream_setup.h): the slots the set-up opened stay as they are
+    if (!sim::reopenStreams(tables)) throw sim::SimFault("the streams' set-up found no free slot");
+  });
+}
+
+void MenuSound::bankSetIn(std::int32_t entry, std::int32_t set) {
+  bankIn(entry);
+  if (failure_.empty()) bankSets_[set].push_back(entry);
+}
+
+void MenuSound::bankSetOut(std::int32_t set) {
+  const auto found = bankSets_.find(set);
+  if (found == bankSets_.end()) return;
+  const std::vector<std::int32_t> entries = std::move(found->second);
+  bankSets_.erase(found);
+  for (const std::int32_t entry : entries) bankOut(entry);
+}
+
+void MenuSound::bindDjClips(const std::vector<assets::DjClip>& clips) {
+  guarded("the DJ's clips", [&] {
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+      const std::size_t at = static_cast<std::size_t>(sim::kSecondChannelFunctionFrom - sim::kSoundTableFirstId) + i;
+      if (at >= data_.entries.size()) throw sim::SimFault("a DJ clip past the table of sounds");
+      data_.entries[at] = sim::SoundEntry{.firstWord = clips[i].offset, .secondWord = clips[i].blocks(), .uncuttable = 0, .ageLimit = 0, .waitLimit = 0};
+    }
+    mixer_.bindClipPackage();
   });
 }
 

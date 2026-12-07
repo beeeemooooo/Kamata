@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/outcome.h"
@@ -44,6 +45,9 @@ class Window {
   // the swap chain and the recorders' sized parts as for a resize), one that is not takes it the next time it is full screen. Returns the report of what was asked and what the display gave (the same as `fullScreenModeReport`,
   // which it replaces). The size is the display's own: a mode the display lacks keeps the desktop's, as in `create`.
   const std::string& setFullScreenMode(FullScreenMode mode);
+
+  // The sizes the window's display offers in full screen (SDL's list, largest first, each size once): the settings menu's Resolution values.
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> fullScreenSizes() const;
 
   // The operating system's handle of the window, opaque (`rhi::SwapchainDesc::nativeWindow`); null when SDL has none.
   void* nativeHandle() const;

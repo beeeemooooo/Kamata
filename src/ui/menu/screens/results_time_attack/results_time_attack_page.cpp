@@ -4,6 +4,7 @@
 #include <array>
 
 #include "career/record.h"
+#include "career/rules/course_kind.h"
 #include "career/rules/time_attack_rank.h"
 #include "core/convert.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
@@ -14,13 +15,19 @@
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/results_free_run/results_free_run.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
+#include "ui/menu/kit/ext/word_cast.h"
 
 namespace kamata::ui::menu::time_attack_results {
 
 namespace u1b = kit::ext::u1b;
 namespace race = kit::ext::race;
 namespace entry = kit::ext::entry;
+using kit::ext::cast::asInt;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::confirmBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
@@ -247,7 +254,7 @@ Run runOf(MenuKit& kit) {
   const RaceFacts& racef = kit.state().race;
   Run run;
   run.timeClass = static_cast<std::int16_t>(kit::ext::runner::prefixHalf(kit, 0x1E2D14C));
-  run.kind = racef.course + racef.direction * 7;
+  run.kind = career::course_kind(racef.course, racef.direction);
   run.finished = racef.modeSub == 4;
   return run;
 }

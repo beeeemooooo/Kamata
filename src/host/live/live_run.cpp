@@ -34,6 +34,7 @@
 #include "host/frame_log_sink.h"
 #include "host/live_settings.h"
 #include "host/live/device_support.h"
+#include "host/live/flow_shot_pacer.h"
 #include "host/live/problem_dialog.h"
 #include "host/live/launch_splash.h"
 #include "host/live/precise_clock.h"
@@ -257,6 +258,13 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
     if (!on) window_.rumble(RumbleLevels{});
     return core::done();
   }
+  core::Status setExtraChaseCamera(bool on) override {
+    if (!extraChaseCamera_ || !extraChaseCamera_(on)) return core::failed("this run loads no races of the player's: it takes a restart");
+    return core::done();
+  }
+  // Where `setExtraChaseCamera` goes: the player's races, once the run has them (`LiveRun::makeStages`; the callback reaches the run's `RunRaces`, which the
+  // `LiveRun` that owns this host keeps for as long as the host pumps). It answers false when there are no player's races.
+  void onExtraChaseCamera(std::function<bool(bool)> use) { extraChaseCamera_ = std::move(use); }
 
  private:
   void feedOverlay() {
@@ -296,6 +304,7 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
   bool rumbleOn_ = true;   // the player's switch: off holds the motors quiet whatever the race asks
   std::function<void(std::uint64_t)> perPicture_;   // called with the picture count at every pump (empty: nothing): the developer's `--remove-device-at`, made by the run
   std::function<void()> holders_;                   // called at the end of every pump (`setHolders`)
+  std::function<bool(bool)> extraChaseCamera_;      // the player's races' extra chase camera (`onExtraChaseCamera`; empty: the run has none)
   DisplayChangeWatch display_;
   std::uint64_t pictures_ = 0;   // the picture the last `pump` was for
   bool everFocused_ = false;   // the window has had the input focus once (`suspendedForFocus`)
@@ -314,6 +323,7 @@ const char* modeName(flow::Mode mode) {
     case flow::Mode::Replay: return "the replay";
     case flow::Mode::Menus: return "the menus";
     case flow::Mode::Ending: return "the ending";
+    case flow::Mode::MusicPlayer: return "the music player";
   }
   return "?";
 }
@@ -490,6 +500,7 @@ class LiveRun {
     if (!sound.ok()) return core::failed(sound.error);
     screenSound_ = std::move(sound.value);
     std::printf("menus' sound: the banks and the music from the disc in %.3f s\n", seconds(clock_.now() - begin));
+    if (!screenSound_->playerRefused().empty()) std::printf("menus' sound: without the music player's sounds (%s)\n", screenSound_->playerRefused().c_str());
     menuLoader_ = std::make_unique<MenuLoader>(options_, discPath(options_), options_.careerFile, screenSound_.get(), [this](MenuSetup& setup) { return makeMenuGpuParts(setup); });
     return core::done();
   }
@@ -673,6 +684,7 @@ class LiveRun {
     if (!setup.enabled && !options_.settingsMenuAt) return;
     SettingsOverlayInit init;
     init.menu.rayQueries = device_->caps().rayQuery;
+    init.menu.supplied = {window_->fullScreenSizes(), rhi::Device::adapters()};   // the Resolution and graphics card rows' values (without them each offered only Desktop / Automatic)
     init.menu.written = setup.written.empty() ? defaultWrittenValues() : setup.written;
     init.menu.byCommandLine = setup.byCommandLine;
     init.hold = &hold_;
@@ -720,6 +732,7 @@ class LiveRun {
     RaceOptions loadOptions = sized_;
     loadOptions.threads = options_.threads;   // the cinematic's load is long done by the time a race is asked for: the races take every thread
     PlayerRaces& races = races_->handToPlayers(loadOptions, discPath(options_), options_.vibration(), rumbleSink(), ring, clock_, *playerGpu_, options_.playedByHand());   // played by hand: a late load holds the wait
+    if (host_) host_->onExtraChaseCamera([this](bool on) { return races_->useExtraChaseCamera(on); });   // the settings menu's change: the races loaded from now on
     const FlowParts parts{.logoData = flowRun_->screens.logo,
                           .titleWords = flowRun_->screens.title.words,
                           .libraryRandom = libraryRandom,
@@ -751,8 +764,11 @@ class LiveRun {
       if (const core::Status made = overlayPictures_->waitAndMake(*device_); !made.ok()) return reportError(made.error);
     }
     if (holdScript_ || settingsOverlay_) host_->setHolders([this] { holdersStep(); });
+    std::optional<FlowShotPacer> shots;   // `--flow-shots`: the pictures of listed flow ticks, read before they are shown
+    if (!options_.flowShots.empty()) shots.emplace(*presenter_, *device_, options_.flowShots, options_.out, [this] { return lead_ ? lead_->lead.ticks() : 0; });
+    render::FramePacer& pacer = shots ? static_cast<render::FramePacer&>(*shots) : static_cast<render::FramePacer&>(*presenter_);
     const RaceLoop loop{.race = races_->loopRace(),
-                        .pacer = *presenter_,
+                        .pacer = pacer,
                         .sink = *pictures_,
                         .host = *host_,
                         .log = *log_,
@@ -767,7 +783,11 @@ class LiveRun {
     if (settingsOverlay_) settingsOverlay_->closeIfOpen();   // a window closed with the menu up: what the player changed is written all the same
     device_->flush();   // the GPU is done: the last frames' times are in
     const std::string logProblem = log_->finish();
-    return finish(totals, logProblem);
+    const int code = finish(totals, logProblem);
+    if (code != 0 || !shots) return code;
+    if (!shots->error().empty()) return reportError(shots->error());
+    if (!shots->left().empty()) return reportError("--flow-shots: the run ended before the flow's tick " + std::to_string(*shots->left().begin()));
+    return 0;
   }
 
   // The end of a run: the races are closed (the controller stops vibrating) and recorded, what the run did is said, and the exit code is made. A failure of the loop, of the explicit recording or of the frame log is an error.

@@ -23,7 +23,7 @@ std::string validateHeader(const ReplayHeader& h) {
              std::to_string(kReplayMaxTextBytes);
     }
   }
-  if (h.version != kReplayVersion && h.version != kReplayVersionSteps) return "version " + std::to_string(h.version) + " is not one this build writes (3 or 4)";
+  if (h.version != kReplayVersion && h.version != kReplayVersionSteps && h.version != kReplayVersionCamera) return "version " + std::to_string(h.version) + " is not one this build writes (3, 4 or 5)";
   if (h.race_start.size() > kReplayMaxBlobBytes) return "race_start is " + std::to_string(h.race_start.size()) + " bytes, the limit is " + std::to_string(kReplayMaxBlobBytes);
   if (h.controls.size() > kReplayMaxBlobBytes) return "controls is " + std::to_string(h.controls.size()) + " bytes, the limit is " + std::to_string(kReplayMaxBlobBytes);
   return {};
@@ -78,9 +78,9 @@ Outcome<Replay> decodeReplay(std::span<const std::uint8_t> bytes) {
   const auto magic = prefix.raw(sizeof kMagic);
   if (!prefix.ok() || !std::equal(magic.begin(), magic.end(), kMagic)) return Result::failure("replay: not a replay file (wrong magic)");
   const std::uint32_t version = prefix.u32();
-  if (version != kReplayVersion && version != kReplayVersionSteps) {
-    return Result::failure("replay: version " + std::to_string(version) + " is not supported (this build reads versions " +
-                           std::to_string(kReplayVersion) + " and " + std::to_string(kReplayVersionSteps) + ")");
+  if (version != kReplayVersion && version != kReplayVersionSteps && version != kReplayVersionCamera) {
+    return Result::failure("replay: version " + std::to_string(version) + " is not supported (this build reads versions " + std::to_string(kReplayVersion) + ", " + std::to_string(kReplayVersionSteps) +
+                           " and " + std::to_string(kReplayVersionCamera) + ")");
   }
 
   const std::size_t body = bytes.size() - sizeof(std::uint64_t);

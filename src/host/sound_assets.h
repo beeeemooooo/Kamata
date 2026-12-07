@@ -31,6 +31,11 @@ class MixerStreams final : public audio::StreamSource {
   bool has(std::uint32_t key) const { return entries_.count(key) != 0; }
   // The disc's entries stream through `reader` from now on: one reader for each source, never shared (it is called on the rendering thread only).
   void streamFrom(std::shared_ptr<audio::StreamEntryReader> reader) { reader_ = std::move(reader); }
+  // The package clips' keys (`streamKeyOfPackageClip`) are ranges of archive entry `entry`, read through the same reader (the menus' sound: the music player's DJ package).
+  void streamPackageFrom(std::uint32_t entry) {
+    packageEntry_ = entry;
+    hasPackage_ = true;
+  }
   // Bytes held in memory, for a test's check that no whole music entry is.
   std::size_t heldBytes() const;
 
@@ -39,6 +44,8 @@ class MixerStreams final : public audio::StreamSource {
  private:
   std::map<std::uint32_t, std::shared_ptr<const std::vector<std::uint8_t>>> entries_;
   std::shared_ptr<audio::StreamEntryReader> reader_;
+  std::uint32_t packageEntry_ = 0;
+  bool hasPackage_ = false;
 };
 
 struct SoundAssets {

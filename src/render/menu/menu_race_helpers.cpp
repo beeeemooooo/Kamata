@@ -20,6 +20,8 @@ constexpr std::uint32_t kSwitch = 0x2583A0, kAlpha = 0x2581B8, kFilter = 0x25822
 // K8 R7 (docs/status/k8/r7.md 1): the box, the oval and the send, and the send's table slots.
 constexpr std::uint32_t kBox = 0x252CC0, kOval = 0x25A110, kSend = 0x21F980;
 constexpr std::uint32_t kScreenFill = 0x259D98;   // K8 U6: the menus' whole-screen fill (the course card)
+// K8 music player: the packet writer (`0x258350(n)`: the file of slot n of `0x1E30670`), the help's arrow (`0x2A5450`) and the filter switch (`0x258298(1)` bilinear, `(0)` nearest, with the test and alpha registers).
+constexpr std::uint32_t kWriter = view::packet_writer::kKind, kHelpArrow = 0x2A5450, kRoomFilter = 0x258298;
 constexpr std::uint32_t kSlotPacket0 = 0x1E30AE8, kSlotSection10 = 0x1E30674, kSlotPlate = 0x1E307A4, kSlotCourse0 = 0x1E30798;
 constexpr std::uint32_t kSlotInfoSheet = 0xFFFFA998;   // gp - 0x5668: the information line's glyph sheet (entry 0x20D, which the menus load too: kit/info_line.cpp)
 constexpr std::uint32_t kSection10Packet = 8;
@@ -283,13 +285,26 @@ bool scroll(const view::MenuCall& c, const MenuRaceArt& art, std::uint32_t packe
 // race's move of a sprite below row 0xE0 (`y - 0xDF`) is not modelled: the row lies at y 0.
 // A call that names no plate (`extra[0]` 0: the results' boxes, HUD rows 0x10B and 0x10C, whose batch a send of the common file's packet closes) draws its row's cell from the batch's packet
 // (`MenuRaceArt::resultBoxRows`), as `0x25B868`'s rows are drawn. [measured: `rs-duellost-a`'s "SORRY, YOU LOSE", row 0x10B]
+// The row's cell (0, 0) with the picture `cell.byPacket[packet]`, at (x + row.x + 1, y + row.y + 1): the results' and the player's rows.
+bool boxRow(const view::MenuCall& c, const MenuRaceCellArt& cell, std::uint32_t packet, RaceDraw& out) {
+  if (asShort(c.ints[4]) != 0 || asShort(c.ints[5]) != 0) return false;
+  out.depth = kNearest;
+  return cellQuad(cell, packet, static_cast<float>(asShort(c.ints[2]) + cell.x + 1), static_cast<float>(asShort(c.ints[3]) + cell.y + 1), cell.width, cell.height, 0.0f, 0.0f, cell.width, cell.height, c.ints[6], out);
+}
+
 bool box(const view::MenuCall& c, const MenuRaceArt& art, std::uint32_t packet, RaceDraw& out) {
+  if (c.extra[0] == 0 && (packet & kRaceUploadKind) == kRaceUploadWriter) {   // K8 music player: a row of the player's overlay, from the file its batch's writer call sends
+    const std::uint32_t slot = packet & ~kRaceUploadKind;
+    const auto found = std::find_if(art.writerBoxRows.begin(), art.writerBoxRows.end(), [&](const auto& r) { return r.first == c.ints[1]; });
+    if (found == art.writerBoxRows.end() || slot < art.writerFirstSlot || slot - art.writerFirstSlot >= kRaceWriterFiles) return false;
+    const MenuRaceArt::WriterCell& own = found->second;
+    MenuRaceCellArt cell{own.x, own.y, own.width, own.height};
+    cell.byPacket[0] = own.byFile[slot - art.writerFirstSlot];
+    return boxRow(c, cell, 0, out);
+  }
   if (c.extra[0] == 0) {
     const auto found = std::find_if(art.resultBoxRows.begin(), art.resultBoxRows.end(), [&](const auto& r) { return r.first == c.ints[1]; });
-    if (found == art.resultBoxRows.end() || asShort(c.ints[4]) != 0 || asShort(c.ints[5]) != 0) return false;
-    const MenuRaceCellArt& own = found->second;
-    out.depth = kNearest;
-    return cellQuad(own, packet, static_cast<float>(asShort(c.ints[2]) + own.x + 1), static_cast<float>(asShort(c.ints[3]) + own.y + 1), own.width, own.height, 0.0f, 0.0f, own.width, own.height, c.ints[6], out);
+    return found != art.resultBoxRows.end() && boxRow(c, found->second, packet, out);
   }
   const MenuRaceCellArt& cell = art.box;
   const std::uint32_t plate = c.extra[0];
@@ -366,6 +381,34 @@ bool oval(const view::MenuCall& c, RaceDraw& out) {
   return true;
 }
 
+// `0x2A5450(x, y, size, direction, colour)` (K8 music player, the help's arrows): one flat, alpha-blended triangle (the GIF tag's strip of three vertices) in the colour as it is (red, green, blue, the alpha on the 0x80
+// scale), depth 0xFFFFFF. Its tip is `5 size / 6` above (direction 0) or below (1) the point, or `size` left (2) or right (3) of it; its base is `size` across through the point, at right angles to the tip. The
+// routine's loop writes the same triangle twice (its counter runs from 1 down past 0 and nothing in it changes), so the arrow is blended twice. Another direction is not one the player draws: refused.
+bool helpArrow(const view::MenuCall& c, RaceDraw& out) {
+  constexpr std::int32_t kTipNumerator = 5, kTipDenominator = 6;   // the vertical tip's reach: 5 size / 6
+  constexpr int kPasses = 2;                                        // the routine's loop writes the triangle twice
+  const std::int32_t x = asInt(c.ints[1]), y = asInt(c.ints[2]), size = asInt(c.ints[3]), direction = asInt(c.ints[4]);
+  if (direction < 0 || direction > 3 || size <= 0) return false;
+  const bool vertical = direction < 2;
+  std::int32_t tipX = 0, tipY = 0;
+  switch (direction) {
+    case 0: tipY = -(size * kTipNumerator) / kTipDenominator; break;
+    case 1: tipY = (size * kTipNumerator) / kTipDenominator; break;
+    case 2: tipX = -size; break;
+    default: tipX = size; break;
+  }
+  const std::int32_t half = size / 2;
+  Triangle2d t;
+  t.x0 = static_cast<float>(x + tipX), t.y0 = static_cast<float>(y + tipY);
+  t.x1 = static_cast<float>(vertical ? x - half : x), t.y1 = static_cast<float>(vertical ? y : y - half);
+  t.x2 = static_cast<float>(vertical ? x + half : x), t.y2 = static_cast<float>(vertical ? y : y + half);
+  t.colour0 = t.colour1 = t.colour2 = plainColourOf(c.ints[5]);
+  t.blend = Blend2d::Alpha;
+  for (int pass = 0; pass < kPasses; ++pass) out.triangles.push_back(t);
+  out.depth = kNearest;
+  return true;
+}
+
 }  // namespace
 
 bool isRaceSend(const view::MenuCall& call) { return call.primitive == view::MenuPrimitive::DirectPacket && call.ints[0] == kSend && call.intCount >= 2; }
@@ -386,12 +429,18 @@ std::optional<std::uint32_t> raceUploadOf(const view::MenuCall& call) {
   return kRaceUploadNone;
 }
 
+std::optional<std::uint32_t> writerUploadOf(const view::MenuCall& call) {
+  const auto n = view::packet_writer::slotOf(call);
+  if (!n || (*n & kRaceUploadKind) != 0) return std::nullopt;   // (a slot past the upload's field is none the race's loader fills)
+  return kRaceUploadWriter | *n;
+}
+
 RaceHelperKind raceHelperKind(std::uint32_t address) {
   switch (address) {
-    case kSprite: case kPanel: case kLine: case kRing: case kFade: case kBars: case kDigits: case kScroll: case kBox: case kOval: case kScreenFill: return RaceHelperKind::Drawing;
+    case kSprite: case kPanel: case kLine: case kRing: case kFade: case kBars: case kDigits: case kScroll: case kBox: case kOval: case kScreenFill: case kHelpArrow: return RaceHelperKind::Drawing;
     case kLetter: return RaceHelperKind::Letter;
-    case kSwitch: case kSend: return RaceHelperKind::Switch;
-    case kAlpha: case kFilter: return RaceHelperKind::StateOnly;
+    case kSwitch: case kSend: case kWriter: return RaceHelperKind::Switch;
+    case kAlpha: case kFilter: case kRoomFilter: return RaceHelperKind::StateOnly;
     default: break;
   }
   for (const std::uint32_t a : kNotDrawing)
@@ -422,6 +471,7 @@ bool drawRaceHelper(const view::MenuCall& c, const MenuRaceArt& art, std::uint32
     case kBox: drawn = box(c, art, packet, made); break;
     case kOval: drawn = oval(c, made); break;
     case kScreenFill: drawn = screenFill(c, made); break;
+    case kHelpArrow: drawn = helpArrow(c, made); break;
     default: break;
   }
   if (drawn) out = std::move(made);

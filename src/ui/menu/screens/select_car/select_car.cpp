@@ -2,7 +2,10 @@
 
 #include <cstring>
 
+#include "career/rules/course_kind.h"
+
 #include "ui/menu/kit/ext/car_scene.h"
+#include "ui/menu/kit/ext/course_data.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/resource_load.h"
 #include "ui/menu/kit/ext/runner_support.h"
@@ -20,18 +23,12 @@ namespace {
 // 0x2694D0, the machine.
 constexpr Site kFadeIn = 0x269810, kLayoutIntro = 0x26983C, kStopMusic = 0x26986C, kStopJobs = 0x269874, kVoiceDuck = 0x26988C;
 constexpr Site kResourceA = 0x269C28, kResourceB = select_car::kListLoadSite, kMusicQueryIn = 0x269D08, kMusicStartIn = 0x269D1C;
-// The library's file poll inside `0x222258` (called from the loaders of this screen and of `0x27DA68`, `0x22C730`).
-constexpr Site kFilePoll = 0x2222F4;
-// 0x27DA68 (the course data), called at 0x2698A4: its resource load.
-constexpr Site kCourseResource = 0x27DC68;
 
 // ---- The game's numbers --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 constexpr std::uint32_t kCarTable = 0x304A48;          // 12 bytes a car: halfwords (model, engine file, ...)
-constexpr std::uint32_t kCourseFileTable = 0x30C068;   // 8 bytes an entry: the course data's file number, `(course + reverse * 7) * 8`
-constexpr std::uint32_t kCourseByRound = 0x305368;     // course of (class row, round), 4 words a row
+using runner::kCourseByRound;     // course of (class row, round), 4 words a row
 constexpr std::uint32_t kClassAddress = 0x1E2D14A, kClassSideAddress = 0x1E2D14C;
 
-constexpr std::size_t kWord888 = blockIndex(0x1E30888), kWord8AC = blockIndex(0x1E308AC), kWord8B0 = blockIndex(0x1E308B0);
 constexpr std::size_t kWord854 = blockIndex(0x1E30854);
 constexpr std::size_t kWord848 = blockIndex(0x1E30848);
 constexpr std::size_t kWord84C = blockIndex(0x1E3084C);
@@ -122,17 +119,7 @@ CarLists buildLists(MenuKit& kit, std::uint32_t mode) {
 // ---- The library's file loader as the machines use it (`0x222258` and its poll `0x222430`) ----------------------------------------------------------------------------------------------------------------------
 // One call of `0x222258(file)`: the first call of a read notes the file and polls it; a later call polls it again. The poll is the services' (`LoaderFn::FileLoad`, the file read): done when it answers 1.
 // True while the file is still being read.
-bool libraryFile(MenuKit& kit, CarState& s, std::uint32_t file) {
-  if (s.pending == 0) s.pendingFile = file;
-  const std::int32_t done = kit.loader(kFilePoll, LoaderFn::FileLoad, {0, asInt(file), 0});
-  if (done == 1) {
-    s.pending = 0;
-    s.pendingFile = 0xFFFFFFFFu;
-    return false;
-  }
-  ++s.pending;
-  return true;
-}
+bool libraryFile(MenuKit& kit, CarState& s, std::uint32_t file) { return kit::ext::libraryFile(kit, s.pending, &s.pendingFile, file); }
 
 // `0x222430`: whether the read in progress is still busy (polls it only while one is pending).
 bool libraryBusy(MenuKit& kit, CarState& s) { return s.pending != 0 && libraryFile(kit, s, s.pendingFile); }
@@ -182,51 +169,7 @@ bool carModelStep(MenuKit& kit, CarState& s, std::uint32_t model, std::uint32_t 
 
 // `0x27DA68(course)`: the course's data, one step a call (gp - 0x6550). True when it is done.
 bool courseDataStep(MenuKit& kit, CarState& s) {
-  switch (s.courseStep) {
-    case 0: {
-      const std::uint32_t file = kit.exeWord(kCourseFileTable + (s.course + s.reverse * 7) * 8);
-      if (libraryFile(kit, s, file)) return false;
-      ++s.courseStep;
-      return false;
-    }
-    case 1:
-      kit.word(kWord888) = pointer_word::kLoaderHandle;
-      ++s.courseStep;
-      return false;
-    case 2:
-      kit.word(kWord8AC) = pointer_word::kLoaderHandle;
-      ++s.courseStep;
-      return false;
-    case 3:
-      ++s.courseStep;
-      return false;
-    case 4:
-      kit.word(kWord8B0) = pointer_word::kLoaderHandle;
-      ++s.courseStep;
-      return false;
-    case 5: {
-      const career::Record& record = kit.record();
-      int first = 0;
-      switch (s.mode) {
-        case 0: first = record.difficulty * 5 + static_cast<std::int16_t>(runner::prefixHalf(kit, kClassAddress)); break;
-        case 1: first = 0x10; break;
-        case 2: first = 0x11; break;
-        case 3: first = 0x14; break;
-        case 4: first = 0x13; break;
-        case 5: first = 0x15; break;
-        case 6: first = s.reverse != 0 ? 0x17 : 0x16; break;
-        default: first = 0x12; break;
-      }
-      if (resourceLoad(kit, kCourseResource, first + 0x307, 1, 1) != 1) return false;
-      ++s.courseStep;
-      return false;
-    }
-    case 6:
-      s.courseStep = 0;
-      return true;
-    default:
-      return false;
-  }
+  return kit::ext::courseDataStep(kit, {s.courseStep, s.pending, &s.pendingFile}, s.mode, s.course, s.reverse);
 }
 
 // The class's row of the car (`0x304A48 + car * 12`: the model, the engine file, the class ...) and the data the drawing takes from it.
@@ -528,7 +471,7 @@ void stepTimerAndMusic(MenuKit& kit) {
   if (timer20 < 0x7FFFFFFFu) timer20 += 1;
   if (flag - 1 >= 5 && timer20 == 0x3D8) {
     if (flag < 7) kit.word(kWord854) = 1;
-    else kit.sound(0x26A880, SoundFn::MusicFadeStop, {});
+    else kit.sound(0x26A880, SoundFn::MusicGo, {});
   }
   if (flag > 6 && kit.word(kWord854) == 1) {
     kit.word(kWord854) = 0;

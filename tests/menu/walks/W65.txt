@@ -1,0 +1,4 @@
+# Walk W65: the two-player results page (race mode 6, results_dispatch rows 4992 to 5264) answered with SV MENU, K8 debt batch lane B (D1947 7). The oracle as W61 (workload `r4p2.txt` pads, mode word 6 forced by `RRV_ORACLE_LOAD_SET`, lap threshold 0 poked
+# so the race ends, card `mc-r4-replay`), run `k8-u6-t3` (workload `k8-u6-t3.txt`): Down at 5150 (the cursor on SV MENU), Cross at 5250 (the answer: SV MENU leaves the page). Pad table ticks; the game's counters run 17 less (r4p2-based runs).
+# The trace is the menu trace version 2 (script `local/u6_walk_runs.sh` in rrv-oracle; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-t3/menu.kmtr

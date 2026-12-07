@@ -209,7 +209,15 @@ struct SoundAdapter::Impl {
 SoundAdapter::SoundAdapter() : impl_(std::make_unique<Impl>()) {}
 SoundAdapter::~SoundAdapter() = default;
 
-void SoundAdapter::restart() { impl_ = std::make_unique<Impl>(counts()); }
+void SoundAdapter::restart() {
+  impl_ = std::make_unique<Impl>(counts());
+  if (packageBound_) impl_->state.streams.bindPackage();
+}
+
+void SoundAdapter::bindClipPackage() {
+  packageBound_ = true;
+  impl_->state.streams.bindPackage();
+}
 
 std::span<const audio::Command> SoundAdapter::translate(std::span<const sim::SoundEvent> events) {
   impl_->commands.clear();

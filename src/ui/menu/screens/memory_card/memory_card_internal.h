@@ -42,7 +42,7 @@ struct Local {
   std::int32_t line = 0;           // 0x335060: the message's sweeping line counter
   std::int32_t selected = 0;       // 0x3141C8: the file the cursor is on (the save mode's)
   std::uint32_t angle = 0;         // the save slots' turn, bits of a float (gp - 0x6130)
-  std::uint32_t folder = 0;        // the model's: the card has the game's folder (an empty folder is not something the store can say: D1642)
+  std::uint32_t folder = 0;        // the model's: the card has the game's folder (the store's `hasFolder`, which keeps an empty one: D1642)
   card::Header header;             // 0x1E40840 (port 0)
   card::InfoState info;            // the info wrapper's words
   card::ReadState read;            // the read wrapper's words (`0x2A94B8`, `0x2A8BF8`)

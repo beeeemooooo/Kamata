@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "check.h"
+#include "core/vec4.h"
 #include "host/hash_chain.h"
 #include "host/prepared_race.h"
 #include "host/tick_step.h"
@@ -43,9 +44,10 @@ int main() {
   host::PreparedRace& race = prepared.value;
   host::RaceSession& session = *race.session;
   host::HashChain chain;
-  const auto step = [&](std::uint64_t tick, bool start, std::optional<sim::PauseChoice> choice) {
+  const auto step = [&](std::uint64_t tick, bool start, std::optional<sim::PauseChoice> choice, std::uint8_t throttle = 0) {
     host::ControlState controls;
     controls.start = start;
+    controls.throttle = throttle;
     return host::stepTick(session, race.source, tick, chain, controls, race.sound.get(), choice);
   };
 
@@ -79,8 +81,13 @@ int main() {
   CHECK(session.startSignal().counter == counterAtPause + 5);   // counting again, one a tick, from the first ordinary tick after the resume tick
 
   // A second press, after the 30 ticks the resume asks for, pauses again; the menu's Quit leaves the race in its own tick, and a race that has left is not stepped again.
-  for (int i = 0; i < 40; ++i) step(tick++, false, std::nullopt);
-  CHECK(step(tick++, true, std::nullopt).paused);
+  // The car is driven to speed first: the tick that begins the pause runs the views (the original's handler begins the pause in its unpaused branch and still runs 0x2123E8, race-flow.md 1), so the camera
+  // follows the car's last step into the paused picture (2026-12-07: it did not, and the paused chase camera hung a step behind the car).
+  for (int i = 0; i < 200; ++i) step(tick++, false, std::nullopt, 255);
+  const core::Vec4 eyeBefore = session.viewRun().camera.eye;
+  CHECK(step(tick++, true, std::nullopt, 255).paused);
+  const core::Vec4 eyePaused = session.viewRun().camera.eye;
+  CHECK(eyePaused.x != eyeBefore.x || eyePaused.y != eyeBefore.y || eyePaused.z != eyeBefore.z);
   CHECK(session.outcome() == sim::RaceOutcome::Running);
   const host::TickResult leaving = step(tick++, false, sim::PauseChoice::Quit);
   CHECK(leaving.kind == host::TickKind::Stepped && session.outcome() == sim::RaceOutcome::Quit);

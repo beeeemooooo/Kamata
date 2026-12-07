@@ -231,8 +231,11 @@ void drawSet(Drawing& d, std::uint32_t set) {
 
 void MenuKit::hintPort(int port) { state_.kit.strip.wantedPort = static_cast<std::uint32_t>(port); }
 
+void MenuKit::hintStripTableStep() { animStep(state_.kit.strip); }
+
 void MenuKit::hintStrip() {
   HintStrip& s = state_.kit.strip;
+  stripRan_ = true;
   if (state_.outside[outside_word::kFlowHandler] == kMenuHandler) {
     s.font = 3;
     s.row = 0;

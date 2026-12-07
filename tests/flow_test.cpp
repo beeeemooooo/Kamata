@@ -349,7 +349,7 @@ using flow::ScreenExit;
 
 // A flow over one-tick fake screens with the menus and everything that leads to or from them; `with` says which of the optional ones the run has.
 struct MenusRig {
-  ScriptedScreen logo{1}, title{1}, loading{1}, race{1}, results{1}, replay{1}, menus{1}, ending{1};
+  ScriptedScreen logo{1}, title{1}, loading{1}, race{1}, results{1}, replay{1}, menus{1}, ending{1}, musicPlayer{1};
   std::unique_ptr<flow::Flow> flow;
 
   // `gameResults`: a run with the menus has the game's results and the replay too (K8 H4); without it a menus run has none, as before H4.
@@ -361,6 +361,7 @@ struct MenusRig {
     if (haveMenus && gameResults) screens.replay = &replay;
     if (haveMenus) screens.menus = &menus;
     if (haveMenus && haveEnding) screens.ending = &ending;
+    if (haveMenus && haveEnding) screens.musicPlayer = &musicPlayer;   // the music player rides with the ending: both are the menus' own side trips
     flow = std::make_unique<flow::Flow>(screens, 1);
     flow->step({});   // the logo
   }
@@ -459,6 +460,20 @@ void theMenusEndWithARaceChoiceTheTitleOrTheEnding() {
     rig.end(rig.menus, ScreenExit::Ending);
     CHECK(rig.flow->mode() == Mode::Menus && rig.flow->entered() == ScreenExit::Ending);
   }
+  {
+    MenusRig rig(true);   // the options' music player: its end (the preview's fade) leads back to the menus, told they come from it
+    rig.leaveTitle(ScreenExit::Menus);
+    rig.end(rig.menus, ScreenExit::MusicPlayer);
+    CHECK(rig.flow->mode() == Mode::MusicPlayer && rig.flow->entered() == ScreenExit::MusicPlayer);
+    rig.end(rig.musicPlayer, ScreenExit::Next);
+    CHECK(rig.flow->mode() == Mode::Menus && rig.musicPlayer.steps == 1 && rig.flow->entered() == ScreenExit::MusicPlayer);
+  }
+  {
+    MenusRig rig(true, false);   // a run with no music player screen stays in the menus
+    rig.leaveTitle(ScreenExit::Menus);
+    rig.end(rig.menus, ScreenExit::MusicPlayer);
+    CHECK(rig.flow->mode() == Mode::Menus);
+  }
 }
 
 void theRacesExitsLeadBackToTheMenus() {
@@ -555,7 +570,11 @@ void anEndingNeedsTheMenus() {
   screens.results = &results;
   CHECK(flow::checkScreens(screens).ok());   // the menus may have results (the game's, K8 H4)
   CHECK(flow::waitsForPlayersRace(ScreenExit::RaceChosen) && flow::waitsForPlayersRace(ScreenExit::Restart) && !flow::waitsForPlayersRace(ScreenExit::Menus) && !flow::waitsForPlayersRace(ScreenExit::Attract));
-  static_assert(flow::kModeCount == static_cast<std::size_t>(Mode::Ending) + 1 && static_cast<std::size_t>(Mode::Menus) < flow::kModeCount, "a list indexed by mode covers the menus and the ending");
+  static_assert(flow::kModeCount == static_cast<std::size_t>(Mode::MusicPlayer) + 1 && static_cast<std::size_t>(Mode::Ending) < flow::kModeCount, "a list indexed by mode covers the menus, the ending and the music player");
+  ScriptedScreen player(1);
+  flow::Screens alone{.logo = logo, .title = title};
+  alone.musicPlayer = &player;
+  CHECK(!flow::checkScreens(alone).ok());   // the music player is entered from the options: no menus, no player
 }
 
 }  // namespace

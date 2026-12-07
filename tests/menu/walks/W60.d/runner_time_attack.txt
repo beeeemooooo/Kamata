@@ -1,0 +1,4 @@
+# runner_time_attack, ticks 2399 to 3500 (the runner's screen word): the course list, its rankings tabs and the moves of the selection (W60).
+record on
+polls 2222F4
+row runner_time_attack 2399 3500

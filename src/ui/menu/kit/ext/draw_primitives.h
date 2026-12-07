@@ -27,6 +27,26 @@ void arrow(MenuKit& kit, Site site, int x, int y, int size, int direction, std::
 // 0x2C09A8(set): the button-hint strip's set (MenuPrimitive::HintSet), also kept in the kit's state.
 void hintSet(MenuKit& kit, Site site, int set);
 
+// The sites of a colour entry's fade-in: `0x257EB0(slot, id)`, the gauge `0x2583F0(ticks, 0x12, 0x7F)` and `0x257F00(id, 127 - gauge)`.
+struct FadeSites {
+  Site save, gauge, fade;
+};
+// Saves the entry `id` in `slot` and lowers its alpha by what is left of an 0x12-tick fade at `ticks` (the gauge's integer part, `0x2D2C40`).
+inline void fadeIn(MenuKit& kit, const FadeSites& s, int slot, int id, int ticks) {
+  kit.colourSave(s.save, slot, id);
+  kit.colourFade(s.fade, id, static_cast<int>(127.0f - kit.gauge(s.gauge, ticks, 0x12, 0x7F)));
+}
+
+// A label in font 2 at (0x1C0, 0x7D) in colour entry `colour`, then one character in 3D letters drawn twice, behind (mode 0xB300 at (511, 218)) and in front (mode 0xB600 at the executable's float `frontX`, y 223),
+// both at the executable's float `scale`. The caller gives its four sites and the three small-data addresses (the label text, `scale`, `frontX`); the letters' modes and places are the same for every caller.
+struct LabelDigitSites {
+  Site colour, text, back, front;
+};
+struct LabelDigitData {
+  std::uint32_t label, scale, frontX;
+};
+void labelWithDigit(MenuKit& kit, const LabelDigitSites& sites, const LabelDigitData& data, int colour, char digit);
+
 // The rectangle block the game builds its fills in (0x1D6ACC8), and a fill over it.
 inline constexpr std::uint32_t kRectangleBlock = 0x1D6ACC8;
 inline void fillRect(MenuKit& kit, Site site, int x, int y, int w, int h, std::uint32_t colour, std::uint32_t tint, int flag) { kit.fill(site, kRectangleBlock, x, y, w, h, colour, tint, flag); }

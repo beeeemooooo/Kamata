@@ -5,6 +5,8 @@
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
+#include "ui/menu/kit/ext/runner_flow.h"
+#include "ui/menu/machine/race_start.h"
 #include "ui/menu/screens/runner_grand_prix/runner_grand_prix.h"
 #include "ui/menu/screens/select_car/select_car.h"
 #include "ui/menu/screens/select_course/select_course.h"
@@ -33,11 +35,11 @@ constexpr std::uint32_t kLettersText = 0x334190, kLettersScale = 0x333800, kTitl
 constexpr std::uint32_t kLineString[6] = {0x334198, 0x32E320, 0x32E330, 0x32E340, 0x3341A0, 0x3341A8};
 constexpr int kLineX[6] = {0x108, 0x194, 0x108, 0x194, 0x108, 0x194}, kLineY[6] = {0xB3, 0xB3, 0xC5, 0xC5, 0xD7, 0xD7};
 constexpr std::uint32_t kBestFlag = 0x1E2D19F, kModeUnlockSecond = 0x1E2D1A1, kModeUnlockFifth = 0x1E2D1A5;
-constexpr std::uint32_t kRunnerGroup = 5, kModeEatIt = 5, kCourse = 2, kLaps = 3, kStateLeave = 0x10;
+constexpr std::uint32_t kModeEatIt = 5, kCourse = 2, kLaps = 3, kStateLeave = 0x10;
 constexpr std::uint32_t kCueSoundId = 0x233;
 constexpr int kCueCounter = 0x14, kFadeSteps = 0x12;
 constexpr std::uint32_t kSubFadeIn = 0, kSubChoose = 1, kSubConfirm = 2, kSubCancel = 3;
-constexpr std::size_t kCueCounterWord = blockIndex(0x1E30858), kLeaveTo = blockIndex(0x1E30870);
+constexpr std::size_t kLeaveTo = blockIndex(0x1E30870);
 
 struct EatItPool {
   std::uint32_t carEntered = 0;
@@ -120,20 +122,13 @@ void coursePageDraw(MenuKit& kit) {
 }
 
 MenuResult raceStart(MenuKit& kit) {
-  MenuResult result;
-  result.kind = MenuResultKind::RaceStart;
-  result.code = kRunnerGroup;
-  result.payload[race_start::kCourse] = kCourse;   // 0x1DBFCF8 = 2 (state 1), the time of day and direction 0
-  result.payload[race_start::kTimeOfDay] = 0;
-  result.payload[race_start::kClass] = 4;          // 0x1DBFCEC
-  result.payload[race_start::kRound] = 0;
-  result.payload[race_start::kLaps] = kLaps;
-  result.payload[race_start::kReverse] = 0;
-  result.payload[race_start::kCar] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().selected_car));
-  result.payload[race_start::kPoints] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().points_to_unlock));
-  result.payload[race_start::kMode] = kModeEatIt;
-  result.payload[race_start::kVariant] = runner::prefixHalf(kit, 0x1E2D14C);
-  return result;
+  runner_start::RaceStartWords words;
+  words.course = kCourse;   // 0x1DBFCF8 = 2 (state 1), the time of day and direction 0
+  words.classWord = 4;      // 0x1DBFCEC
+  words.laps = kLaps;
+  words.mode = kModeEatIt;
+  words.variant = runner::prefixHalf(kit, 0x1E2D14C);
+  return runner_start::raceStart(kit, words);
 }
 
 }  // namespace
@@ -144,12 +139,7 @@ MenuResult stepRunnerEatIt(MenuKit& kit, std::size_t row) {
   if (state != 3) s.carEntered = 0;
   if (state != 4) s.cardEntered = 0;
 
-  std::uint32_t& cue = kit.word(kCueCounterWord);
-  ++cue;
-  if (static_cast<int>(cue) == kCueCounter && state < 3) {
-    kit.sound(kCueHead, SoundFn::Fn2A0898, {});
-    kit.sound(kCueSound, SoundFn::SoundStart, {static_cast<std::int32_t>(kCueSoundId), 0xFFFF, 3});
-  }
+  runner::selectCue(kit, {kCueHead, kCueSound}, kCueSoundId, kCueCounter, 3);
 
   MenuResult result;
   if (state == 0) ++state;
@@ -162,41 +152,40 @@ MenuResult stepRunnerEatIt(MenuKit& kit, std::size_t row) {
     coursePageDraw(kit);
   } else if (state == 3) {
     const std::size_t carRow = static_cast<std::size_t>(findScreenByName("select_car"));
-    if (s.carEntered == 0) {
-      SelectCarArgs args;
-      args.mode = kModeEatIt;
-      args.course = kCourse;
-      enterSelectCar(kit, carRow, args);
-      s.carEntered = 1;
-    }
-    result = stepSelectCar(kit, carRow);
+    result = runner::stepEntered(
+        s.carEntered,
+        [&] {
+          SelectCarArgs args;
+          args.mode = kModeEatIt;
+          args.course = kCourse;
+          enterSelectCar(kit, carRow, args);
+        },
+        [&] { return stepSelectCar(kit, carRow); });
     if (result.kind != MenuResultKind::Stay || kit.word(word::kFlag) != 0xB) {
       writePool(kit.state(), row, s);
       return result;
     }
-    kit.layoutBlock(kLayoutCarDone, kit.state().outside[outside_word::kLayoutEatIt]);
-    kit.word(word::kFlag) = 0;
-    kit.word(word::kSelHPrev) = kit.word(word::kSelH);
-    kit.word(word::kCounter) = 0;
+    runner::finishCarSelect(kit, kLayoutCarDone, outside_word::kLayoutEatIt);
   } else if (state == 4) {
     const std::size_t courseRow = static_cast<std::size_t>(findScreenByName("select_course"));
-    if (s.cardEntered == 0) {
-      SelectCourseArgs args;
-      args.skipSite = 0x283B10;
-      args.mode = kModeEatIt;
-      args.course = kCourse;
-      args.classId = 4;
-      enterSelectCourse(kit, courseRow, args);
-      s.cardEntered = 1;
-    }
-    result = stepSelectCourse(kit, courseRow);
+    result = runner::stepEntered(
+        s.cardEntered,
+        [&] {
+          SelectCourseArgs args;
+          args.skipSite = 0x283B10;
+          args.mode = kModeEatIt;
+          args.course = kCourse;
+          args.classId = 4;
+          enterSelectCourse(kit, courseRow, args);
+        },
+        [&] { return stepSelectCourse(kit, courseRow); });
     if (result.kind != MenuResultKind::Stay) {
       writePool(kit.state(), row, s);
       return result;
     }
     if (selectCourseFinished(kit.state(), courseRow)) ++state;
   } else if (state == kStateLeave) {
-    if (kit.sound(kMusicQuery, SoundFn::MusicQuery, {}) != 4) kit.sound(kMusicStart, SoundFn::MusicStart, {4, 0});
+    runner::restoreMenuMusic(kit, kMusicQuery, kMusicStart);
     kit.enterScreen(kEnterLeave, kit.word(kLeaveTo) == 2 ? 0x19 : 0x14, 3, 1);
     kit.word(word::kPrelude) = kPreludeHelpStrip;
   }

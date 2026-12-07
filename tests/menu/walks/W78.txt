@@ -1,0 +1,9 @@
+# Walk W78 (D2009, lane R, 2026-12-06): VS cancels of player 1 (port 0): Triangle on VS04, VS05, VS06 and VS07.
+# The main menu's cursor starts on item 3 with the card mc-w7, so Up (host 0x10) at 1060 puts it on VS and Cross (0x4000) at 1080 enters screen 0x0D (screen word 0x0D from 1111). Host button bits: Up 0x10, Right 0x20, Down 0x40, Left 0x80, Triangle 0x1000, Cross 0x4000; `P@tick:bits` is port P, the others port 0; port 1 is connected from tick 1.
+# Taps: defaults to VS04; Triangle 1380 (VS04 back to VS03: Down 1425, Down 1435, Cross 1445 again), Cross 1480 (VS05), Triangle 1525 (back to VS04), Cross 1560, Cross 1600 (VS06), Triangle 1640 (back to VS05), Cross 1680, Cross 1720 (VS07), Triangle 1760 (back to VS06), Cross 1800, Cross 1840 (VS08).
+# The trace is the menu trace version 2 (docs/status/k8/vs-recording.md: the lists, the run `vs/vc0a`, made twice byte-equal; tools local/k8/vs). Pad table ticks = the game's counters.
+# Rows: the ticks on which each state's own handler runs (the state byte 0x1E49828 at the end of the previous tick is its predecessor's), `vs_entry` the dispatcher's part before the machine, `vs_entry_leave` the tick that acts on
+# the machine word 2 or 3, `vs_entry_race` the race hand-off up to the handler word 0x20000. A state visited twice gets `_b`. The rows are in W78.d/, all live (every VS state
+# is ported): vs_frame.txt the frame's states (P1), vs_players.txt the players' (P2).
+trace vs/vc0a/menu.kmtr
+record on

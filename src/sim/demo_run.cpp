@@ -32,7 +32,7 @@ void stepDemoSound(SimState& state, const SimData& data, const DemoClock& before
 
 }  // namespace
 
-bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, const PadSetups& setups, const TickInput& input, Events& events, bool start) {
+bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, const PadSetups& setups, const TickInput& input, Events& events, bool start, DemoClockMode clockMode) {
   if (raceModeOf(state.race) != core::RaceMode::Demo) throw SimFault("demo run: the race is not the demo (mode 8)");
   // The cars' sound hears the listener the tick before stored (0x2169E0's silent branch, below). The demo camera's two notice bytes are the listener record's own (0x1E373B9 and 0x1E373BA: `SoundListener::flag` and
   // `jingle`): the camera sets them, the sound reads and clears them, so they go into the record for the sound and come back to the camera after it. The sound draws from the library's generator, which the demo's camera
@@ -40,7 +40,7 @@ bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view
   stepSilentRaceTick(state, data, setups, input, run, events);
   run.carFrames = carDrawFrames(state, data, run.carFrames.serial);   // the tick's draw frames, made once for the cull, the trails and the picture (D81)
   const DemoClock clockBefore = run.clock;
-  const DemoClockStep clock = stepDemoClock(run.clock, start);
+  const DemoClockStep clock = stepDemoClock(run.clock, start, clockMode);
   run.handlerFade.layers[0] = clock.fade;
   stepDemoSound(state, data, clockBefore, run.clock, input.soundReport, events);
   const std::uint32_t lampRefreshBefore = run.camera.lampRefresh;

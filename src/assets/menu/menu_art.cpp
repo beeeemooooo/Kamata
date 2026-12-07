@@ -340,6 +340,14 @@ core::Status readArtTables(GameFiles& game, const ExecutableImage& image, const 
       art.raceResultBoxRows.push_back(row);
       art.raceSprites.push_back(std::move(sprite));
     }
+    const MenuRaceRelease::PlayerFiles& player = release.menu.race.playerFiles;
+    for (std::uint32_t row = player.firstRow; row < player.firstRow + player.rowCount; ++row) {   // the music player's boxes and tiles: resolved like them (by the files its packet writer sends)
+      if (row >= box.value.size()) return core::failed("a music player's box row is past the HUD's sprite table");
+      MenuSprite sprite;
+      sprite.record = box.value[row];
+      art.racePlayerRows.push_back(row);
+      art.raceSprites.push_back(std::move(sprite));
+    }
   }
   for (std::int32_t id = 0; id < kMenuFontDescriptors; ++id) {
     auto font = readHudFont(image, release.hud, id);

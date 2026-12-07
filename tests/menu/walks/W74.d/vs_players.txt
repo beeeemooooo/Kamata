@@ -1,0 +1,2 @@
+# P2 (players lane): vs_state_04..11 rows of W74.
+row vs_state_04 1387 1450

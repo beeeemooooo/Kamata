@@ -174,15 +174,15 @@ static void test_decode_refuses_bad_files() {
   CHECK(decodeFails(wrongMagic, "wrong magic"));
 
   auto newer = good;
-  newer[kVersionAt] = 5;
-  CHECK(decodeFails(reseal(newer), "version 5 is not supported"));
+  newer[kVersionAt] = 6;   // version 5 is the extra chase camera's (PR 616): the next one is refused
+  CHECK(decodeFails(reseal(newer), "version 6 is not supported"));
   auto four = good;
   four[kVersionAt] = 4;   // version 4 is the volume steps' (the same layout): read, and its header says so
   const auto readFour = decodeReplay(reseal(four));
   CHECK(readFour.ok() && readFour.value.header.version == 4);
   auto previous = good;
   previous[kVersionAt] = 2;   // version 2 had no tick record and a shorter start block: refused, not read as 3
-  CHECK(decodeFails(reseal(previous), "version 2 is not supported (this build reads versions 3 and 4)"));
+  CHECK(decodeFails(reseal(previous), "version 2 is not supported (this build reads versions 3, 4 and 5)"));
   auto older = good;
   older[kVersionAt] = 1;
   CHECK(decodeFails(reseal(older), "version 1 is not supported"));

@@ -1,5 +1,5 @@
 #pragma once
-// Screen VS05, VS: player 1 car step (docs/behaviour/menus/vs_state_05.md): a stub until its function is ported (K8 U0d).
+// Screen VS05, VS: player 1 car page, 0x2B4458(0) (docs/behaviour/menus/vs_state_05.md).
 #include "ui/menu/machine/menu_screen.h"
 
 namespace kamata::ui::menu {

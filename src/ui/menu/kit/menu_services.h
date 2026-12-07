@@ -34,11 +34,24 @@ enum class SoundFn : std::uint32_t {
   MusicPair = 0x2A12F0,      // switch the 3 and 5 channels' stereo pair
   Fn2A1340 = 0x2A1340,
   MusicReady = 0x2A1340,     // the same function: 1 when the started track is ready (a host answers 1 when it is playing; the opening waits on it)
-  MusicFadeStop = 0x2A1360,  // stop with a fade
+  MusicGo = 0x2A1360,        // "go": a paused music runs (not a stop; docs/status/k8/a1.md 1.1)
   MusicStop = 0x2A13A0,      // stop: the current track becomes -1
   // K8 U4 (additive): the sound driver's two option calls, which the oracle logs as kind V (the test module takes those records for sound calls where a row does not name them as helpers).
   OptionLevel = 0x2993E0,    // (ramp, step): the options' setting of ramp 0 (effects), 1 (voice) or 2 (music) and the ramp's level from its table
   OptionStereo = 0x2993C8,   // (stereo): the stereo word, 0 mono
+  // The music player (additive; docs/status/k8/music-player.md). Ramps, the pair's query, the reverb depth, the voices' stop, the bank set's release, the clip buffer.
+  RampTo = 0x294D40,          // (ramp, target, frames)
+  RampSet = 0x294D20,         // (ramp, level)
+  RampLevel = 0x294E68,       // (ramp): the ramp's level now
+  RampOptionLevel = 0x299388, // (ramp): the level the options give the ramp
+  PairPlaying = 0x2A0580,     // (): the voice pair's first sound plays
+  ReverbDepth = 0x295C58,     // (half, first, second, mode)
+  StopVoices = 0x298C38,      // (mask)
+  BankSetRelease = 0x29FE60,  // (set): the banks loaded under the set go
+  ClipBuffer = 0x2A0F20,      // (): whether the clip buffer is held
+  // Two reads of the sound driver's level table the player makes (not functions: the value is the address of the word read): the table `0x1E37468` (ramp, step) and its bases `0x1E36780` (ramp), which are step 12.
+  RampTableLevel = 0x1E37468,
+  RampBase = 0x1E36780,
 };
 
 // The loader's and the streaming's calls the menus poll (K3, added by K8 piece K3; D1340). The value is the function's address in the game. A menu asks and goes on in the same tick: whether what it waits for is done
@@ -51,6 +64,8 @@ enum class LoaderFn : std::uint32_t {
   LoadDone = 0x294460,       // the loader's done query
   BankLoad = 0x2A00D8,       // (entry, 3, 0): a voice bank's load, polled until done (kit/ext/results_bank `voiceLoadStep`)
   ModelLoad = 0x274240,      // K8 U5 (additive): a car model's load (model, -1, -1) or one of a car's nine paints (model, index % 3, index / 3): answers how many it has made; the logged fourth word is the index
+  RaceLoad = 0x217678,       // (): the race's loader, run once a tick by the music player's hand-off (state 3) until it answers done (1); the hub's mode (`0x1DBFCE0` = 8) tells it what to load
+  CardBusy = 0x297FE0,       // (): 1 while the memory card's driver is busy, 0 when it is ready (the opposite of the loads); the default answers 0, since a host has no card traffic of its own
   MenusLoad = 0x24C838,      // (mode): the menus' own resource loader, run once a tick by the Grand Prix runner's leave (state 0x11) until it answers done; after the ending it reloads what entry 900 overwrote (K8 ending)
 };
 
@@ -60,12 +75,11 @@ class MenuServices {
   virtual std::int32_t sound(Site site, SoundFn fn, std::span<const std::int32_t> args) = 0;
   // One draw of the library's `rand`, at `site`.
   virtual std::uint32_t random(Site site) = 0;
-  // A poll of the loader at `site`: 1 when what the menu waits for is done, 0 while it is not, and for `ResourceLoad` the game's own 0, 1 or 2. The default says done at once, for a host that loads in one step.
+  // A poll of the loader at `site`: 1 when what the menu waits for is done, 0 while it is not, and for `ResourceLoad` the game's own 0, 1 or 2. The default says done at once, for a host that loads in one step; `CardBusy` is the one query that answers 1 for "not done", so its default is 0 (ready).
   virtual std::int32_t loader(Site site, LoaderFn fn, std::span<const std::int32_t> args) {
     (void)site;
-    (void)fn;
     (void)args;
-    return 1;
+    return fn == LoaderFn::CardBusy ? 0 : 1;
   }
 };
 

@@ -117,27 +117,36 @@ std::vector<std::string> raceStartWordNames() {
 std::vector<std::uint8_t> encodeRaceStart(const RaceStart& s) {
   RaceStart copy = s;   // the walk takes fields by reference for the reader's sake; the writer only looks
   WriteWords out;
-  const bool steps = s.soundSteps != core::kDefaultSoundSteps;
-  out.w.u32(steps ? kRaceStartWordsWithSteps : kRaceStartWords);
+  const bool camera = s.extraChaseCamera;
+  const bool steps = camera || s.soundSteps != core::kDefaultSoundSteps;
+  out.w.u32(camera ? kRaceStartWordsWithCamera : steps ? kRaceStartWordsWithSteps : kRaceStartWords);
   walkStartWords(copy, out);
   if (steps) out.w.u32(std::uint32_t{s.soundSteps[0]} | std::uint32_t{s.soundSteps[1]} << 8 | std::uint32_t{s.soundSteps[2]} << 16);
+  if (camera) out.w.u32(kExtraChaseCameraBit);
   return out.w.release();
 }
 
 core::Outcome<RaceStart> decodeRaceStart(std::span<const std::uint8_t> bytes) {
   using Result = core::Outcome<RaceStart>;
-  if (bytes.size() != 4u * kRaceStartWords && bytes.size() != 4u * kRaceStartWordsWithSteps)
-    return Result::failure("race start: " + std::to_string(bytes.size()) + " bytes, expected " + std::to_string(4 * kRaceStartWords) + " or " + std::to_string(4 * kRaceStartWordsWithSteps));
+  if (bytes.size() != 4u * kRaceStartWords && bytes.size() != 4u * kRaceStartWordsWithSteps && bytes.size() != 4u * kRaceStartWordsWithCamera)
+    return Result::failure("race start: " + std::to_string(bytes.size()) + " bytes, expected " + std::to_string(4 * kRaceStartWords) + ", " + std::to_string(4 * kRaceStartWordsWithSteps) + " or " +
+                           std::to_string(4 * kRaceStartWordsWithCamera));
   ReadWords reader{core::ByteReader(bytes), {}};
   const std::uint32_t count = reader.in.u32();
-  if (count != kRaceStartWords && count != kRaceStartWordsWithSteps) return Result::failure("race start: the word count is not " + std::to_string(kRaceStartWords) + " or " + std::to_string(kRaceStartWordsWithSteps));
+  if (count != kRaceStartWords && count != kRaceStartWordsWithSteps && count != kRaceStartWordsWithCamera)
+    return Result::failure("race start: the word count is not " + std::to_string(kRaceStartWords) + ", " + std::to_string(kRaceStartWordsWithSteps) + " or " + std::to_string(kRaceStartWordsWithCamera));
   if (4u * count != bytes.size()) return Result::failure("race start: the word count " + std::to_string(count) + " does not match the block's " + std::to_string(bytes.size()) + " bytes");
   RaceStart s;
   walkStartWords(s, reader);
-  if (count == kRaceStartWordsWithSteps) {
+  if (count >= kRaceStartWordsWithSteps) {
     const std::uint32_t packed = reader.in.u32();
     if ((packed >> 24) != 0 || (packed & 0xFF) > 15 || ((packed >> 8) & 0xFF) > 15 || ((packed >> 16) & 0xFF) > 15) return Result::failure("race start: the volume steps word " + std::to_string(packed) + " holds a step beyond the 16 of the tables");
     s.soundSteps = {static_cast<std::uint8_t>(packed), static_cast<std::uint8_t>(packed >> 8), static_cast<std::uint8_t>(packed >> 16)};
+  }
+  if (count == kRaceStartWordsWithCamera) {
+    const std::uint32_t options = reader.in.u32();
+    if (options != kExtraChaseCameraBit) return Result::failure("race start: the camera options word is " + std::to_string(options) + ", not 1 (the extra chase camera, the only option)");
+    s.extraChaseCamera = true;
   }
   if (!reader.in.ok()) return Result::failure("race start: truncated");
   if (!reader.error.empty()) return Result::failure("race start: " + reader.error);

@@ -18,6 +18,7 @@
 #include "host/attract_scenes.h"
 #include "host/cinematic_flow_screen.h"
 #include "host/game_ending.h"
+#include "host/game_music_player.h"
 #include "host/game_pause.h"
 #include "host/game_replay_overlay.h"
 #include "host/game_results.h"
@@ -172,6 +173,7 @@ struct FlowLead {
         cinematic(parts.cinematicPlan != nullptr ? std::optional<CinematicFlowScreen>(std::in_place, *parts.cinematicPlan, parts.cinematicStream) : std::nullopt),
         raceSide(parts.races != nullptr && parts.music != nullptr ? std::make_unique<RaceSide>(*parts.races, *parts.music, controls, failure) : nullptr),
         ending(hasMenus(parts) ? std::make_unique<GameEnding>() : nullptr),
+        musicPlayer(hasMenus(parts) && parts.demoSource != nullptr ? std::make_unique<GameMusicPlayer>(*parts.demoSource) : nullptr),
         loadingConstants(parts.loadingWords != nullptr ? loadingConstantsOf(*parts.loadingWords) : ui::LoadingConstants{}),
         menuEntry(hasMenus(parts) ? std::make_unique<MenuEntryFlowScreen>(MenuEntryFlowScreen::Parts{.arrival = *parts.menuArrival,
                                                                                                       .attach = [this, races = parts.races, demos = parts.demoSource](const MenuParts& menuParts) { return attachMenus(menuParts, races, demos); },
@@ -189,7 +191,8 @@ struct FlowLead {
                .results = raceSide ? &raceSide->results : nullptr,
                .replay = raceSide ? &raceSide->replay : nullptr,
                .menus = menuEntry.get(),
-               .ending = ending.get()},
+               .ending = ending.get(),
+               .musicPlayer = musicPlayer.get()},
               parts.libraryRandom),
         lead(modes, parts.startAtTick, picturesOf(*this), racesOf(*this), parts.script, &failure, soundsOf(*this)) {
     assert(checkFlowParts(parts).ok());
@@ -217,6 +220,7 @@ struct FlowLead {
   std::unique_ptr<MenuFlowScreen> menus;   // (not movable: its picture points at itself) after the controls it reads and before the machine that steps it
   std::unique_ptr<RaceSide> raceSide;      // the race, the results and the replay (null in a flow with no races): after the menus whose state its screens step (destroyed first), before the machine
   std::unique_ptr<GameEnding> ending;                // the game's ending (K8) in a flow with the menus: attached to them when they are made
+  std::unique_ptr<GameMusicPlayer> musicPlayer;      // the options' music player over its preview race, in a flow with the menus and the attract's demos (which hold the preview): attached with the ending
   ui::LoadingConstants loadingConstants{};           // the entry's animation (the loading screen's own words)
   std::unique_ptr<MenuEntryFlowScreen> menuEntry;    // the Menus slot: the menus' entry, then the menus (after the screens it forwards to: destroyed first)
   flow::Flow modes;
@@ -227,15 +231,17 @@ struct FlowLead {
 
  private:
   static bool hasMenus(const FlowParts& parts) { return parts.menuArrival != nullptr; }
-  static MenuFlowScreen::Parts menuPartsOf(const MenuParts& parts, PlayerRaces* races, DemoSource* demos, const FlowControls& controls) {
+  static MenuFlowScreen::Parts menuPartsOf(const MenuParts& parts, PlayerRaces* races, DemoSource* demos, const FlowControls& controls, const ui::LoadingConstants* loading) {
     return {.tables = parts.tables, .layers = &parts.layers, .colours = parts.colours, .record = parts.record, .recordLoaded = parts.recordLoaded, .races = races, .demos = demos, .controls = &controls,
-            .browse = parts.browse, .screen = parts.screen, .store = parts.store, .sound = parts.sound, .textBank = parts.textBank, .logStates = parts.logStates, .turntableFrames = parts.turntableFrames};
+            .browse = parts.browse, .screen = parts.screen, .store = parts.store, .sound = parts.sound, .textBank = parts.textBank, .logStates = parts.logStates, .turntableFrames = parts.turntableFrames,
+            .loading = loading, .heapMark = parts.heapMark};
   }
   // The menus' screens over `parts` (the entry calls it once, when the menus are there): the menus, and with races the game's results, the race's pause and the replay's overlay.
   core::Outcome<MenuEntryFlowScreen::Menus> attachMenus(const MenuParts& parts, PlayerRaces* races, DemoSource* demos) {
-    menus = std::make_unique<MenuFlowScreen>(menuPartsOf(parts, races, demos, controls));
+    menus = std::make_unique<MenuFlowScreen>(menuPartsOf(parts, races, demos, controls, loading ? &loadingConstants : nullptr));   // (the music player's hand-off draws the entry's animation)
     menus->useCarGate(parts.carGate);
     if (ending) ending->attach(menus.get(), &parts.layers);   // the ending steps the menus' state and draws through their conversion
+    if (musicPlayer) musicPlayer->attach(menus.get(), &parts.pauseLayers);   // the player draws over its race through the race-side conversion
     if (raceSide) raceSide->attach(*menus, parts);
     return core::Outcome<MenuEntryFlowScreen::Menus>::success({.screen = menus.get(), .picture = menus.get()});
   }
@@ -262,11 +268,13 @@ struct FlowLead {
     sounds[static_cast<std::size_t>(flow::Mode::Results)] = flow.raceSide != nullptr;
     sounds[static_cast<std::size_t>(flow::Mode::Ending)] = flow.ending != nullptr;   // the ending's ticks are bracketed by the menus' sound (`MenuFlowScreen::stepHandler`): its music is the menus'
     sounds[static_cast<std::size_t>(flow::Mode::Replay)] = flow.raceSide != nullptr;
+    sounds[static_cast<std::size_t>(flow::Mode::MusicPlayer)] = flow.musicPlayer != nullptr;   // each tick is bracketed by the menus' sound (`MenuFlowScreen::stepMusicRoom`)
     return sounds;
   }
   static LeadRaces racesOf(FlowLead& flow) {
     LeadRaces races{};
     if (flow.demo) races[static_cast<std::size_t>(flow::Mode::Demo)] = &*flow.demo;
+    if (flow.musicPlayer) races[static_cast<std::size_t>(flow::Mode::MusicPlayer)] = flow.musicPlayer.get();
     if (flow.raceSide) {
       races[static_cast<std::size_t>(flow::Mode::Race)] = &flow.raceSide->race;
       races[static_cast<std::size_t>(flow::Mode::Replay)] = &flow.raceSide->replay;

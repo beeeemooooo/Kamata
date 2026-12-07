@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "assets/release.h"
 #include "career/record.h"
 #include "career/save_store.h"
 #include "host/sound_assets.h"
@@ -34,6 +35,7 @@ struct MenuParts {
   bool logStates = false;                    // K8 H1: --menus-states
   const MenuCarGate* carGate = nullptr;      // K8 G2: the garage's car loads wait for the scene painter's set (null: they do not wait)
   const TurntableFrames* turntableFrames = nullptr;   // playtest 4: the turntable paths' frame counts (`MenuData::turntableFrames`)
+  assets::MenuRelease::HeapMarkLoad heapMark{};       // D2009: the VS menu's heap mark (`MenuRelease::vsHeapMark`)
 };
 
 }  // namespace kamata::host

@@ -295,7 +295,8 @@ void portFreeView(GuestMem& m) {
 void portButtons(GuestMem& m) {
   sim::CameraState camera = cm::readState(m);
   const sim::CameraInput in = cm::readInput(m, kCar);
-  sim::applyCameraButtons(camera, in, sim::ViewButtonRule::GameToggle);
+  bool extraChase = false;   // the game's toggle never sets it
+  sim::applyCameraButtons(camera, in, sim::ViewButtonRule::GameToggle, extraChase);
   m.write32(cm::kMode, static_cast<std::uint32_t>(camera.mode));
   m.write32(cm::kViewChanged, camera.viewChanged ? 1u : 0u);
   cm::writeFloat(m, cm::kLookingBack, camera.lookingBack ? 1.0f : 0.0f);

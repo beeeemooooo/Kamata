@@ -52,6 +52,9 @@ core::Status loadFlowParts(load::DiscGame& game, const sim::SoundData& sound, bo
   auto cars = game.demoCars();
   if (!cars.ok()) return core::failed("the demo selector: " + cars.error);
   flow->demoCars = cars.value;
+  auto preview = game.previewCars();
+  if (!preview.ok()) return core::failed("the music player's preview: " + preview.error);
+  flow->previewCars = preview.value;
   if (music) {   // the cinematic's music: its stream is read from the disc as it plays (no bank, no clip), and the levels the options give it
     auto stream = loadSoundAssets(game.files(), SoundWants{});
     if (!stream.ok()) return core::failed("the cinematic's music: " + stream.error);
@@ -87,9 +90,11 @@ core::Outcome<RaceLoad> loadRace(const std::filesystem::path& disc, const RaceSt
   out.entries = race.value.entries;
   lap(out.times.raceData, kAfterData);
 
-  auto tables = soundTablesOf(*game.value, start, out.entries);
-  if (!tables.ok()) return Result::failure(tables.error);
-  out.data->sound = std::move(tables.value);
+  if (parts.carSound) {
+    auto tables = soundTablesOf(*game.value, start, out.entries);
+    if (!tables.ok()) return Result::failure(tables.error);
+    out.data->sound = std::move(tables.value);
+  }
   lap(out.times.soundTables, kAfterData);
 
   auto view = game.value->viewData(selection);

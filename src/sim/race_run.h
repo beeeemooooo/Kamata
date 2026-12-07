@@ -63,7 +63,7 @@ inline bool hasMirrorView(const SimState& state, const ViewRun& run) {
 // The view's side of a tick, over the state the tick ended in: the race camera, the draw selection and the grant of the particle permission. For a state that is not viewed
 // (`isViewed`) it does nothing: the `ViewRun` stays as it was and the cars' permission is what the update left (0), which is not the original's
 // (docs/behaviour/draw-select.md 3). While the race is before its countdown (`gameMode` 0) the camera is the flyover's, posed from the tick's clock step `clock` (`Events::intro`; a state with none is refused). Throws `SimFault` as the camera and the selection do (the camera's modes 0 to 3 are ported, the follow camera, mode 4, is not).
-// The view button's rule is the run's (`ViewRun::cycleCameraModes`, the host's per-race debug option; false: the game's toggle).
+// The view button's rule is the run's (`ViewRun::cycleCameraModes`, the host's per-race debug option; else `ViewRun::extraChaseCycle`, the player's extra chase camera; neither: the game's toggle).
 void stepView(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, std::optional<IntroTick> clock);
 
 // `stepRaceTick`, then `stepView`, then, for a viewed state, the log of the sparks' bursts (`stepSparkLog`, from the tick's `events`: the host clears them between ticks) and the scenery objects (`stepScenery`, then `lightScenery`, docs/behaviour/scenery-objects.md). Throws `SimFault` as the first two do, and for a scenery step that cannot go on.

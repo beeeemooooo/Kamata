@@ -98,6 +98,9 @@ inline constexpr std::uint32_t kRaceDefaultPacket = 4;   // the packet of a draw
 inline constexpr std::uint32_t kRaceUploadPlate = 0x1000, kRaceUploadSlot = 0x2000, kRaceUploadKind = 0xF000, kRaceUploadNone = 0xFFFFFFFFu;
 inline constexpr std::uint32_t kMenuSlots = 24, kCourseSlotFirst = 7, kCourseSlotCount = 7;
 inline constexpr std::uint32_t kRaceUploadMenus = 0x3000;   // the information line's sheet (`MenuRaceArt::infoSheetSprites`)
+// K8 music player: the file the packet writer `0x258350(n)` sends, slot n of `0x1E30670` (`kRaceUploadWriter | n`); read on a race-side page only (`writerUploadOf`).
+inline constexpr std::uint32_t kRaceUploadWriter = 0x4000;
+inline constexpr std::size_t kRaceWriterFiles = 3;   // the files the race's loader puts in the writer's table for the player's preview (`MenuRaceArt::writerFirstSlot` on)
 struct MenuRaceCellArt {
   std::int16_t x = 0, y = 0, width = 0, height = 0;   // the record's offset and cell size
   std::array<TextureId, kRacePackets> byPacket{kNoTexture, kNoTexture, kNoTexture, kNoTexture, kNoTexture, kNoTexture, kNoTexture, kNoTexture, kNoTexture};
@@ -122,6 +125,14 @@ struct MenuRaceArt {
   std::vector<TextureId> boxPlates;
   // K8 results scenes: the box's other rows (`MenuRaceRelease::resultBoxRows`: HUD rows 0x10B and 0x10C), each with its picture by common packet, drawn when the call names no plate.
   std::vector<std::pair<std::uint32_t, MenuRaceCellArt>> resultBoxRows;
+  // K8 music player: the box's rows of the player's overlay (its boxes and tiles, `MenuRaceRelease::playerFiles`), each with its picture in each file the packet writer sends from the slot `writerFirstSlot` on
+  // (`byFile[slot - writerFirstSlot]`; kNoTexture: the file does not write it), drawn when the box's batch is closed by such a send.
+  struct WriterCell {
+    std::int16_t x = 0, y = 0, width = 0, height = 0;
+    std::array<TextureId, kRaceWriterFiles> byFile{kNoTexture, kNoTexture, kNoTexture};
+  };
+  std::uint32_t writerFirstSlot = 0;
+  std::vector<std::pair<std::uint32_t, WriterCell>> writerBoxRows;
   // The course picture of `0x277860` on a race-side page: the menus' sprite `courseSprite + course % 7` drawn from the race's course file's upload (slot 7 + course), by course (kNoTexture: none).
   std::uint32_t courseSprite = ~0u;
   std::vector<TextureId> courses;

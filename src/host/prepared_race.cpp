@@ -4,6 +4,7 @@
 
 #include "assets/hud/hud_files.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -24,10 +25,26 @@ namespace kamata::host {
 
 namespace {
 
-// The race is the first of the run (the renderer sees a new scene by this count). The HUD kind is the owner's race's (0, the one-player kinds decoded), or the two-player race's, which the game forces (`0x251710`).
+// The race is the first of the run (the renderer sees a new scene by this count).
 constexpr std::uint32_t kFirstSceneCut = 1;
-constexpr std::int32_t kHudKind = 0;
-std::int32_t hudKindOf(const RaceStart& start) { return start.config.mode == core::RaceMode::TwoPlayers ? assets::kTwoPlayerHudKind : kHudKind; }
+// What the race's HUD takes from the start: its kind and the players' cars (one source for both).
+struct RaceHud {
+  std::int32_t kind = 0;                                   // the two-player race's, which the game forces (`0x251710`), else the first player's car's (`assets::hudKindOfCar`: each car has its own tachometer, pointer and red zone)
+  std::array<HudCar, sim::kPlayerSpecCount> cars{};        // the players' cars as the HUD's records carry them (the second one matters in the two-player race)
+};
+core::Outcome<RaceHud> raceHud(const RaceStart& start) {
+  using Result = core::Outcome<RaceHud>;
+  RaceHud hud;
+  for (std::size_t p = 0; p < hud.cars.size(); ++p) hud.cars[p] = {start.selection.players[p].carClass, start.selection.players[p].variant};
+  if (start.config.mode == core::RaceMode::TwoPlayers) {
+    hud.kind = assets::kTwoPlayerHudKind;
+    return Result::success(hud);
+  }
+  const auto kind = assets::hudKindOfCar(hud.cars[0].carClass, hud.cars[0].variant);
+  if (!kind.ok()) return Result::failure("the HUD's kind: " + kind.error);
+  hud.kind = kind.value;
+  return Result::success(hud);
+}
 
 }  // namespace
 
@@ -70,8 +87,8 @@ std::optional<RaceStart> designedStartOf(const RaceOptions& options) {
 }
 
 // Whose race is prepared. Both are heard (the demo since K8 A2: its sound assets are loaded and its `RaceSound` made, as the player's are); only the player's race starts its generator where the sound's load left it
-// (`libraryRandomAtStart`): the demo's is the flow's, carried in at its first tick (`DemoFlowScreen`).
-enum class RaceKind : std::uint8_t { Player, Demo };
+// (`libraryRandomAtStart`): the demo's is the flow's, carried in at its first tick (`DemoFlowScreen`). The music player's preview is a demo with no car sound (`RaceLoadParts::carSound`).
+enum class RaceKind : std::uint8_t { Player, Demo, Preview };
 
 // The runtime material table (render/frontend/material_table.h) of the course the race's selection names: the labels are keyed by the course's place in the release's list, which the disc says.
 core::Outcome<render::MaterialTable> materialTableOf(const std::string& disc, const load::RaceSelection& selection, const render::Scene& scene, const assets::RenderAssets& assets) {
@@ -91,8 +108,10 @@ core::Outcome<PreparedRace> prepareFrom(RaceSource source, const RaceOptions& op
   constexpr float kAfterLoad = 0.96f;
   PreparedRace race;
   const bool player = kind == RaceKind::Player;
-  race.source = player ? source.withCameraCycle(options.debugCameraCycle) : std::move(source);   // (the attract's demo race has no player's button; a replay file's race takes no cycle)
-  auto loaded = loadRace(disc, race.source.start(), hudKindOf(race.source.start()), options.threads, clock, {.flow = screens != nullptr, .soundAssets = true, .progress = progressPart(progress, 0.0f, kAfterLoad)});
+  race.source = player ? source.withCameraCycle(options.debugCameraCycle).withExtraChaseCamera(options.extraChaseCamera) : std::move(source);   // (the attract's demo race has no player's button; a replay file's race takes no cycle and keeps its own extra chase camera)
+  const auto hud = raceHud(race.source.start());
+  if (!hud.ok()) return Result::failure(hud.error);
+  auto loaded = loadRace(disc, race.source.start(), hud.value.kind, options.threads, clock, {.flow = screens != nullptr, .soundAssets = true, .carSound = kind != RaceKind::Preview, .progress = progressPart(progress, 0.0f, kAfterLoad)});
   if (!loaded.ok()) return Result::failure(loaded.error);
   if (player && options.autodrive) loaded.value.data->testing.autodrive = true;   // --autodrive (ours): the game's autopilot drives the player's car, as the oracle's own autodrive does in the tests
   race.load = loaded.value.times;
@@ -139,7 +158,7 @@ core::Outcome<PreparedRace> prepareFrom(RaceSource source, const RaceOptions& op
   const RaceStart& start = race.source.start();
   sim::RaceConfig config = start.config;
   config.libraryRandom = libraryRandomAtStart(start, race.source.fromReplay(), player, loaded.value.data->sound);
-  const SessionSetup setup{config, start.seed, race.source.setups(), appearance.value, kFirstSceneCut, hudKindOf(start), options.view, race.source.cameraCycle()};
+  const SessionSetup setup{config, start.seed, race.source.setups(), appearance.value, kFirstSceneCut, hud.value.kind, hud.value.cars, options.view, race.source.cameraCycle(), start.extraChaseCamera};
   auto session = RaceSession::start(setup, std::move(loaded.value.data), std::move(loaded.value.view));
   if (!session.ok()) return Result::failure(session.error);
   race.session = std::move(session.value);
@@ -194,7 +213,7 @@ core::Outcome<PreparedRace> prepareDemoRace(const RaceOptions& options, const st
   if (disc.empty()) return core::Outcome<PreparedRace>::failure("no disc: give --disc <CHD or folder> or set KAMATA_DISC_CHD or KAMATA_DISC_FOLDER");
   RaceStart start = demoRaceStart(plan);
   start.soundSteps = steps;   // the game's volume bytes are global: the demo plays at the player's
-  return prepareFrom(RaceSource::designed(start, demoPadSetups()), options, disc, clock, nullptr, nullptr, RaceKind::Demo, progress);
+  return prepareFrom(RaceSource::designed(start, demoPadSetups()), options, disc, clock, nullptr, nullptr, isPreview(plan) ? RaceKind::Preview : RaceKind::Demo, progress);
 }
 
 sim::PadSetups playerPadSetups(Vibration vibration, const core::LivePadSetups* live) {
@@ -233,10 +252,12 @@ core::Outcome<FlowRun> prepareFlowRun(const RaceOptions& options, const std::str
   auto source = RaceSource::open(options.replay, options.vibration());   // the default race's start (a flow has no replay): its words, not its load
   if (!source.ok()) return Result::failure(source.error);
   const RaceStart& start = source.value.start();
-  auto screens = loadFlowScreens(disc, start, hudKindOf(start), clock, /*music=*/true);
+  const auto hud = raceHud(start);
+  if (!hud.ok()) return Result::failure(hud.error);
+  auto screens = loadFlowScreens(disc, start, hud.value.kind, clock, /*music=*/true);
   if (!screens.ok()) return Result::failure(screens.error);
   if (progress) progress(1.0f);
-  DemoPlanner planner(screens.value.flow.demoRamps, screens.value.flow.demoCars);   // the first demo is the selector's first pick
+  DemoPlanner planner(screens.value.flow.demoRamps, screens.value.flow.demoCars, screens.value.flow.previewCars);   // the first demo is the selector's first pick
   const DemoPlan firstPlan = planner.next();
   FlowRun run{source.value.libraryRandom(), std::move(screens.value.hudArt), screens.value.time, firstPlan, std::optional<DemoPlanner>(planner), std::move(screens.value.flow), nullptr, nullptr};
   if (screens.value.music) {

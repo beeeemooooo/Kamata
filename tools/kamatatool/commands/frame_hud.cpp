@@ -41,7 +41,7 @@ view::HudFacts ownersRace() {
 
 }  // namespace
 
-core::Outcome<ComposedFrame> composeOwnersRaceHud(const std::string& disc, std::uint32_t course, bool lit, rhi::Device& device, const render::SceneTargets& targets) {
+core::Outcome<ComposedFrame> composeOwnersRaceHud(const std::string& disc, std::uint32_t course, bool lit, const HudOverrides& overrides, rhi::Device& device, const render::SceneTargets& targets) {
   using Result = core::Outcome<ComposedFrame>;
   auto game = assets::GameFiles::open(std::filesystem::path(disc));
   if (!game.ok()) return Result::failure(game.error);
@@ -51,6 +51,11 @@ core::Outcome<ComposedFrame> composeOwnersRaceHud(const std::string& disc, std::
   if (!image.ok()) return Result::failure(image.error);
   view::HudFacts facts = ownersRace();
   facts.lit = lit;   // --hud-lit: the tunnel's lit tachometer (the other facts are the owner's frame's)
+  if (overrides.kind >= 0) facts.kind = overrides.kind;
+  if (overrides.revs >= 0) facts.revs = overrides.revs;
+  if (overrides.gear >= 0) facts.gear = overrides.gear;
+  if (overrides.shownSpeed >= 0) facts.shownSpeed = overrides.shownSpeed;
+  if (overrides.manual >= 0) facts.manual = overrides.manual;
   auto art = assets::buildHudArt(*game.value, image.value, facts.kind, course, 0);   // the owner's frame: the rank table's entry 0 (class 0, round 0)
   if (!art.ok()) return Result::failure(art.error);
   const auto layer = render::hud::buildHudLayer(facts, kOwnersRaceCars, art.value, static_cast<float>(targets.width) / static_cast<float>(targets.height));

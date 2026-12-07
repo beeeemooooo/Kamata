@@ -68,6 +68,10 @@ class FakeLive final : public LiveSettings {
     calls.push_back(on ? "rumble on" : "rumble off");
     return result("rumble");
   }
+  kamata::core::Status setExtraChaseCamera(bool on) override {
+    calls.push_back(on ? "extra chase on" : "extra chase off");
+    return result("extrachase");
+  }
 
  private:
   kamata::core::Status result(const char* name) const { return refuse == name ? kamata::core::failed("refused") : kamata::core::done(); }
@@ -180,6 +184,7 @@ void testApplyChange() {
   CHECK(applyKey("window_size", "1600x900") == Applied::Now && live.calls.back() == "size 1600x900");
   CHECK(applyKey("pad_layout", "analog") == Applied::Now && live.calls.back() == "padlayout");
   CHECK(applyKey("rumble", "false") == Applied::Now && live.calls.back() == "rumble off");
+  CHECK(applyKey("extra_chase_camera", "true") == Applied::Now && live.calls.back() == "extra chase on");   // the races loaded from now on
   CHECK(applyKey("rate", "120") == Applied::Now && live.calls.back() == "pacing 120" && pacing.rate.hertz == 120);
   const std::size_t calls = live.calls.size();
   CHECK(applyKey("rate", "uncapped") == Applied::AfterRestart && live.calls.size() == calls && !report.empty());   // uncapped is saved and takes a restart: no call

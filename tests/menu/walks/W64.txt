@@ -1,0 +1,6 @@
+# Walk W64: the Time Attack retire with the cursor moved down, through the results page and its leave (pause_game rows 5251 to 7218), K8 debt batch lane B (D1948). The oracle workload `k8-u6-g11.txt` (g8's race and card `mc-all2`, the pad table
+# running on): on the retire page the cursor moves with the pad's Down at 5900 (the game's move at 5887), the Cross at 6000 confirms (5987), so the results handler `0x26F6E0` runs every tick from the pause; the page is open from 6019 to 7218
+# (Up at 6250, Crosses at 6300, 7000 and 7200) and leaves with handler word 0x50001 at 7218.
+# The trace is the menu trace version 2 (run `k8-u6-g11`, script `local/u6_walk_runs.sh` in rrv-oracle; it lives in `race-side/`, see W8.txt). The pause word 0x1DC0150 (`padsHeld`) is the previous tick's value (the pause writes it on its last tick).
+# What it found: the hint strip (0x2C09B8) steps the whole animation table (0x2B6AC0, a call on every path), so the pause's animation entry 5 (words 0x1DABF38..4C) moves once on a tick the strip ran and the strip's entry 0 is stepped with the race side's step (`kit.stripRanThisTick()`, `hintStripTableStep`).
+trace race-side/k8-u6-g11/menu.kmtr

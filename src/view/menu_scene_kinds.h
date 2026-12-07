@@ -63,6 +63,10 @@ enum class MenuSceneKind : std::uint16_t {
   PosedGlyph = 0x0A00,        // one glyph of the menus' 3D letters (font 0) under the whole pose record (`0x2B7198`, `0x2B6EE8`): see `posed_glyph_word`
   FlatQuad = 0x0A01,          // an untextured rectangle with a colour at its top and one at its bottom (the GS packets `0x2C16B8` writes): see `flat_quad_word`
   FlatDisc = 0x0A02,          // a filled ellipse of twelve segments (`0x259B18(x, y, radius, colour)`): see `flat_disc_word`
+
+  // 0x0Bxx: the VS menu's car page (D2009, `0x2B4458`, docs/behaviour/menus/vs_state_05.md).
+  VsCar = 0x0B00,             // the page's car (`0x26A8F8`: `0x201540` on the car object `0x1DB2AB0` at the origin, painted by `0x22BE78` when the car has colours) under the camera row `0x220E10` reads: see `vs_car_word`
+  VsCarSet = 0x0B01,          // the car the page loaded (`0x274240(model, column, row)`), named while the page draws it (with a `CarPaint` of the player's colour set): see `vs_car_set_word`
 };
 
 // Word indices of the opening's requests (`IntroLayers`, `IntroSlot`).
@@ -167,6 +171,15 @@ inline constexpr std::size_t kRow = 0, kYaw = 1;
 namespace factory_car_set_word {
 inline constexpr std::size_t kRow = 0, kBodyVariant = 1;
 }  // namespace factory_car_set_word
+// The VS car page's car (`VsCar`): [0] the car table's row, which also names the camera row `0x220E10` takes (the host's `assets::vsCameraRowOfCar`), [1] the angle about y (float), [2] 1 when the car is
+// painted (`0x22BE78`: the rows below 0x12). The car stands at the origin with no turn about x or z.
+namespace vs_car_word {
+inline constexpr std::size_t kRow = 0, kYaw = 1, kPainted = 2;
+}  // namespace vs_car_word
+// The VS car page's set (`VsCarSet`): [0] the car table's row, [1] the paint's column and [2] its row (the load's second and third arguments). The paint is the tick's `CarPaint` (the player's colour set).
+namespace vs_car_set_word {
+inline constexpr std::size_t kRow = 0, kPaintColumn = 1, kPaintRow = 2;
+}  // namespace vs_car_set_word
 // A posed glyph (`PosedGlyph`): [0] the glyph (its character less 0x21), [1] the colour word (red low, the alpha byte high, 0x80 opaque), [2] x and [3] y of the pose (floats, the 640 by 448 composition), [4] the scale,
 // [5] the turn about x (radians) and [6] the lift's z (floats): a vertex (x, y squeezed, 0) is moved by (0, 0, lift), turned about x and squeezed, then scaled and placed (docs/status/k8/u5.md 11).
 namespace posed_glyph_word {

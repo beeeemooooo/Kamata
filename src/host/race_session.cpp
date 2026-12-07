@@ -15,10 +15,12 @@
 namespace kamata::host {
 
 RaceSession::RaceSession(const SessionSetup& setup, std::unique_ptr<sim::SimData> data, sim::ViewData view)
-    : state_(std::make_unique<sim::SimState>()), data_(std::move(data)), view_(std::move(view)), run_(sim::makeViewRun(view_, {.cycleCameraModes = setup.debugCameraCycle, .rearMirror = setup.view.rearMirror})), setup_(setup), adapter_(makeAdapter()) {}
+    : state_(std::make_unique<sim::SimState>()), data_(std::move(data)), view_(std::move(view)), run_(sim::makeViewRun(view_, {.cycleCameraModes = setup.debugCameraCycle, .extraChaseCycle = setup.extraChaseCamera, .rearMirror = setup.view.rearMirror})), setup_(setup), adapter_(makeAdapter()) {}
 
-RaceSession::ResultsFacts RaceSession::resultsFacts() const {
-  const sim::Race& race = state_->race;
+RaceSession::ResultsFacts RaceSession::resultsFacts() const { return resultsFactsOf(*state_, setup_.config); }
+
+RaceSession::ResultsFacts RaceSession::resultsFactsOf(const sim::SimState& state, const sim::RaceConfig& config) {
+  const sim::Race& race = state.race;
   ResultsFacts facts;
   facts.raceMode = static_cast<std::uint32_t>(race.raceMode);
   facts.lapCount = static_cast<std::uint32_t>(race.lapThreshold);
@@ -27,13 +29,20 @@ RaceSession::ResultsFacts RaceSession::resultsFacts() const {
   facts.finishLap = static_cast<std::uint32_t>(race.finishLap[0]);
   facts.raceTime = static_cast<std::uint32_t>(race.lapSums[0]);
   facts.direction = race.reverse;
-  facts.course = static_cast<std::uint32_t>(setup_.config.surfaceWord);
+  facts.course = static_cast<std::uint32_t>(config.surfaceWord);
   for (std::size_t lap = 0; lap < facts.lapTimes.size(); ++lap) facts.lapTimes[lap] = static_cast<std::uint32_t>(race.lapMilliseconds[lap]);
-  facts.classWord = static_cast<std::uint32_t>(setup_.config.classWord);
+  facts.classWord = static_cast<std::uint32_t>(config.classWord);
   facts.padsHeld = race.padsHeld;
+  facts.distance = static_cast<std::uint32_t>(race.finishKey[0]);
+  facts.secondFinishLap = static_cast<std::uint32_t>(race.finishLap[1]);
+  facts.winner = sim::raceModeOf(race) == core::RaceMode::TwoPlayers ? static_cast<std::uint32_t>(sim::twoPlayerWinner(race)) : 0u;   // as `overlayFacts`: the rule's one home (D1096)
+  for (std::size_t k = 0; k < facts.sectorsRun.size(); ++k) {
+    facts.sectorsRun[k] = static_cast<std::uint32_t>(race.bestLapSections[k]);
+    facts.sectorsShown[k] = static_cast<std::uint32_t>(race.bestSectionSpans[k]);
+  }
   const std::uint32_t ref = race.playerList[0];   // 0: no first player
-  if (ref != 0 && sim::poolIndexOfRef(ref) < state_->cars.size()) {
-    const sim::Car& car = state_->cars[sim::poolIndexOfRef(ref)];
+  if (ref != 0 && sim::poolIndexOfRef(ref) < state.cars.size()) {
+    const sim::Car& car = state.cars[sim::poolIndexOfRef(ref)];
     facts.playerTravelled = static_cast<std::uint32_t>(car.travelled);
     facts.playerLap = static_cast<std::uint32_t>(car.lap);
   }
@@ -70,6 +79,7 @@ ViewAdapter RaceSession::makeAdapter() const {
                                       .sceneCut = setup_.sceneCut,
                                       .scales = CameraScales{view_.camera.projectionYScale},
                                       .hudKind = setup_.hudKind,
+                                      .playerCars = setup_.playerCars,
                                       .billboard = view_.draw.billboard,
                                       .glow = view_.draw.glow,
                                       .scenery = view_.scenery,
@@ -102,7 +112,7 @@ core::Outcome<std::unique_ptr<RaceSession>> RaceSession::start(const SessionSetu
 core::Status RaceSession::restart() {
   ++setup_.sceneCut;
   state_ = std::make_unique<sim::SimState>();
-  run_ = sim::makeViewRun(view_, {.cycleCameraModes = setup_.debugCameraCycle, .rearMirror = setup_.view.rearMirror});
+  run_ = sim::makeViewRun(view_, {.cycleCameraModes = setup_.debugCameraCycle, .extraChaseCycle = setup_.extraChaseCamera, .rearMirror = setup_.view.rearMirror});
   replay_ = {};
   finished_ = false;
   events_.clear();
@@ -199,9 +209,14 @@ core::Outcome<TickHashes> RaceSession::stepReplay(const sim::TickInput& input) {
 
 core::Outcome<bool> RaceSession::stepDemo(const sim::TickInput& input, bool start) {
   bool over = false;
-  const core::Status made = runTick([&] { over = sim::stepDemoRaceTick(*state_, *data_, view_, run_, setup_.setups, input, events_, start); });
+  const sim::DemoClockMode mode = isPreview() ? sim::DemoClockMode::Preview : sim::DemoClockMode::Attract;
+  const core::Status made = runTick([&] { over = sim::stepDemoRaceTick(*state_, *data_, view_, run_, setup_.setups, input, events_, start, mode); });
   if (!made.ok()) return core::Outcome<bool>::failure(made.error);
   return core::Outcome<bool>::success(over);
 }
+
+bool RaceSession::isPreview() const { return setup_.config.mode == core::RaceMode::Demo && setup_.config.classWord == kPreviewClassWord; }
+
+void RaceSession::endPreview() { sim::beginDemoFadeOut(run_.clock); }
 
 }  // namespace kamata::host

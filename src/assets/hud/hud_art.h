@@ -60,6 +60,10 @@ struct HudArt {
   std::array<std::int32_t, kRevBandWords> revBands{};   // the two-player tachometer's red zones (read for every kind; only the kind 0x1B uses them)
   HudSignPanel signPanel;       // the panel behind a sign
   HudMapMarkerRow mapMarkers;   // where the map's car markers go (the map of the course this art was built for)
+  std::vector<std::uint32_t> colours;   // the colour table's words by the id the HUD's calls name (`0x258048`: byte 0 red, then green, blue, alpha with 0x80 opaque); `kHudColourWords` of them
 };
+
+// The colour table's size: every id the game's code passes is one byte (archive entry 510 holds 256 words).
+constexpr std::size_t kHudColourWords = 0x100;
 
 }  // namespace kamata::assets

@@ -1,5 +1,5 @@
 #pragma once
-// Screen VS11, VS: player 2 confirm step (docs/behaviour/menus/vs_state_11.md): a stub until its function is ported (K8 U0d).
+// Screen VS11, VS: player 2 gearbox page, 0x2B5AF8(1) (docs/behaviour/menus/vs_state_11.md).
 #include "ui/menu/machine/menu_screen.h"
 
 namespace kamata::ui::menu {

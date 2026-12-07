@@ -31,6 +31,7 @@ namespace kamata::host {
 // The anchor memory's screen keys of the race-side screens, which share one conversion (none of them is up while another is): not dispatcher screens, so outside the (group, screen) keys.
 inline constexpr std::uint32_t kLayerKeyPause = 0x00FF0025, kLayerKeyResults = 0x00FF0026, kLayerKeyReplayOverlay = 0x00FF0027;
 inline constexpr std::uint32_t kLayerKeyEnding = 0x00FF0028;   // K8: the ending's handlers (not dispatcher screens either), on the menus' own conversion
+inline constexpr std::uint32_t kLayerKeyMusicRoom = 0x00FF0029;   // the music player's overlay over its preview race, on the race-side conversion
 
 // The files of `loaded` whose pictures are in the chip's memory: all of them when the deferred ones (first entry, count) are `sent`, else without those (the page-scoped rule `MenuLayers` applies).
 std::vector<std::uint32_t> residentFiles(const std::vector<std::uint32_t>& loaded, const std::array<std::uint32_t, 2>& deferred, bool sent);
@@ -63,8 +64,9 @@ class MenuLayers {
   // The round models' meshes (`assets::MenuModels`, entry 764): the class and round screen's ring and dots.
   void useModels(const assets::MenuModels& models);
   // The race-side screens' helpers (K8 R6): the race table's and the race sheet's pictures by the common file's packet (the art's sources that are section `packet + 2` of `commonEntry`), the helpers' number
-  // tables, and the race's 3D letters (`letters`, the HUD's mesh font of the common file; null: the letters are not drawn). Only the race's pause conversion is given it.
-  void useRace(const assets::MenuRaceTables& tables, std::uint32_t commonEntry, const assets::HudMeshFont* letters);
+  // tables, and the race's 3D letters (`letters`, the HUD's mesh font of the common file; null: the letters are not drawn). Only the race's pause conversion is given it. The music player's box rows take their
+  // pictures by the file of `playerFiles` that writes them (the art's sources that are those entries), for the packet writer `0x258350`'s batches.
+  void useRace(const assets::MenuRaceTables& tables, std::uint32_t commonEntry, const assets::MenuRaceRelease::PlayerFiles& playerFiles, const assets::HudMeshFont* letters);
   // The menus' own conversion (K8 U6): the title plates the box `0x252CC0` shows over the menus (the course card's "<sponsor> GrandPrix"), without the race-side drawing (`useRace` switches that on).
   void usePlates();
   // K8 U6: the menus' own pages send the slots of `0x1E30798` (the course pictures, the times of day, the course lists' pictures and washes), which the menus' loader fills with the sections of the backdrops' entry
@@ -121,6 +123,16 @@ class MenuLayers {
   std::array<std::uint32_t, 4> sendScreens_{};
   bool deferredSent_ = false;           // the screen last observed is one of `sendScreens_`: the deferred files are in the chip's memory
   std::vector<std::uint32_t> shown_;    // the files the sprites' pictures were last made from
+  assets::MenuRelease::SendTable sendTable_{};   // the packet writer `0x258350(n)`'s files
+  std::array<std::uint32_t, 2> sendLoads_{};     // the loads that copy their files over the table's slots (`sendTableOf`)
+  std::vector<std::uint32_t> sent_;     // the files the pages sent again since the last load, in the order sent: their pictures are the chip's last
 };
+
+// The send table while `loaded` (in load order) is in memory: its slots name the files of the latest of `sendLoads` loaded (`MenuRelease::sendLoads`: the options' 799, the VS menu's 887), else `table`'s own.
+assets::MenuRelease::SendTable sendTableOf(const std::vector<std::uint32_t>& loaded, assets::MenuRelease::SendTable table, const std::array<std::uint32_t, 2>& sendLoads);
+// The files a frame's packet writer `0x258350(n)` sends again, in call order (a slot outside the table is not one; none without a table).
+std::vector<std::uint32_t> filesSentBy(const view::MenuCallFrame& frame, const assets::MenuRelease::SendTable& table);
+// `files` with each of `sent` moved to the end in turn (the order is the order the pictures reached the chip); a file not among them is skipped.
+std::vector<std::uint32_t> sentLast(std::vector<std::uint32_t> files, const std::vector<std::uint32_t>& sent);
 
 }  // namespace kamata::host

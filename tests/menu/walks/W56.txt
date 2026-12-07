@@ -1,0 +1,6 @@
+# Walk W56: the Time Attack's results with the password panel held open and the confirm's decision, K8 debt batch lane B (D1948 2). As W32 (run `k8-u6-g6`) but the pad holds L1 + R1 (host 0x0C00) from 5300 and R1 + Square (0x8800)
+# from 5510: the password panel's `held & 0x88`), the name entry and the choice as W32, and the confirm's decision (Cross at 5930, a short hold: the tick table ends at 6000) leaves the screen.
+# The trace is the menu trace version 2 over ticks 4900 to 6400 (run `k8-u6-g7`, workload `k8-u6-g7.txt` in rrv-oracle; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-g7/menu.kmtr
+
+# Every screen's rows are in W56.d/<screen>.txt (rows only).

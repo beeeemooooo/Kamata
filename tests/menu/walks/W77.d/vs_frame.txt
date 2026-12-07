@@ -1,0 +1,11 @@
+# P1 (frame lane): vs_entry, vs_state_00..03, 12, 13 rows of W77.
+row vs_entry 1111 1130
+row vs_state_00 1131 1131
+row vs_state_01 1132 1200
+row vs_state_02 1201 1281
+row vs_state_03 1282 1371
+row vs_state_12 1851 1851
+row vs_entry_leave 1852 1852
+polls 2222F4
+library-sound 29A608 29A610
+row vs_entry_race 1853 1943

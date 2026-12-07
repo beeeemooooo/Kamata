@@ -62,8 +62,11 @@ struct MenuArt {
   // The race-side screens' sprites (K8 R6, MENU_ART.md 11): the rows of the table `HudRelease::signPanelRows` (`0x25B868`, `0x25B028`), resolved like `sprites` (every source that writes the cell and its
   // palette), and the sheet of the scrolling text and the digits (`MenuRaceRelease::sheetRegister`: the rectangle from its corner, as one more record).
   std::vector<MenuSprite> raceSprites;
-  // The HUD rows of the results' boxes (`MenuRaceRelease::resultBoxRows`), in order: their records follow the table's rows in `raceSprites` (the last `raceResultBoxRows.size()` entries).
+  // The HUD rows of the results' boxes (`MenuRaceRelease::resultBoxRows`), in order: their records follow the table's rows in `raceSprites`, and the player's rows (`racePlayerRows`) follow them
+  // (`raceSprites`: the table's rows, the results', the player's).
   std::vector<std::uint32_t> raceResultBoxRows;
+  // K8 music player: the HUD rows of the player's boxes and tiles (`MenuRaceRelease::playerFiles`), in order: their records follow the results' rows in `raceSprites` (the last `racePlayerRows.size()` entries).
+  std::vector<std::uint32_t> racePlayerRows;
   MenuSprite raceSheet;
   // The row of the HUD's sprite table the race-side pages' box `0x252CC0` draws (K8 R7, `MenuRaceRelease::boxRow`: the title over the class line; no record, width 0, when the release names none) and its picture in
   // each title plate the race's loader may load into it (`boxPlateFirst + k`: an index of `sheets`, -1 for a plate that does not write the row's cell). The menus' own sources are not searched: the race loads one plate.

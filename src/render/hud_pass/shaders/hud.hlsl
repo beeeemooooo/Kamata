@@ -16,7 +16,8 @@ struct GpuQuad {
     uint texture;
     float4 colour;
     uint filter;
-    float pad0, pad1, pad2;
+    float alphaRef;   // Layer2d version 7: pixels whose alpha (in the chip's steps, 0x80 opaque) exceeds it are discarded; negative, no test
+    float pad1, pad2;
 };
 
 cbuffer Root : register(b0) {
@@ -44,6 +45,7 @@ struct VsOut {
     nointerpolation float4 colour : COLOR0;
     nointerpolation uint texture : TEXTURE0;
     nointerpolation uint filter : FILTER0;
+    nointerpolation float alphaRef : ALPHAREF0;
 };
 
 // The layer's space (its width by 448) to the clip space of the layer target, which is the layer's own picture (a whole multiple of the space's size, rounded up in width: the pass draws the
@@ -70,6 +72,7 @@ VsOut main_vs(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
     o.colour = q.colour;
     o.texture = q.texture;
     o.filter = q.filter;
+    o.alphaRef = q.alphaRef;
     return o;
 }
 
@@ -80,6 +83,8 @@ float4 main_ps(VsOut i) : SV_Target0
         Texture2D<float4> sheet = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE + i.texture));
         colour *= (i.filter == HUDPASS_FILTER_POINT) ? sheet.SampleLevel(gPointClamp, i.uv, 0) : sheet.SampleLevel(gLinearClamp, i.uv, 0);   // one mip, and no derivative in a branch
     }
+    // The chip's alpha test, "at most the reference", failing pixels discarded (Layer2d version 7): the alpha in the chip's steps.
+    if (i.alphaRef >= 0.0 && round(colour.a * 128.0) > i.alphaRef) discard;
     return colour;
 }
 
@@ -138,6 +143,18 @@ float4 main_ps_triangle_scale(TriOut i) : SV_Target0
 {
     const float a = saturate(main_ps_triangle(i).a);
     return float4(a, a, a, 0.0);
+}
+
+// Blend2d::AddColour (layer version 7): colour + under with the alpha not in the blend (the chip's fixed factor of one); the colour (texture times the quad's) goes out as it is and the pipeline's
+// blend is one, one on the colour channels with the alpha channel left as it was.
+float4 main_ps_add(VsOut i) : SV_Target0
+{
+    return float4(main_ps(i).rgb, 0.0);
+}
+
+float4 main_ps_triangle_add(TriOut i) : SV_Target0
+{
+    return float4(main_ps_triangle(i).rgb, 0.0);
 }
 
 // The layer's picture to the HUD target (hud_scale.h): the picture (set entry 0) is the layer drawn at a whole multiple k of its grid, shown at the target's height with the width the layer's

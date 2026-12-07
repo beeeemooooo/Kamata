@@ -56,6 +56,11 @@ view::CameraFacts cameraOf(const view::MenuSceneRequest& request, const MenuScen
   return menuCamera(real(request.words[cam::kYaw]), real(request.words[cam::kPitch]), {real(request.words[cam::kX]), real(request.words[cam::kY]), real(request.words[cam::kZ]), 1.0f}, look, cut);
 }
 
+// D2009: the VS car page's camera, the row of the executable `0x220E10` reads (`0x220C88`): the angles about x, y and z at +0, +4 and +8 and the eye at +0x10 (the camera block's layout, as `cameraOf`'s words).
+view::CameraFacts vsCameraOf(const assets::VsCameraRow& row, const MenuSceneLook& look, std::uint32_t cut) {
+  return menuCamera(row.yaw, row.pitch, {row.eye[0], row.eye[1], row.eye[2], 1.0f}, look, cut);
+}
+
 }  // namespace
 
 view::CameraFacts menuCamera(float yaw, float pitch, const core::Vec4& eye, const MenuSceneLook& look, std::uint32_t cut) {
@@ -136,7 +141,32 @@ std::optional<MenuCarPlan> menuTurntablePlan(const view::MenuCallFrame& frame) {
   return std::nullopt;
 }
 
+namespace {
+
+// D2009: the VS car page's set (`VsCarSet`): its one car by row, the paint's column as the body variant for a painted car (the game forces column and row to 0 for a model above 11: `0x274240`), the tick's paint.
+std::optional<MenuCarPlan> vsCarPlan(const view::MenuCallFrame& frame) {
+  for (const view::MenuSceneRequest& request : frame.scenes) {
+    if (request.kind != view::kindOf(view::MenuSceneKind::VsCarSet)) continue;
+    namespace vs = view::vs_car_set_word;
+    // The page makes `VsCar` and `VsCarSet` in the same tick, so a set without its car is not seen; if it comes, the car is taken as one with no colours: the body variant 0 (stated here, not by a default).
+    bool painted = false;
+    for (const view::MenuSceneRequest& car : frame.scenes) {
+      if (car.kind == view::kindOf(view::MenuSceneKind::VsCar)) painted = car.words[view::vs_car_word::kPainted] != 0;
+    }
+    MenuCarPlan plan;
+    plan.rows = {request.words[vs::kRow]};
+    plan.bodyVariants = {painted ? static_cast<std::int32_t>(request.words[vs::kPaintColumn]) : 0};
+    plan.colours = paintOf(frame);
+    plan.singleCar = true;   // the old paint's set stands in while a new one is built, as on the factory's page
+    return plan;
+  }
+  return std::nullopt;
+}
+
+}  // namespace
+
 std::optional<MenuCarPlan> menuCarPlan(const view::MenuCallFrame& frame) {
+  if (std::optional<MenuCarPlan> vs = vsCarPlan(frame)) return vs;
   for (const view::MenuSceneRequest& request : frame.scenes) {   // K8 U5: the factory's car page names one car, with its body variant (D1946)
     if (request.kind != view::kindOf(view::MenuSceneKind::FactoryCarSet)) continue;
     namespace factory = view::factory_car_set_word;
@@ -144,7 +174,7 @@ std::optional<MenuCarPlan> menuCarPlan(const view::MenuCallFrame& frame) {
     plan.rows = {request.words[factory::kRow]};
     plan.bodyVariants = {static_cast<std::int32_t>(request.words[factory::kBodyVariant])};
     plan.colours = paintOf(frame);
-    plan.factory = true;
+    plan.singleCar = true;
     return plan;
   }
   for (const view::MenuSceneRequest& request : frame.scenes) {
@@ -168,10 +198,10 @@ std::optional<MenuCarPlan> menuCarPlan(const view::MenuCallFrame& frame) {
 }
 
 bool menuSameCars(const MenuCarPlan& a, const MenuCarPlan& b) {
-  return a.rows == b.rows && a.courseGroup == b.courseGroup && a.colours == b.colours && a.turntable == b.turntable && a.bodyVariants == b.bodyVariants && a.factory == b.factory;
+  return a.rows == b.rows && a.courseGroup == b.courseGroup && a.colours == b.colours && a.turntable == b.turntable && a.bodyVariants == b.bodyVariants && a.singleCar == b.singleCar;
 }
 
-bool menuSameFactoryCar(const MenuCarPlan& a, const MenuCarPlan& b) { return a.factory && b.factory && a.rows == b.rows; }
+bool menuSameFactoryCar(const MenuCarPlan& a, const MenuCarPlan& b) { return a.singleCar && b.singleCar && a.rows == b.rows; }
 
 bool menuPlanCovers(const MenuCarPlan& have, const MenuCarPlan& want) {
   return menuSameCars(have, want) && std::includes(have.engines.begin(), have.engines.end(), want.engines.begin(), want.engines.end()) &&
@@ -336,14 +366,26 @@ std::optional<std::size_t> menuEnginePageSlot(const view::MenuCallFrame& frame, 
   return slot;
 }
 
+std::optional<std::uint32_t> menuMissingVsCamera(const view::MenuCallFrame& frame, const MenuSceneLook& look) {
+  std::optional<std::uint32_t> missing;
+  for (const view::MenuSceneRequest& request : frame.scenes) {
+    if (request.kind == view::kindOf(view::MenuSceneKind::CarCamera)) return std::nullopt;
+    if (request.kind == view::kindOf(view::MenuSceneKind::VsCar) && assets::vsCameraRowOfCar(look.vsCameras, request.words[view::vs_car_word::kRow]) == nullptr) missing = request.words[view::vs_car_word::kRow];
+  }
+  return missing;
+}
+
 bool menuViewFacts(const view::MenuCallFrame& frame, const MenuSceneLook& look, std::span<const MenuCarShape> shapes, std::uint32_t cut, view::ViewFacts& facts) {
   const view::MenuSceneRequest* camera = nullptr;
+  const view::MenuSceneRequest* vsCar = nullptr;
   for (const view::MenuSceneRequest& request : frame.scenes) {
     if (request.kind == view::kindOf(view::MenuSceneKind::CarCamera)) camera = &request;
+    if (request.kind == view::kindOf(view::MenuSceneKind::VsCar)) vsCar = &request;
   }
-  if (camera == nullptr) return false;
+  const assets::VsCameraRow* vsRow = vsCar != nullptr ? assets::vsCameraRowOfCar(look.vsCameras, vsCar->words[view::vs_car_word::kRow]) : nullptr;
+  if (camera == nullptr && vsRow == nullptr) return false;
   facts = {};
-  facts.camera = cameraOf(*camera, look, cut);
+  facts.camera = camera != nullptr ? cameraOf(*camera, look, cut) : vsCameraOf(*vsRow, look, cut);
   facts.sceneCut = cut;
   facts.carCount = static_cast<std::uint8_t>(shapes.size() < view::kMaxCars ? shapes.size() : view::kMaxCars);
   for (std::size_t slot = 0; slot < facts.carCount; ++slot) {
@@ -372,6 +414,8 @@ bool menuViewFacts(const view::MenuCallFrame& frame, const MenuSceneLook& look, 
     facts.cars[0] = menuCarAt(real(request.words[view::factory_car_word::kYaw]), {0.0f, kFactoryCarY, kFactoryCarZ, 1.0f}, shapes[0], look.sceneLight, cut);
     break;
   }
+  // D2009: the VS car page (`0x26A8F8`): the set's one car at the origin turned about y by the page's angle, lit by the list's set (the page calls `0x266650`).
+  if (vsCar != nullptr && facts.carCount > 0) facts.cars[0] = menuCarAt(real(vsCar->words[view::vs_car_word::kYaw]), {0.0f, 0.0f, 0.0f, 1.0f}, shapes[0], look.carLight, cut);
   // The engine page (`0x268BD8`): one car, the list's car at the page's place, on the platform at z = -1800 (the immediate 0xC4E10000 the page stores in the car object's +8), its height and angle the page's two floats.
   if (const std::optional<std::size_t> slot = menuEnginePageSlot(frame, shapes)) {
     for (const view::MenuSceneRequest& request : frame.scenes) {

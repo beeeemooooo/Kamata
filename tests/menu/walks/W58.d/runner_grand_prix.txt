@@ -1,0 +1,4 @@
+# The Grand Prix runner on the EXTRA row with the progress below the chosen round: the refusal cue (see W58.txt).
+record on
+polls 2222F4
+row runner_grand_prix 2032 3950

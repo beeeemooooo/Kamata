@@ -44,6 +44,10 @@ struct ViewRun {
   // the view from the car and the chase camera. It is in no `SimState` member and in no replay file, but it is not free of the state hash: the camera mode it selects changes the cars' particle permission (`grantParticles`,
   // the game's own rule: the viewer is handed to the car pass in every mode but the view from the car), which the next update reads. A race recorded with it would not reproduce without it, so the host never records one.
   bool cycleCameraModes = false;
+  // The extra chase camera (OURS, the player's setting `extra_chase_camera`; set once by `makeViewRun`, never a per-tick input): the view button goes from the view from the car to the chase camera, then to the chase camera
+  // framed farther back (`RaceCameraModeState::extraChase`), then back (`ViewButtonRule::ExtraChaseCycle`). Not in `SimState`, but not free of the state hash either (the extra framing moves the eye, and the cars' cull and particle
+  // permission follow the eye): a race played with it replays the same only with it, so the recording keeps it (the race start block's word 72, docs/formats/REPLAY.md 2.6). The debug cycle wins over it.
+  bool extraChaseCycle = false;
   // The one-player race's rear mirror (ours to switch on: the game's option word 0x333B34 has no writer; the developer's --rear-mirror; PARKED, not for the launch: docs/status/k8/rear-mirror.md): a second, small view behind the car while the
   // view from the car is on (hasMirrorView), in second. PARKED (docs/status/k8/rear-mirror.md): its pass writes only its own camera and selection (no particle permission, no trails' bank 1), so the state is the same with it or without.
   bool rearMirror = false;
@@ -70,12 +74,14 @@ struct ViewRun {
 // race makes its `ViewRun` with this (`host::RaceSession`).
 struct ViewRunOptions {
   bool cycleCameraModes = false;   // `ViewRun::cycleCameraModes`: the host's debug option of the race, false for every race a replay file or the game's own rules run
+  bool extraChaseCycle = false;    // `ViewRun::extraChaseCycle`: the player's extra chase camera, from the race's start (a replay file's says whether its race had it)
   bool rearMirror = false;         // `ViewRun::rearMirror`: the developer's --rear-mirror (parked)
 };
 
 inline ViewRun makeViewRun(const ViewData& view, const ViewRunOptions& options) {
   ViewRun run;
   run.cycleCameraModes = options.cycleCameraModes;
+  run.extraChaseCycle = options.extraChaseCycle;
   run.rearMirror = options.rearMirror;
   run.demo.freeTrack.driftStep = view.camera.freeTrack.driftStepAtLoad;
   run.modes = makeRaceCameraModeState(view.camera.modes);

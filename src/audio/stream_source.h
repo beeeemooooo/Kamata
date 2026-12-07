@@ -57,6 +57,11 @@ inline constexpr std::size_t kStreamReadAheadBytes = 64 * 1024;
 // is not a stream of that many channels. The feed keeps `reader`.
 std::unique_ptr<StreamFeed> openStreamedEntry(std::shared_ptr<StreamEntryReader> reader, std::uint32_t entry, std::uint32_t channels, std::size_t readAheadBytes = kStreamReadAheadBytes);
 
+// The same over the bytes [`offset`, `offset + bytes`) of entry `entry` (a clip that lies inside a bigger entry, such as the music player's DJ package), cut at the entry's end. Null as above, or when the range
+// starts past the entry's end. The feed keeps `reader` and reads through it on the same thread, so it shares the reader's owner.
+std::unique_ptr<StreamFeed> openStreamedRange(std::shared_ptr<StreamEntryReader> reader, std::uint32_t entry, std::uint64_t offset, std::uint64_t bytes, std::uint32_t channels,
+                                              std::size_t readAheadBytes = kStreamReadAheadBytes);
+
 // A feed over the bytes of a stream entry held whole, decoded block by block as the player asks. Null when the bytes are not a stream of that many channels (or there are none). The bytes are shared, not
 // copied: a source that holds an entry opens a feed over it as often as it is played, with no copy of the entry (K4 I).
 std::unique_ptr<StreamFeed> openDecodedStream(std::shared_ptr<const std::vector<std::uint8_t>> bytes, std::uint32_t channels);

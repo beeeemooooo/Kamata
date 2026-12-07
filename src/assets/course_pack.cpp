@@ -202,6 +202,24 @@ core::Outcome<CoursePackSections> splitCoursePack(std::span<const std::uint8_t> 
   return Result::success(sections);
 }
 
+core::Outcome<CourseClassRow> CoursePack::classRowAt(std::size_t direction, std::int32_t row) const {
+  using Result = core::Outcome<CourseClassRow>;
+  if (direction >= kCourseDirections || row < 0) return Result::failure("the class row " + std::to_string(row) + " of direction " + std::to_string(direction) + " is no address of the pack");
+  const std::size_t flat = direction * kCourseClassRows + static_cast<std::size_t>(row);
+  constexpr std::size_t rowsOfSection4 = kCourseDirections * kCourseClassRows;
+  if (flat < rowsOfSection4) return Result::success(classRows[flat / kCourseClassRows][flat % kCourseClassRows]);
+  const std::size_t at = (flat - rowsOfSection4) * kClassRowBytes;  // section 5 follows section 4
+  if (at + kClassRowBytes > drawPacket.size())
+    return Result::failure("the class row " + std::to_string(row) + " of direction " + std::to_string(direction) + " is past section 5 (" + std::to_string(drawPacket.size()) + " bytes)");
+  CourseClassRow out{};
+  for (std::size_t i = 0; i < out.size(); ++i) {
+    const std::size_t b = at + i * 4;
+    out[i] = static_cast<std::uint32_t>(drawPacket[b]) | static_cast<std::uint32_t>(drawPacket[b + 1]) << 8 | static_cast<std::uint32_t>(drawPacket[b + 2]) << 16 |
+             static_cast<std::uint32_t>(drawPacket[b + 3]) << 24;
+  }
+  return Result::success(out);
+}
+
 core::Outcome<CoursePack> parseCoursePack(const CoursePackSections& sections, std::uint32_t group) {
   using Result = core::Outcome<CoursePack>;
   CoursePack out;

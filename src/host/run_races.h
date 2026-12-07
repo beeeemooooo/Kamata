@@ -48,6 +48,13 @@ class RunRaces {
   // The game's one music word of the run (music_word.h): the composition root's, given to the player stage and to the pause (`FlowParts::music`).
   MusicWord& musicWord() { return music_; }
 
+  // The player's extra chase camera for the races the player stage loads from now on (`PlayerStage::useExtraChaseCamera`); false before `handToPlayers` (the loop's own race keeps its start).
+  bool useExtraChaseCamera(bool on) {
+    if (!players_) return false;
+    players_->useExtraChaseCamera(on);
+    return true;
+  }
+
   // The race the loop steps (`stepOwn`), or none in a flow run.
   RaceStage* loopRace() { return players_ ? nullptr : own_.get(); }
 

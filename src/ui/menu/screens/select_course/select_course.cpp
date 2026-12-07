@@ -37,8 +37,8 @@ constexpr Site kCaptionWidth = 0x265F74, kCaptionText = 0x265F9C;
 constexpr Site kLettersGauge = 0x265FD8, kLettersSave = 0x26601C, kLettersEase = 0x266038, kLettersFade = 0x266058, kLettersScene = 0x266070, kLettersRestore = 0x26607C;
 constexpr Site kNameSave = 0x2660D8, kNameEaseA = 0x2660F4, kNameFade = 0x266114, kNameEaseB = 0x266130, kNameScene = 0x266198, kNameRestore = 0x2661A4;
 constexpr Site kLeaveGauge = 0x2661D8, kLeavePacket = 0x2661F4;
-constexpr Site kMusicFadeStop = 0x26629C, kMusicPair = 0x2662A4, kLights = 0x2662AC;
-constexpr Site kInfoScene = 0x26644C, kEndPacket = 0x266458, kMusicFadeStopHead = 0x266294;
+constexpr Site kMusicGo = 0x26629C, kMusicPair = 0x2662A4, kLights = 0x2662AC;
+constexpr Site kInfoScene = 0x26644C, kEndPacket = 0x266458, kPairStop = 0x266294;
 // 0x24EA68, the music choice.
 constexpr Site kMusicNav = 0x24EAB0, kMusicCueUp = 0x24EAF0, kMusicCueDown = 0x24EB24, kMusicRandom = 0x24EB44;
 // 0x24E5C0, its caption.
@@ -262,7 +262,7 @@ void courseCamera(MenuKit& kit, const CourseCard& card, int direction) {
 void control(MenuKit& kit, CourseCard& card) {
   std::uint32_t& timer20 = kit.word(word::kTimer20);
   std::uint32_t& subMode = kit.word(word::kSubMode);
-  if (timer20 == 0x3D8) kit.sound(kFadeStopHead, SoundFn::MusicFadeStop, {});
+  if (timer20 == 0x3D8) kit.sound(kFadeStopHead, SoundFn::MusicGo, {});
   if (asInt(timer20) < 0x7FFFFFFF) timer20 += 1;   // plus the frame-skip word `0x334DF4`, which is 0 in a run at full speed
   if (subMode == 0) {
     subMode = 1;
@@ -412,8 +412,8 @@ void drawCardLetters(MenuKit& kit, const CourseCard& card, int c, int round) {
 // The tick the card's reading time ends: the music's fade, the scene's lights, the first camera of the scene, and the track the mode and course choose.
 void startCardCourse(MenuKit& kit, CourseCard& card, int round) {
   if (kit.word(word::kTimer20) < kShortMusicLimit) {
-    kit.sound(kMusicFadeStopHead, SoundFn::Fn2A0558, {});
-    kit.sound(kMusicFadeStop, SoundFn::MusicFadeStop, {});
+    kit.sound(kPairStop, SoundFn::Fn2A0558, {});
+    kit.sound(kMusicGo, SoundFn::MusicGo, {});
   }
   kit.sound(kMusicPair, SoundFn::MusicPair, {1});
   runner::sceneWords(kit, kSceneCourseLights, kLights, {});

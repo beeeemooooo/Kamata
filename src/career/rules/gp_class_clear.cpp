@@ -84,4 +84,23 @@ void advanceProgress(Record& record) {
   if (record.gp_progress == 1 || (record.gp_progress == 5 && record.difficulty == 2)) record.gp_milestones = static_cast<std::int8_t>(record.gp_milestones + 1);
 }
 
+ClassClearPlan clearClass(Record& record, int grand_prix_class, const RoundPlaces& places, bool retried) {
+  ClassClearPlan plan;
+  plan.grand_prix_class = grand_prix_class;
+  plan.difficulty = record.difficulty;
+  recordClassWin(record, grand_prix_class, places, retried);
+  plan.new_car = claimNewCar(record, grand_prix_class);
+  plan.progress_class = grand_prix_class == record.gp_progress;
+  if (!plan.progress_class) return plan;
+  if (grand_prix_class == 0) {
+    plan.opens = ClassOpens::FirstClass;
+  } else {
+    unlockCoursesOfClass(record, grand_prix_class);
+    plan.opens = grand_prix_class < 4 ? ClassOpens::Middle : grand_prix_class == 4 ? ClassOpens::Fourth : ClassOpens::Nothing;
+  }
+  plan.chances = chancesOfClass(grand_prix_class, places, retried);
+  advanceProgress(record);
+  return plan;
+}
+
 }  // namespace kamata::career

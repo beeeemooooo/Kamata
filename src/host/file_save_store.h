@@ -26,6 +26,10 @@ class FileSaveStore final : public career::SaveStore {
   // The file's icon flag; an unreadable file answers 0 (the first set): `save` refuses that file, so the slot save ends unported after its icon calls.
   std::uint8_t iconSetFlag() const override;
 
+  // The empty folder (D1642) is a good file with no entry: it is there when the file is (a file that cannot be read counts, it holds the player's other entries). `createFolder` writes that file when there is none.
+  bool hasFolder() const override;
+  core::Status createFolder() override;
+
   // Replaces every entry at once (an import; the shell asks the player first): the same write rules as `save`.
   core::Status replaceAll(const Careers& careers);
 
@@ -51,6 +55,7 @@ class FileSaveStore final : public career::SaveStore {
   core::Status write(const Current& current, const Careers& next);
 
   std::string path_;
+  bool saidFolderRefused_ = false;   // the refusal of `createFolder` is written to the log once (D2040)
 };
 
 }  // namespace kamata::host

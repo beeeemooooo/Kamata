@@ -136,7 +136,7 @@ void createQuestion(MenuKit& kit, Local& local, bool& unported) {
     return;
   }
   if (local.step != 1) return;
-  const int answer = card::yesNo(kit, local.dialogStep, local.dialogAnswer);
+  const int answer = card::yesNo(kit, local.dialogStep, local.dialogAnswer, 0);
   card::centredText(kit, u1b::bufferText(kit.context().frame, kAskWordsA), 0x59, kAskWidthA, kAskColourA, kAskTextA);
   card::centredText(kit, u1b::bufferText(kit.context().frame, kAskWordsB), 0x6D, kAskWidthB, kAskColourB, kAskTextB);
   card::sweepingLine(kit, local.line, kAskGauge, kAskLineA, kAskLineB, kAskLine);
@@ -173,6 +173,9 @@ void creating(MenuKit& kit, Local& local, bool& unported) {
           local.step = 2;
           local.createRetries = 0;
           local.folder = 1;
+          // The card keeps the folder from here on, whether or not the player goes on to save (D1642). A store that refuses it (the disk, or a career file that cannot be read) does not stop the visit: the game's failure
+          // of the creation (the cue 0x235 and its message, D2040) is not ported, so the visit goes on as a card that made the folder and the store says why in the host's log. The slot save's own refusal still ends Unported.
+          if (career::SaveStore* store = kit.context().store; store != nullptr) (void)store->createFolder();
         } else if (made != 0 && ++local.createRetries > 3) {   // counted, and after four the cue 0x235 and the failure message (`0x2AD76C`): not ported
           unported = true;
           return;
@@ -236,7 +239,7 @@ void reading(MenuKit& kit, Local& local, bool& unported) {
 
 void choosing(MenuKit& kit, Local& local, bool& unported) {
   (void)unported;
-  const int answer = card::pickFile(kit, local.pick, local.header, local.ticks, 1, local.selected);
+  const int answer = card::pickFile(kit, local.pick, local.header, {.ticks = local.ticks, .mode = 1, .port = 0, .otherMode = false}, local.selected);
   if (answer == -2) {   // the cancel button: "EXIT WITHOUT SAVING?" (state 0x11)
     if (local.busy == 0) local.busy = 3;
     local.line = 0;

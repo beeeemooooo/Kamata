@@ -42,8 +42,10 @@ Mode after(Mode mode, ScreenExit exit, ScreenExit entered, const Screens& screen
       if (exit == ScreenExit::Back) return Mode::Title;
       if (exit == ScreenExit::Ending) return screens.ending != nullptr ? Mode::Ending : Mode::Menus;   // a run with no ending skips it: the menus again
       if (exit == ScreenExit::RaceChosen) return screens.loading != nullptr ? Mode::Loading : Mode::Race;   // the typed race choice: the wait for its load, (`entered` says RaceChosen)
+      if (exit == ScreenExit::MusicPlayer) return screens.musicPlayer != nullptr ? Mode::MusicPlayer : Mode::Menus;   // the options' music player (its preview is loaded behind the menus' own poll)
       return Mode::Menus;   // any other exit names nothing: the menus go on
     case Mode::Ending: return Mode::Menus;   // however it ended: the handler 0x237ED8 writes 0x50001, the menus' tick
+    case Mode::MusicPlayer: return Mode::Menus;   // the preview's fade ended: the demo wrapper writes the menus' 0x50001 (`0x1DDF590`)
   }
   return Mode::Race;
 }
@@ -51,6 +53,7 @@ Mode after(Mode mode, ScreenExit exit, ScreenExit entered, const Screens& screen
 // What the next screen is told of how the one before it ended (`ScreenContext::entered`): a run without the cinematic shows the next demo on the attract turn, so the wait there is the demo's.
 ScreenExit enteredFrom(Mode mode, ScreenExit exit, const Screens& screens) {
   if (mode == Mode::Ending) return ScreenExit::Ending;   // the menus are told they come back from the ending
+  if (mode == Mode::MusicPlayer) return ScreenExit::MusicPlayer;   // and from the music player
   return exit == ScreenExit::Attract && screens.cinematic == nullptr ? ScreenExit::Demo : exit; }
 
 }  // namespace
@@ -59,6 +62,7 @@ core::Status checkScreens(const Screens& screens) {
   if (screens.race != nullptr && screens.loading == nullptr) return core::failed("flow: the race is a screen but there is no loading screen: a retire is a fresh load, which the wait holds");
   if ((screens.race != nullptr || screens.results != nullptr || screens.replay != nullptr) && screens.menus == nullptr) return core::failed("flow: there is a race, results or replay screen but no menus: a race is chosen in the menus and leads back to them");
   if (screens.ending != nullptr && screens.menus == nullptr) return core::failed("flow: there is an ending screen but no menus: the ending leads back to the menus");
+  if (screens.musicPlayer != nullptr && screens.menus == nullptr) return core::failed("flow: there is a music player screen but no menus: the player is entered from the options and leads back to them");
   return core::done();
 }
 
@@ -82,6 +86,7 @@ void Flow::step(const ScreenInput& input) {
     case Mode::Replay: screen = screens_.replay; break;
     case Mode::Menus: screen = screens_.menus; break;
     case Mode::Ending: screen = screens_.ending; break;
+    case Mode::MusicPlayer: screen = screens_.musicPlayer; break;
     case Mode::Race:
       if (screens_.race == nullptr) return;   // the host's loop runs the race
       screen = screens_.race;

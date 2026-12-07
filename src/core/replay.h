@@ -16,13 +16,16 @@ constexpr std::uint32_t kReplayVersion = 3;
 // Version 4 (K8 race volumes): the same layout, and a file may hold the options' volume steps (a 71-word race_start block, a 4-byte tick record: REPLAY.md 2.1, 2.4). A recorder writes 3 unless the file needs them,
 // so every race at the default volumes is byte for byte what it was; the reader takes both.
 constexpr std::uint32_t kReplayVersionSteps = 4;
+// Version 5 (the extra chase camera, 2026-12-07): the same layout, and the race_start block may have a 72nd word, the race's camera options (REPLAY.md 2.6). A recorder writes it only for a race that has one, so every
+// other race is the file it was; the reader takes 3, 4 and 5.
+constexpr std::uint32_t kReplayVersionCamera = 5;
 constexpr std::size_t kReplayMaxTextBytes = 256;  // build id, GPU and driver names
 constexpr std::size_t kReplayMaxBlobBytes = 4096;  // the race's start words, the players' control setups
 
 // What identifies the run besides its inputs. A fingerprint of 0 means "not
 // recorded" (the disc and ELF fingerprints have no producer before K2).
 struct ReplayHeader {
-  std::uint32_t version = kReplayVersion;   // 3 or 4 (`kReplayVersionSteps`); `encodeReplay` refuses another
+  std::uint32_t version = kReplayVersion;   // 3, 4 (`kReplayVersionSteps`) or 5 (`kReplayVersionCamera`); `encodeReplay` refuses another
   std::uint64_t seed = 0;
   std::uint64_t maths_hash = 0;         // mathsFingerprint() of the build that recorded it
   std::uint64_t disc_fingerprint = 0;
@@ -60,7 +63,7 @@ struct Replay {
 // Serialise. Fails (with the reason) when the header or the input size is not valid.
 Outcome<std::vector<std::uint8_t>> encodeReplay(const Replay& replay);
 
-// Parse. Refuses a wrong magic, a version other than 3 and 4, a
+// Parse. Refuses a wrong magic, a version other than 3, 4 and 5, a
 // truncated or overlong file, bad sizes and a failed checksum. Never guesses.
 Outcome<Replay> decodeReplay(std::span<const std::uint8_t> bytes);
 

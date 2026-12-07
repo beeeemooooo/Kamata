@@ -1,5 +1,5 @@
 #pragma once
-// The 99 trial's table of the five best runs (rule of the results handler 0x271BE8; K8 U6): which place a run takes, how it is written in, and how the typed name is trimmed. The table is the record's
+// The 99 trial's table of the five best runs (rule of the results handler 0x271BE8; K8 U6): which place a run takes and how it is written in (the typed name's trim is `typed_name.h`'s). The table is the record's
 // `trial_rank` (laps and a 12-byte name) and `trial_rank_ext` (time and distance). Quirks of the game are kept: the shift also moves entry `place - 1` into `place` (overwritten after), and the names move by the string
 // copy that stops at the terminator, so a shorter name over a longer one keeps the old tail.
 #include <cstdint>
@@ -20,8 +20,5 @@ NameBytes bytesBeforeTrialRank(const Record& record);
 
 // Writes a run into `place`: the places below move down, then the run's laps, time, distance and the typed name (`name_short`) fill it.
 void insertTrialRun(Record& record, int place, std::int32_t laps, std::int32_t time, std::int32_t distance);
-
-// The typed name is trimmed when it fills all eight characters and ends in a space: the trailing spaces become terminators (the first character stays).
-void trimTypedName(Record& record);
 
 }  // namespace kamata::career

@@ -5,7 +5,7 @@
 //
 //   v0_hud_layout <tree.kotr> [--iterations N] [--seed S]
 //
-// Skipped (77) without the snapshot. Fuzzed: the kinds that draw plain digits (0 to 5, 12 to 18, 21), race modes 0 to 5 (the duel, K6 M4: its opponent word and computer cars name the markers), the digits' sources (place, car count, speed,
+// Skipped (77) without the snapshot. Fuzzed: every kind of the game (0 to 26: the plain digits' kinds, kind 0x13's revs digits, kind 0x14's gear reel; the sweep gauges' own draw is in `0x251E78`, a recorder here), race modes 0 to 5 (the duel, K6 M4: its opponent word and computer cars name the markers), the digits' sources (place, car count, speed,
 // gear, the times, the lap rows, the lap and the lap count) and the car's light. The record's row positions are the loader's and stay as the snapshot has them.
 #include <algorithm>
 #include <array>
@@ -269,7 +269,9 @@ int main(int argc, char** argv) {
   machine.registerFunction(0x250458u, &recordText);
   machine.registerFunction(0x217E78u, &sub_00217E78_0x217e78);
 
-  static const std::uint32_t kinds[] = {0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 18, 21};
+  // All 27 kinds of the game (the pointer's own call, `0x251E78`, is a recorder here: the sweep gauges' state calls and sprite are checked by `hud_sweep` units and the GS stream, formats/HUD.md 7; this run checks what `0x2524E0`
+  // draws for each kind, kind 0x13's revs digits and kind 0x14's gear reel included).
+  static const std::uint32_t kinds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
   static const std::uint32_t modes[] = {0, 0, 1, 1, 2, 3, 4, 4, 5, 6, 6, 6};
   Rng rng(seed);
   unsigned compared = 0, differing = 0, refused = 0, printed = 0, stateDiffering = 0;
@@ -280,7 +282,7 @@ int main(int argc, char** argv) {
     const std::uint32_t a = get32(ram, kRecordA), b = get32(ram, kRecordB), car = get32(ram, kPlayerList);
 
     kamata::view::HudFacts hud;
-    hud.kind = static_cast<std::int32_t>(kinds[rng.below(14)]);
+    hud.kind = static_cast<std::int32_t>(kinds[rng.below(27)]);
     hud.raceMode = kamata::sim::checkedRaceMode(static_cast<std::int32_t>(modes[rng.below(12)]));
     g_mode = static_cast<std::int32_t>(hud.raceMode);
     const bool two = hud.raceMode == kamata::core::RaceMode::TwoPlayers;
@@ -361,7 +363,9 @@ int main(int argc, char** argv) {
     // The state: 0x258298(1) sets the HUD context (bilinear, alpha test, standard blend), 0x258080(0, ...) turns the alpha test off for the sprites, 0x258298(0) ends it.
     static const std::vector<StateCall> kExpectedState = {{0x258298u, {1, 0, 0, 0, 0, 0, 0, 0}}, {0x258080u, {}}, {0x258298u, {}}};
     static const std::vector<StateCall> kExpectedTwoState = {{0x258298u, {1, 0, 0, 0, 0, 0, 0, 0}}, {0x258298u, {}}, {0x258298u, {1, 0, 0, 0, 0, 0, 0, 0}}, {0x258080u, {}}, {0x258298u, {}}};   // the timer panel's, then the HUD's
-    const bool sameState = g_state == (two ? kExpectedTwoState : kExpectedState);
+    // Kind 0x13 first sets the HUD's own blend (standard) and test (greater than 0x40, the frame buffer only) again, before its pointer: the state the layer is already in.
+    static const std::vector<StateCall> kExpectedRevDigitsState = {{0x258298u, {1, 0, 0, 0, 0, 0, 0, 0}}, {0x2581B8u, {0, 1, 0, 1, 0, 0, 0, 0}}, {0x258080u, {1, 6, 0x40, 1, 0, 0, 1, 2}}, {0x258080u, {}}, {0x258298u, {}}};
+    const bool sameState = g_state == (two ? kExpectedTwoState : hud.kind == 0x13 ? kExpectedRevDigitsState : kExpectedState);
     if (!sameState) {
       if (stateDiffering++ == 0) {
         for (const StateCall& s : g_state) {

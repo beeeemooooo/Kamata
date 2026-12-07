@@ -3,28 +3,36 @@
 #include <array>
 
 #include "career/rules/awards.h"
-#include "career/rules/history.h"
+#include "career/rules/course_kind.h"
 #include "core/convert.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
+#include "ui/menu/kit/ext/results_history.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 
 namespace kamata::ui::menu {
 
 namespace u1b = kit::ext::u1b;
 namespace race = kit::ext::race;
 namespace runner = kit::ext::runner;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::confirmBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
 constexpr std::uint32_t kStateFade = 0xB, kStateChoice = 0xC, kStateConfirm = 0xD, kStateLeave = 0xE;
 constexpr std::uint32_t kLabels = 0x32CA78, kLabelStride = 10;   // the page copies the four labels (RETRY, FR MENU, an empty slot, EXIT) from the executable onto its stack, ten bytes apart
-constexpr std::uint32_t kHistoryCars = 0x304A48, kFigureText = 0x32CAA0, kFigureScale = 0x3336A8, kHistoryScale = 0x3336AC;
+constexpr std::uint32_t kFigureText = 0x32CAA0, kFigureScale = 0x3336A8, kHistoryScale = 0x3336AC;
 constexpr std::uint32_t kRectResults = 0x1D6AC70;
-constexpr int kResultStay = 1, kResultRetry = 2, kResultLeave = 4;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 
 std::int32_t f2i(float v) { return core::softFloatToInt32(v); }
 
@@ -58,25 +66,13 @@ void drawPage(MenuKit& kit) {
 // The history entry and the award the choice pushes (`0x28B990(3, class, 0, figure * 0x26D / 100000)`, `0x251240(0x15, course + 7 direction, low byte of the scaled figure)`).
 void pushRun(MenuKit& kit) {
   const RaceFacts& racef = kit.state().race;
-  career::Record& record = kit.record();
   const std::uint32_t classWord = runner::prefixWord(kit, 0x1E2D14C);
   const std::uint32_t detail = static_cast<std::uint32_t>(static_cast<std::int32_t>(racef.playerFigure) * 0x26D / 100000);
-  race::helper(kit, 0x270AA8, 0x28B990, {3, classWord, 0, detail});
-  career::HistoryPush push;
-  push.mode_kind = 3;
-  push.mode_code = static_cast<std::uint8_t>(classWord);
-  push.result = 0;
-  push.detail = detail;
-  push.car = static_cast<std::uint8_t>(kit.exeHalf(kHistoryCars + static_cast<std::uint32_t>(static_cast<std::int32_t>(record.selected_car)) * 12));
-  push.course = static_cast<std::uint8_t>(racef.course);
-  push.direction = static_cast<std::uint8_t>(racef.direction);
-  push.time_word = career::history_time_word(kit.state().outside[outside_word::kRaceMode], racef.modeSub, 0, racef.raceTime);
-  career::push_history(record, push);
+  race::pushHistory(kit, 0x270AA8, race::kHistoryKindFreeRun, classWord, 0, detail);
   const std::int32_t scaled = f2i(static_cast<float>(static_cast<std::int32_t>(racef.playerFigure)) * kit.exeReal(kHistoryScale));
   const std::int32_t low = scaled % 256;   // the game's signed remainder
-  const std::int32_t where = static_cast<std::int32_t>(racef.course + racef.direction * 7);
-  race::helper(kit, 0x270AF8, 0x251240, {0x15, static_cast<std::uint32_t>(where), static_cast<std::uint32_t>(low)});
-  career::raise_award(record, 0x15, where, low, 0);
+  const std::int32_t where = static_cast<std::int32_t>(career::course_kind(racef.course, racef.direction));
+  race::raiseAward(kit, 0x270AF8, 0x15, where, low, 0);
 }
 
 }  // namespace

@@ -17,6 +17,8 @@
 #include "g_hud_ps_opaque.h"
 #include "g_hud_ps_triangle.h"
 #include "g_hud_ps_triangle_opaque.h"
+#include "g_hud_ps_add.h"
+#include "g_hud_ps_triangle_add.h"
 #include "g_hud_ps_scale.h"
 #include "g_hud_ps_triangle_scale.h"
 #include "g_hud_ps_resolve.h"
@@ -35,7 +37,8 @@ struct GpuQuad {
   std::uint32_t texture;
   float colour[4];
   std::uint32_t filter;
-  float pad[3];
+  float alphaRef;   // Layer2d version 7: the chip's alpha steps a pixel may have at most (`AlphaTest2d::LessEqual`); negative, no test
+  float pad[2];
 };
 static_assert(sizeof(GpuQuad) == HUDPASS_FLOATS_PER_QUAD * sizeof(float), "the quad record is the shader's");
 
@@ -60,8 +63,8 @@ struct RootConstants {
   float layerWidth;          // the layer's virtual width
 };
 
-constexpr std::size_t kBlendCount = 4;   // Blend2d's values: a pipeline of each
-static_assert(static_cast<std::size_t>(Blend2d::Scale) + 1 == kBlendCount, "a pipeline for every blend");
+constexpr std::size_t kBlendCount = 5;   // Blend2d's values: a pipeline of each
+static_assert(static_cast<std::size_t>(Blend2d::AddColour) + 1 == kBlendCount, "a pipeline for every blend");
 
 constexpr rhi::Layout kLayout = rhi::makeLayout("hud", /*graphics*/ true, {rhi::constantsParam(0, 5), rhi::bufferParam(0), rhi::bufferParam(1)});
 
@@ -90,6 +93,10 @@ rhi::GraphicsDesc pipelineFor(Blend2d blend, bool triangle) {
     case Blend2d::Scale:   // under * (2 * a): the shader writes a in the three colour channels and the blend is source * under + under * source (a factor above one cannot be a blend factor of an 8-bit target); the alpha channel stays
       d.ps = triangle ? rhi::ShaderRef{"hud-ps-triangle-scale", rhi::ShaderStage::Pixel, g_hud_ps_triangle_scale, sizeof g_hud_ps_triangle_scale} : rhi::ShaderRef{"hud-ps-scale", rhi::ShaderStage::Pixel, g_hud_ps_scale, sizeof g_hud_ps_scale};
       b = {true, rhi::BlendFactor::DestColor, rhi::BlendFactor::SrcColor, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendOp::Add, rhi::BlendOp::Add, 0xF};
+      break;
+    case Blend2d::AddColour:   // colour + under, the shader writes the colour as it is and the alpha channel stays
+      d.ps = triangle ? rhi::ShaderRef{"hud-ps-triangle-add", rhi::ShaderStage::Pixel, g_hud_ps_triangle_add, sizeof g_hud_ps_triangle_add} : rhi::ShaderRef{"hud-ps-add", rhi::ShaderStage::Pixel, g_hud_ps_add, sizeof g_hud_ps_add};
+      b = {true, rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendFactor::One, rhi::BlendOp::Add, rhi::BlendOp::Add, 0xF};
       break;
   }
   return d;
@@ -153,7 +160,8 @@ void writeQuads(rhi::Buffer& buffer, const Layer2d& layer, const std::vector<std
   auto* out = reinterpret_cast<GpuQuad*>(buffer.mapped());
   for (std::size_t i = 0; i < layer.quads.size(); ++i) {
     const Quad2d q = snapped(layer.quads[i]);
-    out[i] = {q.x, q.y, q.width, q.height, q.u0, q.v0, q.u1, q.v1, q.angle, q.pivotX, q.pivotY, textures[i], {q.colour.red, q.colour.green, q.colour.blue, q.colour.alpha}, q.filter == Filter2d::Point ? HUDPASS_FILTER_POINT : 0u, {}};
+    out[i] = {q.x, q.y, q.width, q.height, q.u0, q.v0, q.u1, q.v1, q.angle, q.pivotX, q.pivotY, textures[i], {q.colour.red, q.colour.green, q.colour.blue, q.colour.alpha}, q.filter == Filter2d::Point ? HUDPASS_FILTER_POINT : 0u,
+              q.alphaTest == AlphaTest2d::LessEqual ? static_cast<float>(q.alphaRef) : -1.0f, {}};
   }
 }
 
@@ -326,7 +334,7 @@ HudPass::HudPass(rhi::Device& device, std::shared_ptr<const HudSheets> sheets, s
     d.colorFormats[0] = rhi::Format::RGBA8Unorm;
     m.resolvePipeline = device.graphicsPipeline(d);
   }
-  for (const Blend2d blend : {Blend2d::Opaque, Blend2d::Alpha, Blend2d::Additive, Blend2d::Scale}) {
+  for (const Blend2d blend : {Blend2d::Opaque, Blend2d::Alpha, Blend2d::Additive, Blend2d::Scale, Blend2d::AddColour}) {
     m.pipelines[static_cast<std::size_t>(blend)] = device.graphicsPipeline(pipelineFor(blend, false));
     m.trianglePipelines[static_cast<std::size_t>(blend)] = device.graphicsPipeline(pipelineFor(blend, true));
   }

@@ -7,12 +7,13 @@
 #include "ui/menu/kit/ext/award_scene.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/results_bank.h"
 #include "ui/menu/kit/ext/results_history.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/results_free_run/results_free_run.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 
 namespace kamata::ui::menu {
 
@@ -20,12 +21,19 @@ namespace race = kit::ext::race;
 namespace bank = kit::ext::bank;
 namespace award = kit::ext::award;
 namespace runner = kit::ext::runner;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::confirmBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
 constexpr std::uint32_t kStateWin = 0xB, kStateScene = 0xC, kStateChoice = 0xD, kStateConfirm = 0xE, kStateLeave = 0xF;
-constexpr std::uint32_t kRectResults = 0x1D6AC70, kLabels = 0x32C8B8, kHistoryCars = 0x304A48;
-constexpr int kResultStay = 1, kResultRetry = 2, kResultReplay = 3, kResultLeave = 4;   // the results' answers (`0x212DA8`'s switch: 3 is the race's replay)
+constexpr std::uint32_t kRectResults = 0x1D6AC70, kLabels = 0x32C8B8;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 constexpr std::int32_t kResultsTrack = 0x15;   // the results' music
 // The winner scene (`0x26D358` state 0xC): the table of six floats at gp - 0x6FF8 (the camera's distance -77.6, one degree, the rate 1.7, pi, two pi, the scale 0.72), the medal the race's loader put in slot 0
 // (`0x25AA78` state 9: entry `0x286 + 2 * class`, award model 3 + the class `0x1E2D14A`) and its height (the place's y, -36).
@@ -89,19 +97,7 @@ void drawPage(MenuKit& kit) {
 
 // The history entry (`0x28B990(1, opponent, result, best lap)`).
 void pushDuel(MenuKit& kit, Site site, std::uint32_t result, std::int32_t detail) {
-  const RaceFacts& racef = kit.state().race;
-  career::Record& record = kit.record();
-  race::helper(kit, site, 0x28B990, {1, racef.opponent, result, static_cast<std::uint32_t>(detail)});
-  career::HistoryPush push;
-  push.mode_kind = 1;
-  push.mode_code = static_cast<std::uint8_t>(racef.opponent);
-  push.result = static_cast<std::uint8_t>(result);
-  push.detail = static_cast<std::uint32_t>(detail);
-  push.car = static_cast<std::uint8_t>(kit.exeHalf(kHistoryCars + static_cast<std::uint32_t>(static_cast<std::int32_t>(record.selected_car)) * 12));
-  push.course = static_cast<std::uint8_t>(racef.course);
-  push.direction = static_cast<std::uint8_t>(racef.direction);
-  push.time_word = career::history_time_word(kit.state().outside[outside_word::kRaceMode], racef.modeSub, 0, racef.raceTime);
-  career::push_history(record, push);
+  race::pushHistory(kit, site, race::kHistoryKindDuel, kit.state().race.opponent, result, static_cast<std::uint32_t>(detail));
 }
 
 // The opponent's records (`career::storeDuelBests`, the game's quirk): `0x27FC88` before the lap's compare, again before its store, and before the total's compare.

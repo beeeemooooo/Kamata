@@ -23,6 +23,10 @@ std::unique_ptr<audio::StreamFeed> MixerStreams::open(std::uint32_t key, std::ui
   const auto found = entries_.find(key);
   if (found != entries_.end()) return audio::openDecodedStream(found->second, channels);   // the feed shares the bytes: nothing is copied on the thread that renders
   if (reader_ == nullptr || key >= kClipKeyBase) return nullptr;                             // a clip's key is held or it is not there; an archive entry's is read from the disc
+  if (isPackageClipKey(key)) {                                                               // a range of the bound package, read from the disc likewise
+    if (!hasPackage_) return nullptr;
+    return audio::openStreamedRange(reader_, packageEntry_, packageClipPlace(key), packageClipBytes(key), channels);
+  }
   return audio::openStreamedEntry(reader_, streamKeyToEntry(key), channels);
 }
 
@@ -42,6 +46,7 @@ core::Outcome<SoundAssets> loadSoundAssets(assets::GameFiles& game, const SoundW
     auto reader = std::make_shared<ArchiveStreamReader>(*game.source());
     reader->prepare();
     out.streams.streamFrom(std::move(reader));
+    if (wants.clipPackage != kNoClipPackage) out.streams.streamPackageFrom(wants.clipPackage);
   } else {
     static std::atomic_flag said;   // a game made from files has no disc to read the music from: said once
     if (!said.test_and_set()) std::fprintf(stderr, "sound: the game was not opened from a disc path, so its music streams cannot be read; the music stays silent\n");

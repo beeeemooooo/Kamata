@@ -1,0 +1,3 @@
+# P2 (players lane): vs_state_04..11 rows of W81.
+card mc-vs/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+row vs_state_04 1372 1700

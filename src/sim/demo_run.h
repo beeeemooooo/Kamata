@@ -9,7 +9,9 @@
 
 namespace kamata::sim {
 
-// Returns whether this was the demo's last tick: the clock's end, or `start` (the pad's Start held). The camera draws from the state's own library random word, so the stream of the run stays one.
-bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, const PadSetups& setups, const TickInput& input, Events& events, bool start);
+// Returns whether this was the demo's last tick: the clock's end, or `start` (the pad's Start held; not in the music player's preview, `clockMode`). The camera draws from the state's own library random word, so the
+// stream of the run stays one.
+bool stepDemoRaceTick(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, const PadSetups& setups, const TickInput& input, Events& events, bool start,
+                      DemoClockMode clockMode = DemoClockMode::Attract);
 
 }  // namespace kamata::sim

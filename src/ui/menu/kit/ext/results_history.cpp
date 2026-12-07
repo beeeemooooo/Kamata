@@ -30,6 +30,10 @@ std::int32_t bestLapCall(MenuKit& kit, Site site) {
 }
 
 void pushHistory(MenuKit& kit, Site site, std::uint32_t kind, std::uint32_t code, std::uint32_t result, std::uint32_t detail) {
+  pushHistoryOfMode(kit, site, kit.state().outside[outside_word::kRaceMode], kind, code, result, detail);
+}
+
+void pushHistoryOfMode(MenuKit& kit, Site site, std::uint32_t raceMode, std::uint32_t kind, std::uint32_t code, std::uint32_t result, std::uint32_t detail) {
   const RaceFacts& racef = kit.state().race;
   career::Record& record = kit.record();
   helper(kit, site, kHelperHistory, {kind, code, result, detail});
@@ -43,7 +47,7 @@ void pushHistory(MenuKit& kit, Site site, std::uint32_t kind, std::uint32_t code
   push.car = static_cast<std::uint8_t>(kit.exeHalf(kHistoryCars + static_cast<std::uint32_t>(static_cast<std::int32_t>(record.selected_car)) * 12));
   push.course = static_cast<std::uint8_t>(racef.course);
   push.direction = static_cast<std::uint8_t>(racef.direction);
-  push.time_word = career::history_time_word(kit.state().outside[outside_word::kRaceMode], racef.modeSub, trialValue, racef.raceTime);
+  push.time_word = career::history_time_word(raceMode, racef.modeSub, trialValue, racef.raceTime);
   career::push_history(record, push);
 }
 

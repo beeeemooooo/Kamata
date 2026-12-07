@@ -83,7 +83,9 @@ inline LoadProgress progressPart(const LoadProgress& progress, float from, float
 // Which optional parts of the load a run asks for.
 struct RaceLoadParts {
   bool flow = false;          // the data of the screens before the race (the flow's run)
-  bool soundAssets = true;    // the mixer's assets (`RaceLoad::sound`: the banks, streams and clips the sound tables name): a race that is heard; the tables themselves are always made (D677)
+  bool soundAssets = true;    // the mixer's assets (`RaceLoad::sound`: the banks, streams and clips the sound tables name): a race that is heard; the tables themselves are made for every car-sound race (D677)
+  bool carSound = true;       // the cars' sound tables (the original's sound load 0x2998D0). The music player's preview skips that load: its `SoundData` stays disabled, so no car is heard and its sound draws
+                              // no `rand` (the player's draws are the only ones of its ticks, music-player.md 4)
   LoadProgress progress;      // told the part of the load done after each step
 };
 

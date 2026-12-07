@@ -86,6 +86,9 @@ int main() {
   host::HostMenuServices ungated;
   ungated.quiet(true);
   CHECK(resource(ungated, ui::menu::select_car::kListLoadSite) == 1);
+  // The card-busy query (0x297FE0) answers 1 for busy: the host has no card traffic, so it is always ready (0), with or without a gate; the status report's state 1 and the VS car page's wait both end on the first poll.
+  CHECK(ungated.loader(0x24F988, ui::menu::LoaderFn::CardBusy, {}) == 0);
+  CHECK(services.loader(0x24F988, ui::menu::LoaderFn::CardBusy, {}) == 0);
   CHECK(resource(services, ui::menu::select_car::kListLoadSite) == 0);   // waiting
   CHECK(resource(services, kCarSelectResourceA) == 1);
   gate.plan = host::MenuCarGate::State::Ready;

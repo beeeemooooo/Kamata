@@ -75,6 +75,15 @@ assets::HudSheet solid(std::uint8_t r, std::uint8_t g, std::uint8_t b) {   // on
   return sheet;
 }
 
+// The sweep's ticks in miniature: 4 x 1 texels, clear (alpha 0), a white tick whose palette alpha is 100 of 128, clear, a white tick whose alpha is 40 of 128.
+assets::HudSheet ticks() {
+  assets::HudSheet sheet;
+  sheet.width = 4;
+  sheet.height = 1;
+  sheet.rgba = {0, 0, 0, 0, 255, 255, 255, 199, 0, 0, 0, 0, 255, 255, 255, 80};
+  return sheet;
+}
+
 assets::HudSheet checker() {   // 2 x 2 texels: red, green / blue, white
   assets::HudSheet sheet;
   sheet.width = sheet.height = 2;
@@ -158,7 +167,7 @@ void seamsAt(rhi::Device& device, HudPass& pass, std::uint32_t width, std::uint3
 }
 
 void run(rhi::Device& device) {
-  const std::vector<assets::HudSheet> sheets = {checker(), solid(0, 255, 0)};
+  const std::vector<assets::HudSheet> sheets = {checker(), solid(0, 255, 0), ticks()};
   HudPass pass(device, sheets, 2);
 
   // Nothing to draw: the target is cleared to transparent black.
@@ -214,6 +223,51 @@ void run(rhi::Device& device) {
     CHECK(is(at(scales, 70, 20), 32, 64, 96, 255, 3));      // factor 0.5
     CHECK(is(at(scales, 130, 20), 128, 255, 255, 255, 3));  // factor 2, clamped
   }
+
+  // The alpha test (layer version 7): "alpha at most the reference" in the chip's steps; the pixels that fail are discarded (opaque quads, so the result is the colour or nothing).
+  Layer2d tested;
+  const auto testedQuad = [&](float x, float alpha, std::uint8_t ref) {
+    Quad2d q = flat(x, 0, 80, 80, {1, 0, 0, alpha}, Blend2d::Opaque);
+    q.alphaTest = AlphaTest2d::LessEqual;
+    q.alphaRef = ref;
+    tested.quads.push_back(q);
+  };
+  testedQuad(0, 0.5f, 64);     // alpha 64 against 64: kept
+  testedQuad(80, 0.75f, 64);   // 96 against 64: discarded
+  testedQuad(160, 0.75f, 96);  // 96 against 96: kept
+  testedQuad(240, 1.0f, 127);  // 128 against 127: discarded
+  tested.quads.push_back(flat(320, 0, 80, 80, {1, 0, 0, 1}, Blend2d::Opaque));   // no test: drawn
+  const auto kept = draw(device, pass, tested);
+  if (!kept.empty()) {
+    CHECK(is(at(kept, 20, 20), 255, 0, 0, 255));
+    CHECK(is(at(kept, 70, 20), 0, 0, 0, 0));
+    CHECK(is(at(kept, 130, 20), 255, 0, 0, 255));
+    CHECK(is(at(kept, 190, 20), 0, 0, 0, 0));
+    CHECK(is(at(kept, 240, 20), 255, 0, 0, 255));
+  }
+
+  // The sweep sprite's texels (the point filter, the additive colour, the test "at most 64 of 128"): a tick whose alpha is over the reference is discarded whole, with a clear texel on each side, so no dim
+  // sliver is left at its edge (the oracle's 597-wide frames show one because its renderer mixes the texels under an output pixel before the test; the game's own size has none); a tick at or under it is drawn.
+  Layer2d sweep;
+  Quad2d tickQuad = flat(0, 0, 80, 80, {1, 1, 1, 1}, Blend2d::AddColour);
+  tickQuad.texture = TextureId{static_cast<std::uint32_t>(kFirstHudTexture) + 2u};
+  tickQuad.filter = Filter2d::Point;
+  tickQuad.u1 = 1.0f, tickQuad.v1 = 1.0f;
+  tickQuad.alphaTest = AlphaTest2d::LessEqual;
+  tickQuad.alphaRef = 64;
+  sweep.quads.push_back(tickQuad);   // 20 layer units to a texel (14 pixels at the target's 0.7): pixels 0 to 13 clear, 14 to 27 the tick over the reference, 28 to 41 clear, 42 to 55 the tick under it
+  const auto ticksDrawn = draw(device, pass, sweep);
+  if (!ticksDrawn.empty()) {
+    CHECK(is(at(ticksDrawn, 13, 40), 0, 0, 0, 0) && is(at(ticksDrawn, 14, 40), 0, 0, 0, 0) && is(at(ticksDrawn, 27, 40), 0, 0, 0, 0) && is(at(ticksDrawn, 28, 40), 0, 0, 0, 0));   // none at the edge of the tick that fails
+    CHECK(at(ticksDrawn, 55, 40).r == 255 && at(ticksDrawn, 43, 40).r == 255 && at(ticksDrawn, 41, 40).r == 0);                                          // the tick that passes, whole, and its clear neighbour
+  }
+
+  // Blend2d::AddColour: the colour is added to what lies under whatever the alpha (an opaque grey 0.25 under a quad of colour (0.5, 0.25, 0, alpha 0.5): 0.25 + 0.5 = 0.75, 0.25 + 0.25, 0.25).
+  Layer2d colourAdded;
+  colourAdded.quads.push_back(flat(0, 0, 80, 80, {0.25f, 0.25f, 0.25f, 1}, Blend2d::Opaque));
+  colourAdded.quads.push_back(flat(0, 0, 80, 80, {0.5f, 0.25f, 0, 0.5f}, Blend2d::AddColour));
+  const auto sums = draw(device, pass, colourAdded);
+  if (!sums.empty()) CHECK(is(at(sums, 20, 20), 191, 128, 64, 255, 3));
 
   // A textured quad over the whole layer samples the four texels at its quarters (point filter).
   Layer2d textured;

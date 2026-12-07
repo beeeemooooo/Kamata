@@ -45,7 +45,7 @@ std::int32_t animationStart(MenuKit& kit, Site site, int index, Animation& anima
 std::int32_t animationRestart(MenuKit& kit, Site site, int index, Animation& animation);                                                                          // 0x2B6720
 std::int32_t animationStatus(MenuKit& kit, Site site, int index, const Animation& animation);   // 0x2B69E8: 2 finished, 1 running, 0 set up, -1 free
 std::int32_t animationPosition(MenuKit& kit, Site site, int index, const Animation& animation);   // 0x2B6AA0
-void animationStep(MenuKit& kit, Site site, Animation& animation);                                // 0x2B6AC0 (this entry only)
+void animationStep(MenuKit& kit, Site site, Animation& animation);                                // 0x2B6AC0 (the whole table: this entry, then the strip's entry 0)
 std::int32_t animationRelease(MenuKit& kit, Site site, Animation& animation);                    // 0x2C2FF8: frees entry 5
 // K8 U4b (additive): `0x2B66E8(index)`, which frees any entry (-1 when it was not set up), and the step `0x2B6AC0` makes on one entry, without a call: in the menus the hint strip (`0x2C09B8`) steps the whole table
 // in the prelude every tick, a call the trace does not log, so a screen that keeps entries of its own (the screen position page's 4 to 7) advances them itself before it reads them.

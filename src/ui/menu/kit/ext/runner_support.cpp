@@ -38,12 +38,18 @@ std::uint32_t prefixByte(MenuKit& kit, std::uint32_t address) {
 
 std::uint32_t prefixWord(MenuKit& kit, std::uint32_t address) { return kit.state().outside[prefixIndex(address)]; }
 
-std::uint32_t slotByte(MenuKit& kit, std::uint32_t address) {
-  constexpr std::uint32_t kSlotBase = 0x1E2D160;
-  const std::uint32_t offset = address - kSlotBase;
-  if (offset >= career::kSlotSize) return 0;
-  return career::encode_record(kit.record())[offset];
+namespace {
+constexpr std::uint32_t kSlotBase = 0x1E2D160;
 }
+
+SlotBytes::SlotBytes(MenuKit& kit) : bytes_(career::encode_record(kit.record())) {}
+
+std::uint32_t SlotBytes::at(std::uint32_t address) const {
+  const std::uint32_t offset = address - kSlotBase;
+  return offset >= career::kSlotSize ? 0 : bytes_[offset];
+}
+
+std::uint32_t slotByte(MenuKit& kit, std::uint32_t address) { return SlotBytes(kit).at(address); }
 
 void sceneWords(MenuKit& kit, std::uint16_t kind, Site site, std::initializer_list<std::uint32_t> words) {
   kit.sceneRequest(kind, site);

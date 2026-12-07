@@ -106,7 +106,7 @@ bool prepareOpening(MenuKit& kit, Pool& p) {
       break;
     case 3:
       if (kit.sound(kMusicReady, SoundFn::MusicReady, {}) != 1) return false;   // the music is not ready: wait a tick
-      kit.sound(kMusicFade, SoundFn::MusicFadeStop, {});
+      kit.sound(kMusicFade, SoundFn::MusicGo, {});
       p.step = 0;
       ++p.loaderState;
       break;

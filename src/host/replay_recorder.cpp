@@ -52,6 +52,7 @@ core::Outcome<std::vector<std::uint8_t>> ReplayRecorder::encode() const {
     replay.header.tick_record_size = 4;
   }
   if (stepsChanged_ || start_.soundSteps != core::kDefaultSoundSteps) replay.header.version = core::kReplayVersionSteps;   // a race at the default volumes is a version 3 file, byte for byte
+  if (start_.extraChaseCamera) replay.header.version = core::kReplayVersionCamera;   // the start block's 72nd word (a race without the extra chase camera is the file it was)
   return core::encodeReplay(replay);
 }
 

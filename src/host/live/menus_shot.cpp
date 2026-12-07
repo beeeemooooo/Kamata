@@ -100,7 +100,8 @@ int run(const RaceOptions& options) {
                  .sound = sound.value.get(),
                  .textBank = setup.data->textBank.get(),
                  .logStates = options.logStates,
-                 .turntableFrames = setup.data->turntableFrames.get()});
+                 .turntableFrames = setup.data->turntableFrames.get(),
+                 .heapMark = setup.data->game->release().menu.vsHeapMark});
   const std::uint64_t last = std::max(*options.shot, options.shotList.empty() ? std::uint64_t{0} : *std::max_element(options.shotList.begin(), options.shotList.end()));
   // `--shots`: the pictures of several ticks of one run, each written to `<--out without .png>-<tick>.png` (the device is made first so that a tick of the list can be drawn as the run passes it).
   ListShots list;

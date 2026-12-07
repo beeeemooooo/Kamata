@@ -48,7 +48,7 @@ MenuResult stepEndingSetup(MenuKit& kit, std::size_t row) {
       break;
     case 3:
       if (kit.sound(kMusicReady, SoundFn::MusicReady, {}) == 1) {
-        kit.sound(kMusicGo, SoundFn::MusicFadeStop, {});   // 0x2A1360: "go" for a paused music (the services' name says stop: docs/status/k8/a1.md 1.1)
+        kit.sound(kMusicGo, SoundFn::MusicGo, {});   // 0x2A1360: "go" for a paused music (docs/status/k8/a1.md 1.1)
         p.state = 0;
         kit.state().outside[outside_word::kFlowHandler] = kStaffRollHandler;
         result.kind = MenuResultKind::Exit;

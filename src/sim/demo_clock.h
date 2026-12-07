@@ -24,21 +24,39 @@ struct DemoClockStep {
   bool over = false;
 };
 
+// Which demo the wrapper runs: the attract's (hub +0xC = 0) or the music player's preview (+0xC = 1, `0x20005`), whose only end is the player's answer (`beginDemoFadeOut`): `0x219070` tests Start and the
+// clock's limit only when +0xC is not 1 (docs/behaviour/menus/music_player_room.md 1).
+enum class DemoClockMode : std::uint8_t { Attract, Preview };
+
 // One tick: the fade is drawn from the state **before** the clock's step (0x2191F8 calls `0x21E968` before `0x219070`); then the clock counts, the fades' counters run down (a fade-in that reaches 0 leaves "no fade",
-// a fade-out that reaches 0 ends the demo) and the end test starts the fade-out when the clock has passed `kDemoPlayLimit`. `start` is the pad's Start button held: the tick is then the last, at once.
-inline DemoClockStep stepDemoClock(DemoClock& clock, bool start) {
+// a fade-out that reaches 0 ends the demo) and the end test starts the fade-out when the clock has passed `kDemoPlayLimit`. `start` is the pad's Start button held: the tick is then the last, at once. In the
+// preview neither the limit nor Start ends it.
+inline DemoClockStep stepDemoClock(DemoClock& clock, bool start, DemoClockMode mode = DemoClockMode::Attract) {
+  const bool attract = mode == DemoClockMode::Attract;
   DemoClockStep out;
   if (clock.state == DemoClock::State::FadeIn) out.fade = handlerFadeIn({255, 255, 255}, clock.counter);
   if (clock.state == DemoClock::State::FadeOut) out.fade = handlerFadeOut(clock.counter);
   ++clock.ticks;
   if (clock.state == DemoClock::State::FadeIn && --clock.counter == 0) clock.state = DemoClock::State::Playing;
   else if (clock.state == DemoClock::State::FadeOut && --clock.counter == 0) clock.state = DemoClock::State::Over;
-  if (clock.state != DemoClock::State::FadeOut && clock.state != DemoClock::State::Over && clock.ticks > kDemoPlayLimit) {
+  if (attract && clock.state != DemoClock::State::FadeOut && clock.state != DemoClock::State::Over && clock.ticks > kDemoPlayLimit) {
     clock.state = DemoClock::State::FadeOut;
     clock.counter = kDemoFadeTicks;
   }
-  out.over = start || clock.state == DemoClock::State::Over;
+  out.over = (attract && start) || clock.state == DemoClock::State::Over;
   return out;
+}
+
+// The music player's answer -99 (`0x2A5C70` in `0x2191F8`): the demo's state 2, the fade out, with its counter at 0x78. A fade out or an end already under way is left as it is.
+inline void beginDemoFadeOut(DemoClock& clock) {
+  if (clock.state == DemoClock::State::FadeOut || clock.state == DemoClock::State::Over) return;
+  clock.state = DemoClock::State::FadeOut;
+  clock.counter = kDemoFadeTicks;
+}
+
+// Whether the tick that took the clock from `before` to `after` is the fade out's count of `stopCount` (10, `0x219070` stops the music and ends the sound there).
+inline bool demoFadeReached(const DemoClock& before, const DemoClock& after, std::int32_t stopCount) {
+  return before.state == DemoClock::State::FadeOut && after.state == DemoClock::State::FadeOut && after.counter == stopCount;
 }
 
 }  // namespace kamata::sim

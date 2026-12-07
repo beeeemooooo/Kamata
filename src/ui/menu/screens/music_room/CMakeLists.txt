@@ -1,0 +1,1 @@
+target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/music_room_machine.cpp ${CMAKE_CURRENT_SOURCE_DIR}/music_room_tracks.cpp ${CMAKE_CURRENT_SOURCE_DIR}/music_room_kit_sound.cpp ${CMAKE_CURRENT_SOURCE_DIR}/music_room_draw.cpp ${CMAKE_CURRENT_SOURCE_DIR}/music_room_kit_draw.cpp ${CMAKE_CURRENT_SOURCE_DIR}/music_room.cpp)

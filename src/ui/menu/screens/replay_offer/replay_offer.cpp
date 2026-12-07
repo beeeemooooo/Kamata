@@ -4,6 +4,7 @@
 
 #include "core/race_mode.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/ext/race_helpers.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
@@ -48,8 +49,8 @@ constexpr std::uint32_t kSendBars = race::kSendPacket0 + 4 * 6, kSendLap = race:
 // The tail packet the function writes itself before its kick (`0x21FCE8` from 0x25FFB4): GIF tag 0x8004 and the registers it sets back.
 constexpr std::uint32_t kTailPacket = 0x8004;
 
-constexpr std::uint32_t asWord(int v) { return static_cast<std::uint32_t>(v); }
-constexpr int asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
+using kit::ext::cast::asInt;
+using kit::ext::cast::asWord;
 
 // The lap the line shows (`0x25FA90` to `0x25FB18`): the shown car's lap word, at least 1 and at most the race's laps. The two-player race shows the car of the player `player` names.
 int shownLap(const RaceFacts& race, int mode) {

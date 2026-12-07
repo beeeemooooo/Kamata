@@ -10,6 +10,7 @@
 #include "ui/menu/kit/ext/award_scene.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/resource_load.h"
 #include "ui/menu/kit/ext/results_bank.h"
 #include "ui/menu/kit/ext/results_history.h"
@@ -17,7 +18,7 @@
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/results_free_run/results_free_run.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 
 namespace kamata::ui::menu {
 
@@ -25,13 +26,20 @@ namespace u1b = kit::ext::u1b;
 namespace race = kit::ext::race;
 namespace runner = kit::ext::runner;
 namespace award = kit::ext::award;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::confirmBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
 constexpr std::uint32_t kStateList = 0xB, kStateLoad = 0xC, kStateScene = 0xD, kStateRetire = 0xE, kStateConfirm = 0xF, kStateLeave = 0x10;
 constexpr std::uint32_t kRectResults = 0x1D6AC70;
-constexpr std::uint32_t kLetterAdvance = 0x309130, kCourseLengths = 0x30527E, kHistoryCars = 0x304A48;
-constexpr int kResultStay = 1, kResultRetry = 2, kResultNext = 3, kResultLeave = 4;
+constexpr std::uint32_t kLetterAdvance = 0x309130, kCourseLengths = 0x30527E;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 constexpr std::int32_t kResultsTrack = 0x15;   // the results' music
 // The scene: the award model 9 (resource entry 0x292 and its chain), the awards' environment map 0x2EC, the table of six floats at 0x3336F4 (the camera's distance, one degree, the rate, pi, two pi, the scale).
 constexpr std::int32_t kTrophyModel = 9, kAwardModelFirst = 0x280, kAwardsMap = 0x2EC;
@@ -158,21 +166,8 @@ void drawPage(MenuKit& kit) {
 
 // The history entry of a retired run (`0x28B990(5, 0, 1, best lap)`) with the award `0x251240(0x19, 0, 0, 0)`.
 void pushRetired(MenuKit& kit, Site historySite, std::uint32_t detail) {
-  const RaceFacts& racef = kit.state().race;
-  career::Record& record = kit.record();
-  race::helper(kit, historySite, 0x28B990, {5, 0, 1, detail});
-  career::HistoryPush push;
-  push.mode_kind = 5;
-  push.mode_code = 0;
-  push.result = 1;
-  push.detail = detail;
-  push.car = static_cast<std::uint8_t>(kit.exeHalf(kHistoryCars + static_cast<std::uint32_t>(static_cast<std::int32_t>(record.selected_car)) * 12));
-  push.course = static_cast<std::uint8_t>(racef.course);
-  push.direction = static_cast<std::uint8_t>(racef.direction);
-  push.time_word = career::history_time_word(kit.state().outside[outside_word::kRaceMode], racef.modeSub, 0, racef.raceTime);
-  career::push_history(record, push);
-  race::helper(kit, 0x273624, 0x251240, {0x19, 0, 0, 0});
-  career::raise_award(record, 0x19, 0, 0, 0);
+  race::pushHistory(kit, historySite, race::kHistoryKindEatIt, 0, 1, detail);
+  race::raiseAward(kit, 0x273624, 0x19, 0, 0, 0);
 }
 
 // State 0xB's NEXT of a finished race: the mode's records (the total when lower; the best lap, asked of `0x27FC88` before the compare and again before the store).
@@ -268,7 +263,7 @@ int stepList(MenuKit& kit) {
     }
     if (selV == 1 && racef.modeSub == 4) {   // the second choice of a finished race: the next one
       sub = 0;
-      return kResultNext;
+      return kResultReplay;
     }
     if (selV != 1 && racef.modeSub == 4) storeBests(kit);
     sub = 0;

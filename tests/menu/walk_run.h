@@ -49,6 +49,9 @@ struct RunOptions {
   // K8 U3a: `card empty` in the rows file: a card with nothing of the game's on it (the store lends no slot) and the card calls compared all the same; and `card-written <file>` (under KAMATA_MENU_TRACES: the
   // oracle's card at the walk's end): when the row passes, the store's slots encoded through the career codec must equal that data file byte for byte.
   bool cardEmpty = false;
+  // D2009: `card1 <file>|empty`: port 1's card in a store of its own (`MenuContext::storePort1`); with neither, port 1 lends port 0's store.
+  std::string card1File;
+  bool card1Empty = false;
   std::string cardWritten;
   // `scope` and `helpers` in the rows file (walk_table.h), and the row's screen: a race-side row is stepped by name.
   std::string screen;
@@ -56,6 +59,8 @@ struct RunOptions {
   std::vector<std::uint32_t> helpers;
   bool raceAround = false;   // `race-around on` in the rows file (walk_table.h)
   std::vector<WalkRow::UnloggedPoll> unloggedPolls;   // `unlogged-poll` in the rows file (walk_table.h)
+  std::vector<std::uint32_t> librarySounds;           // `library-sound` in the rows file (walk_table.h)
+  WalkRow::RaceLoad raceLoad;                         // `race-load` in the rows file (walk_table.h)
   // The main menu's silhouette: each motion's frame count (the host reads them from the figure pack, `MenuFigure::frames`). The walks leave them zero (the trace holds no figure); the V5 frame tool gives the host's.
   std::optional<std::array<std::uint32_t, view::silhouette_word::kMotions>> silhouetteFrames;
   // K8 menus V5: called once per tick, right after the machine stepped, with the tick's counter, the frame the port made and the (group << 16 | screen) the tick's frame is of (the screen the tick started in).
@@ -78,6 +83,7 @@ struct MirroredPool {
   std::span<const std::uint32_t> addresses;
   std::size_t controlWord = 0;
   bool controlErasedAtEntry = false;   // the row starts at the screen's entry, which writes the word before reading it: the "screen word" control does not apply (it is not run)
+  std::span<const std::uint32_t> loaderWords;   // mirrored words that hold a loader address (the heap mark 0x335004 the car page copies): compared as set or not set when the kit holds `kLoaderHandle`
 };
 MirroredPool mirroredPool(const std::string& rowLabel);
 

@@ -56,7 +56,7 @@ Layer2d sampleLayer() {
 int runLayer2dUnit() {
   // The golden hash of a fixed layer: any change to the hash's order or content, or to a field, shows here and must bump kLayer2dVersion. It is the
   // same on MSVC and clang-cl (verified before the pull request: the value was equal on both).
-  constexpr std::uint64_t kGolden = 0xe280afb91e85f8e5ull;   // version 6 (Blend2d::Scale; only the version moved the value; version 5's was 0xaa929dda1e278262); version 5 (the bound pictures, 16,384 triangles; only the version moved the value); version 4's was 0xee359a26ae7bd40f, version 3's (the layer's width) 0x13caa5c79730ccbc, version 2's 0x361f44855627ab07
+  constexpr std::uint64_t kGolden = 0x096cf9c0d680ce50ull;   // version 7 (the quad's alpha test; only the version moved the value; version 6's was 0xe280afb91e85f8e5); version 6 (Blend2d::Scale; only the version moved the value; version 5's was 0xaa929dda1e278262); version 5 (the bound pictures, 16,384 triangles; only the version moved the value); version 4's was 0xee359a26ae7bd40f, version 3's (the layer's width) 0x13caa5c79730ccbc, version 2's 0x361f44855627ab07
   const Layer2d layer = sampleLayer();
   const std::uint64_t hash = hashLayer2d(layer);
   std::printf("layer2d hash %016llx\n", static_cast<unsigned long long>(hash));
@@ -93,6 +93,19 @@ int runLayer2dUnit() {
   CHECK(changed([](Quad2d& q) { q.pivotY = 0.0f; }));
   CHECK(changed([](Quad2d& q) { q.filter = Filter2d::Linear; }));
   CHECK(changed([](Quad2d& q) { q.texture = kNoTexture; }));
+  // Version 7's alpha test: on it is part of the value, its reference with it; off, the reference is not read and not hashed (a layer without the test hashes as before but for the version).
+  CHECK(changed([](Quad2d& q) { q.alphaTest = AlphaTest2d::LessEqual; }));
+  {
+    Layer2d tested = sampleLayer();
+    tested.quads[1].alphaTest = AlphaTest2d::LessEqual;
+    tested.quads[1].alphaRef = 0x3A;
+    Layer2d other = tested;
+    other.quads[1].alphaRef = 0x3B;
+    CHECK(hashLayer2d(tested) != hashLayer2d(other));
+    Layer2d off = sampleLayer();
+    off.quads[1].alphaRef = 0x3A;   // the test is off: the reference is ignored
+    CHECK(hashLayer2d(off) == hash);
+  }
   CHECK(hashLayer2d(Layer2d{}) != hash);
   // The triangles are part of the value: their count, their order, and every field of each.
   const auto changedTriangle = [&](auto edit) {
@@ -111,6 +124,7 @@ int runLayer2dUnit() {
   CHECK(changedTriangle([](Triangle2d& t) { t.colour2.blue = 0.5f; }));
   CHECK(changedTriangle([](Triangle2d& t) { t.blend = Blend2d::Additive; }));
   CHECK(changedTriangle([](Triangle2d& t) { t.blend = Blend2d::Scale; }));   // version 6
+  CHECK(changedTriangle([](Triangle2d& t) { t.blend = Blend2d::AddColour; }));   // version 7
   // Version 4's fields: the texture, its coordinates at each corner, the filter, the place among the quads.
   CHECK(changedTriangle([](Triangle2d& t) { t.filter = Filter2d::Point; }));
   CHECK(changedTriangle([](Triangle2d& t) { t.texture = kFirstHudTexture; }));

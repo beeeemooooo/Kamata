@@ -2,7 +2,7 @@
 // The race HUD's layout, second stage (docs/behaviour/hud.md 8): the calls of the first stage to quads of the 2D layer (render-layer2d.md), with the art of the kind read at load.
 // A sprite becomes one quad of its sheet, placed and cut as the original's sprite routine (`0x252CC0`) places and cuts it (the routine's branch for the two-player race, which moves
 // a sprite below the first screen, is not carried: that race is not laid out); the pointer is rectangles on its axis; the calls this program does not draw yet are counted. Colours the
-// original takes from its colour table are designed ones (ours): the table is built at run time by code not ported yet. Pure, under the simulation's float rules, no host maths function.
+// original takes from its colour table are the art's table words for the ids `hud_layer.cpp` reads and designed ones (ours) for the rest. An art without the whole table is refused. Pure, under the simulation's float rules, no host maths function.
 #include <cstddef>
 #include <cstdint>
 #include <vector>

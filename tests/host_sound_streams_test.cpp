@@ -110,8 +110,25 @@ void aClipInTheGamesMemoryIsCountedAndSilencesItsSlot() {
   Commands out;
   streams.apply(sim::StreamClip{kClipSlot, 0, 10}, out);
   out.clear();
-  streams.apply(sim::StreamMemoryClip{kClipSlot, 0x1000, 4}, out);
+  streams.apply(sim::StreamMemoryClip{kClipSlot, 0x1000, 4}, out);   // no package is bound (a race's sound): numbers that fit a package clip are not one
   CHECK(streams.counts().memoryClips == 1 && out.size() == 1 && at<audio::StopStream>(out, 0) != nullptr);
+}
+
+// The music player's DJ clips (MenuSound binds the package and names them by their place in it): the slot plays that range of the package, one channel, at its voice's levels; numbers that fit no package
+// clip are counted as before.
+void aPackageClipPlaysItsRangeOfThePackage() {
+  SoundStreams streams;
+  streams.bindPackage();
+  Commands out;
+  streams.apply(sim::StreamMemoryClip{kClipSlot, 0x1010, 4}, out);   // not a place of the package's (a multiple of 0x20)
+  CHECK(streams.counts().memoryClips == 1 && out.empty());
+  streams.apply(sim::StreamMemoryClip{kClipSlot, 0xD120, 25}, out);   // the disc's clip 1
+  const auto* start = at<audio::StartStream>(out, 0);
+  CHECK(out.size() == 1 && start != nullptr && start->slot == kClipSlot && start->channels == 1);
+  CHECK(start != nullptr && isPackageClipKey(start->entry) && packageClipPlace(start->entry) == 0xD120 && packageClipBytes(start->entry) == 25 * 0x800);
+  CHECK(streams.counts().memoryClips == 1);
+  CHECK(!isPackageClipKey(streamKeyOfEntry(1134)) && !isPackageClipKey(streamKeyOfClip(0)) && isPackageClipKey(streamKeyOfPackageClip(0x7FFFFE0, 255)));
+  CHECK(!packageClipFits(0x100, 0) && !packageClipFits(0x100, 256) && !packageClipFits(0x8000000, 1) && packageClipFits(0, 1));
 }
 
 void aSlotPastTheThirdIsCounted() {
@@ -226,6 +243,7 @@ int main() {
   theMusicTakesItsLeftFromOneVoiceAndItsRightFromTheOther();
   aPairForAPlayingMusicIsCountedNotApplied();
   aClipInTheGamesMemoryIsCountedAndSilencesItsSlot();
+  aPackageClipPlaysItsRangeOfThePackage();
   aSlotPastTheThirdIsCounted();
   aClipOnTheMusicsSlotEndsTheMusic();
   aMusicThatRanOutStartsAgainAtTheNextTick();

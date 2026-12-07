@@ -20,6 +20,7 @@
 #include "menu/store_feed.h"
 #include "ui/menu/kit/ext/controller_page.h"
 #include "ui/menu/kit/ext/ending_state.h"
+#include "ui/menu/kit/ext/vs_names.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/menu_kit.h"
 #include "ui/menu/machine/menu_machine.h"
@@ -182,6 +183,8 @@ bool isStatusPoll(std::uint32_t address) { return address == 0x297FE0 || address
 
 // K8 G1: the garage's engine reads `0x222258(status, file, heap)`, polled from the garage's dispatcher case `0x27B138` itself (other callers, the library's loads and the car select's course data, are not this
 // poll): a file poll like `0x2937C0`, busy while the next poll at the site asks for the same file, the file number compared (the W15 traces log it as kind W).
+constexpr std::uint32_t kRaceAnimationFirst = 0x1DABF38, kRaceAnimationLast = 0x1DABF4C;   // the race's animation table words: the race steps them once after the pause's scope ends
+constexpr std::size_t kStripWordsBeforeAnimation = 11;   // the strip's words before the animation flags (the strip record's 11 words; the animation is the table's entry 0)
 constexpr std::uint32_t kGarageFileRead = 0x222258;
 constexpr std::uint32_t kGarageFirst = 0x27B138, kGarageEnd = 0x27C248;
 bool isGarageFileRead(std::uint32_t address, std::uint32_t site) { return address == kGarageFileRead && site >= kGarageFirst && site < kGarageEnd; }
@@ -204,29 +207,45 @@ bool isLoaderPoll(std::uint32_t address) {
   }
 }
 
-// Which of the trace's sound calls the menu code made: not another thread's, not made from inside the sound library, and not the voice request that the cue tail-calls with the cue's own return address.
+bool insideSoundLibrary(std::uint32_t site) { return site >= kSoundLibraryFirst && site < kSoundLibraryLast; }
+
+// A sound call at `site` the walk compares: one from outside the sound library, or from one of the library sites the row's screen stands for (`library-sound`, walk_table.h).
+bool comparedSoundSite(std::uint32_t site, const std::vector<std::uint32_t>& librarySounds) {
+  return !insideSoundLibrary(site) || std::find(librarySounds.begin(), librarySounds.end(), site) != librarySounds.end();
+}
+
+// Which of the trace's sound calls the menu code made: not another thread's, not made from inside the sound library (but at the row's `library-sound` sites), and not the voice request that the cue tail-calls with
+// the cue's own return address.
 class SoundFilter {
  public:
+  explicit SoundFilter(const std::vector<std::uint32_t>& librarySounds) : librarySounds_(librarySounds) {}
   bool keep(const TraceCall& call, std::uint32_t address) {
     if ((call.flags & 1) != 0) return false;
     const bool tail = address == kVoiceRequest && havePrevious_ && previousSite_ == call.returnAddress;
     havePrevious_ = true;
     previousSite_ = call.returnAddress;
-    return !tail && !(call.returnAddress >= kSoundLibraryFirst && call.returnAddress < kSoundLibraryLast);
+    return !tail && comparedSoundSite(call.returnAddress, librarySounds_);
   }
 
  private:
+  const std::vector<std::uint32_t>& librarySounds_;
   bool havePrevious_ = false;
   std::uint32_t previousSite_ = 0;
 };
 
 // `menusReload`: the row covers the menus' reload after the ending (`menus-reload`, walk_table.h); only then are the loader's own calls left out.
+// The race loader's own work after the screen's poll (`race-load`): what it keeps is a call returning into the screen's code or at a kept site.
+bool keptAfterRaceLoad(const WalkRow::RaceLoad& raceLoad, std::uint32_t site) {
+  return (site >= raceLoad.first && site < raceLoad.end) || std::find(raceLoad.keepSites.begin(), raceLoad.keepSites.end(), site) != raceLoad.keepSites.end();
+}
+
 ExpectedTick expectedOf(const MenuTrace& trace, const TraceTick& tick, const WalkFile& walk, const std::vector<std::uint32_t>& pollSites, bool menusReload, const WalkRow::Scope& scope = {},
-                        const std::vector<std::uint32_t>& helperAddresses = {}) {
+                        const std::vector<std::uint32_t>& helperAddresses = {}, const std::vector<std::uint32_t>& librarySounds = {}, const WalkRow::RaceLoad& raceLoad = {}) {
   ExpectedTick out;
   std::map<std::size_t, int> kept;   // per oracle-extra rule: the calls kept so far this tick
-  SoundFilter sounds;
+  SoundFilter sounds(librarySounds);
   bool afterMenusLoad = false;   // the tick's menus' loader poll has been seen
+  bool afterRaceLoad = false;    // the tick's race loader poll has been seen (`race-load`)
   int lastSound = -1;   // the kept sound call the following library draws belong to, until a primitive call comes
   const bool scoped = scope.entry != 0;
   bool active = !scoped, ended = false;   // a scoped row keeps only the events from the scope function's entry to the epilog's kick, and the epilog's own calls after it
@@ -256,7 +275,7 @@ ExpectedTick expectedOf(const MenuTrace& trace, const TraceTick& tick, const Wal
         }
         if (!active && ended && std::find(scope.tailSites.begin(), scope.tailSites.end(), marker.returnAddress) == scope.tailSites.end()) {
           // The race's own HUD saves colour entries into the kit's slots after the scope (a Free Run's lap and time text); the slot is the race's, not the screen's.
-          if (trace.functions()[marker.function].name == "colour_copy_a" && !marker.ints.empty() && marker.ints[0] < 32) out.raceSlots |= 1u << marker.ints[0];
+          if (trace.functions()[marker.function].name == "colour_copy_a" && !marker.ints.empty() && marker.ints[0] < kColourSlots) out.raceSlots |= 1u << marker.ints[0];
           continue;
         }
         if (!active && !ended) continue;
@@ -264,6 +283,7 @@ ExpectedTick expectedOf(const MenuTrace& trace, const TraceTick& tick, const Wal
         continue;
       }
     }
+    if (afterRaceLoad && (event.isDraw || !keptAfterRaceLoad(raceLoad, tick.calls[event.index].returnAddress))) continue;   // the loader's own work (`race-load`)
     if (event.isDraw) {
       const std::uint32_t site = tick.draws[event.index].returnAddress;
       out.drawSites.push_back(site);
@@ -275,6 +295,14 @@ ExpectedTick expectedOf(const MenuTrace& trace, const TraceTick& tick, const Wal
     const TraceCall& call = tick.calls[event.index];
     const TraceFunction& fn = trace.functions()[call.function];
     if ((call.flags & 1) != 0) continue;   // another thread's
+    // D1773, a `race-load` row only: the screen's poll of the race loader, whose logged `v0` is not its answer (the poll is busy while the next tick polls the same site).
+    if (raceLoad.on() && fn.address == static_cast<std::uint32_t>(LoaderFn::RaceLoad) && call.returnAddress == raceLoad.site) {
+      const ExpectedPoll poll{fn.address, call.returnAddress, false, 0, {}};
+      out.polls.push_back(poll);
+      out.menuPolls.push_back(poll);
+      afterRaceLoad = true;
+      continue;
+    }
     // K8 ending, a `menus-reload` row only: what the menus' loader `0x24C838` does inside (its music stop, its resource loads and file reads) is the host's load, not the screen's: the kit stands for it by the one poll.
     if (menusReload && ((call.returnAddress >= kMenusLoaderFirst && call.returnAddress < kMenusLoaderEnd) || (afterMenusLoad && call.returnAddress >= kLoaderHelperFirst && call.returnAddress < kLoaderHelperEnd))) continue;
     // And what the library does for it: the loader's reseed and voice bank load (`0x2A00D8` from the sound library's code) after its poll.
@@ -494,11 +522,14 @@ struct RecordedPoll {
 class RecordingServices : public MenuServices {
  public:
   std::int32_t sound(Site site, SoundFn fn, std::span<const std::int32_t> args) override {
-    sounds.push_back(RecordedSound{site, static_cast<std::uint32_t>(fn), std::vector<std::int32_t>(args.begin(), args.end())});
     apply(fn, args);
-    // The random draws the call makes inside the sound library (the bank set's), from the trace's draw events that follow the same call.
-    if (current && sounds.size() <= current->sounds.size() && current->sounds[sounds.size() - 1].function == static_cast<std::uint32_t>(fn))
-      for (const std::uint32_t at : current->sounds[sounds.size() - 1].draws) drawSites.push_back(at);
+    // A call at a library site the row does not compare (`library-sound`) is not recorded, as the trace's side leaves it out.
+    if (librarySounds == nullptr || comparedSoundSite(site, *librarySounds)) {
+      sounds.push_back(RecordedSound{site, static_cast<std::uint32_t>(fn), std::vector<std::int32_t>(args.begin(), args.end())});
+      // The random draws the call makes inside the sound library (the bank set's), from the trace's draw events that follow the same call.
+      if (current && sounds.size() <= current->sounds.size() && current->sounds[sounds.size() - 1].function == static_cast<std::uint32_t>(fn))
+        for (const std::uint32_t at : current->sounds[sounds.size() - 1].draws) drawSites.push_back(at);
+    }
     if (fn == SoundFn::MusicQuery) return track;
     if ((fn == SoundFn::Fn2A1340 || fn == SoundFn::Playing) && current) {   // the music-ready and the cue-playing queries answer what the trace's call returned
       std::size_t seen = 0;
@@ -565,6 +596,7 @@ class RecordingServices : public MenuServices {
   }
   std::vector<RecordedSound> sounds;
   std::vector<RecordedPoll> polls;
+  const std::vector<std::uint32_t>* librarySounds = nullptr;   // the row's `library-sound` sites
   std::vector<Site> drawSites;
   std::int32_t track = -1;
   // The tick being run and the one after it (for the answers), and this tick's counters.
@@ -600,7 +632,7 @@ struct OutsideInput {
 constexpr OutsideInput kOutsideInputs[] = {{0x334E4C, outside_word::kTurntableFrames}, {0x1E30710, outside_word::kLayoutIntro}, {0x1E306E8, outside_word::kLayoutPage},
                                          {0x1E3070C, outside_word::kLayoutCarSelect}, {0x1E306EC, outside_word::kLayoutRunner}, {0x1E3071C, load_game::kOutsideLayout},
                                          {0x1DBFCE0, pause_game::kOutsideMode}, {0x1DC015C, pause_game::kOutsidePort}, {0x1DC0B80, pause_game::kOutsideTouch},
-                                         {0x1E30B08, pause_game::kOutsideLetters}, {0x1E30708, outside_word::kLayoutOptions}, {0x1E30714, outside_word::kLayoutGarage},
+                                         {0x1E30B08, pause_game::kOutsideLetters}, {0x1E30708, outside_word::kLayoutOptions}, {0x1E30714, outside_word::kLayoutGarage}, {0x1E30704, outside_word::kLayoutVs},
                                          {0x1E30720, outside_word::kLayoutRecords}, {0x1E30718, outside_word::kLayoutFactory},
                                          {0x1E306F0, outside_word::kLayoutDuel}, {0x1E306F4, outside_word::kLayoutTimeAttack}, {0x1E306F8, outside_word::kLayoutFreeRun},
                                          {0x1E306FC, outside_word::kLayoutTrial99}, {0x1E30700, outside_word::kLayoutEatIt}};
@@ -897,7 +929,769 @@ std::string lettersPoseDifference(const MenuTrace& trace, const ExeImage& exe, c
   return {};
 }
 
+
+// What one tick of a row's run holds for its checks: the row's locals by reference and the values the checks hand on (a check is a function of this record; each returns false with `result.message` set).
+using TraceWordFn = std::function<void(const TraceTick&, std::uint32_t, std::uint32_t&)>;
+struct TickCheck {
+  RowResult& result;
+  const std::string& at;
+  const TraceTick& tick;
+  const ExpectedTick& want;
+  const MenuTrace& trace;
+  const ExeImage& exe;
+  const RunOptions& options;
+  view::MenuCallFrame& frame;
+  RecordingServices& services;
+  ExeMetrics& metrics;
+  MenuState& state;
+  const std::vector<TraceTick>& ticks;
+  const std::vector<ExpectedTick>& expected;
+  const std::size_t& t;
+  career::Record& record;
+  const bool& scoped;
+  const std::span<const std::uint32_t>& poolMirror;
+  const std::size_t& poolRow;
+  const MirroredPool& mirror;
+  const int& menuBlock;
+  const int& generatorBlock;
+  const std::uint32_t& raceAroundSeed;
+  core::LivePadSetups& livePads;
+  const int& livePadBlock;
+  const int& recordBlock;
+  const bool& optionCallsLogged;
+  std::string& error;
+  const MenuTrace::Before& before;
+  const int& handlerWord;
+  const int& padBlock;
+  const int& steerBlock;
+  TraceTextBank& textBank;
+  const int& bankPointerBlock;
+  const int& bankBlock;
+  CallRecorder& recorder;
+  const TraceWordFn& traceWord;
+  MenuResult stepped{};
+  std::vector<const view::MenuCall*> made{};
+  bool lineReset{};
+};
+
+void seedTick(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& tick = tk.tick;
+  const auto& want = tk.want;
+  const auto& trace = tk.trace;
+  const auto& options = tk.options;
+  auto& frame = tk.frame;
+  auto& services = tk.services;
+  auto& metrics = tk.metrics;
+  auto& state = tk.state;
+  const auto& ticks = tk.ticks;
+  const auto& expected = tk.expected;
+  const auto& t = tk.t;
+  auto& record = tk.record;
+  const auto& generatorBlock = tk.generatorBlock;
+  auto& livePads = tk.livePads;
+  const auto& livePadBlock = tk.livePadBlock;
+  const auto& before = tk.before;
+  const auto& handlerWord = tk.handlerWord;
+  auto& textBank = tk.textBank;
+  const auto& bankPointerBlock = tk.bankPointerBlock;
+  const auto& bankBlock = tk.bankBlock;
+  auto& recorder = tk.recorder;
+  frame.clear();
+  metrics.pool = &frame.textPool;
+  recorder.reset();
+  services.sounds.clear();
+  services.polls.clear();
+  services.drawSites.clear();
+  services.current = &want;
+  services.next = t + 1 < expected.size() ? &expected[t + 1] : nullptr;
+  services.readyCalls.clear();
+  services.pollCount.clear();
+  // The flow's handler word is an input of the menus: its value at the end of the tick before.
+  if (handlerWord >= 0) state.outside[outside_word::kFlowHandler] = (t == 0 ? before.entry : ticks[t - 1]).words[static_cast<std::size_t>(handlerWord)];
+  if (generatorBlock >= 0) state.outside[kit::ext::runner::kGameRngSeedWord] = le32(tick.blocks[static_cast<std::size_t>(generatorBlock)], 0);
+  for (const OutsideInput& input : kOutsideInputs) {
+    const int block = trace.blockIndex(input.block);
+    if (block >= 0) state.outside[input.index] = le32(tick.blocks[static_cast<std::size_t>(block)], 0);
+  }
+  // The race's words the race-side screens read (K8 U2b: `RaceFacts`), at the tick's end; a word whose block the trace lacks stays 0.
+  {
+    const auto direct = [&](std::uint32_t address, std::size_t offset, std::uint32_t& out) {
+      const int block = trace.blockIndex(address);
+      if (block >= 0 && tick.blocks[static_cast<std::size_t>(block)].size() >= offset + 4) out = le32(tick.blocks[static_cast<std::size_t>(block)], offset);
+    };
+    const auto behind = [&](std::uint32_t pointer, std::size_t offset, std::uint32_t& out) {
+      const int block = trace.indirectBlockIndex(pointer);
+      if (block >= 0 && tick.blocks[static_cast<std::size_t>(block)].size() >= offset + 4) out = le32(tick.blocks[static_cast<std::size_t>(block)], offset);
+    };
+    // A word inside a direct block of the trace (the block starts earlier: the race's words 0x1DC0A00 and 0x1DC0A0C lie in the block 0x1DC09EC).
+    const auto inside = [&](std::uint32_t address, std::uint32_t& out, const TraceTick& from) {
+      const auto& infos = trace.blockInfo();
+      for (std::size_t i = 0; i < infos.size(); ++i) {
+        if (infos[i].indirect || address < infos[i].address || address + 4 > infos[i].address + infos[i].length) continue;
+        const std::size_t offset = address - infos[i].address;
+        if (from.blocks[i].size() >= offset + 4) out = le32(from.blocks[i], offset);
+        return;
+      }
+    };
+    RaceFacts& race = state.race;
+    behind(0x1DBFD18, 0x1FC, race.playerFigure);
+    // The pause word is the pause's own output (it writes 2 on the tick it ends, after its draws): the screens read the tick before's.
+    inside(0x1DC0150, race.padsHeld, t == 0 ? before.entry : ticks[t - 1]);
+    inside(0x1DC0A0C, race.distance, tick);
+    inside(0x1DBFCEC, race.opponent, tick);
+    inside(0x1DC0A00, race.modeSub2, tick);
+    inside(0x1DC0B6C, race.player, tick);
+    direct(0x1DBFD0C, 0, race.lapCount);
+    behind(0x1DBFD18, 0x204, race.lapRecordCount);
+    behind(0x1DC0A28, 0x204, race.altRecordCount);
+    behind(0x1DC0A28, 0xC64, race.playerRank);   // K8 RP: the overlay's rank (the second player's lap word and the replay camera's view are not traced: they stay 0)
+    direct(0x1DBFCF0, 0, race.direction);
+    direct(0x1DBFCF0, 8, race.course);
+    direct(0x1DC098C, 0, race.raceTime);
+    direct(0x1DC09FC, 0, race.modeSub);
+    for (std::size_t i = 0; i < race.sectorsRun.size(); ++i) {
+      direct(0x1DC0998, i * 4, race.sectorsRun[i]);
+      direct(0x1DC04B4, i * 4, race.sectorsShown[i]);
+    }
+    direct(0x1DBFD14, 0, race.position);
+    direct(0x1DC09F0, 4, race.finishPosition);   // the block 0x1DC09F0 holds 0x1DC09F4 at +4
+    for (std::size_t i = 0; i < race.lapTimes.size(); ++i) behind(0x1DC09EC, i * 4, race.lapTimes[i]);
+    if (options.perturbation == Perturbation::RaceWord) race.lapCount += 1;   // the negative control: a race word the retire page reads, changed on every tick
+    if (options.perturbation == Perturbation::LapTime && race.lapCount > 0 && race.modeSub > 1) {   // K8 R8: the first lap's time, on a race with a lap run (the lap rows read it)
+      race.lapTimes[0] += 1;
+      result.lapTimeApplied = true;
+    }
+  }
+  // The entry seeds of a row that starts inside a screen: the game's words the screen keeps, at the tick before the row (traces since k8-w1-v7). Set at the row's first tick only.
+  state.outside[outside_word::kSeedValid] = 0;
+  if (t == 0) {
+    bool all = true;
+    for (const SeedInput& seed : kSeedInputs) {
+      const int block = trace.blockIndex(seed.block);
+      if (block < 0) {
+        all = false;
+        break;
+      }
+      state.outside[seed.index] = le32(before.entry.blocks[static_cast<std::size_t>(block)], seed.offset);
+    }
+    if (all) state.outside[outside_word::kSeedValid] = 1;
+  }
+  // The record's negative control again after the first tick: the menus' first tick rebuilds the record, which erases a change made at the entry (the main menu's rows).
+  if (t == 1 && options.perturbation == Perturbation::Record) ++record.race_count;
+  if (livePadBlock >= 0) {
+    const std::vector<std::uint8_t>& live = (t == 0 ? before.entry : ticks[t - 1]).blocks[static_cast<std::size_t>(livePadBlock)];
+    for (std::size_t i = 0; i < livePads.size() && i < live.size(); ++i) livePads[i] = live[i];
+  }
+  // The text bank as the tick before left it: the bank changes only when a screen calls `0x250848` (the layout block), which the screens do after the prelude has drawn the information line.
+  {
+    const TraceTick& previous = t == 0 ? before.entry : ticks[t - 1];
+    textBank.set(&previous.blocks[static_cast<std::size_t>(bankPointerBlock)], &previous.blocks[static_cast<std::size_t>(bankBlock)]);
+  }
+}
+
+bool compareCalls(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& want = tk.want;
+  const auto& exe = tk.exe;
+  auto& frame = tk.frame;
+  auto& metrics = tk.metrics;
+  auto& made = tk.made;
+  struct StackText {
+    bool set = false;
+    std::uint32_t address = 0;
+    std::uint32_t source = 0;
+    std::uint32_t site = 0;   // the call site that set the anchor
+  };
+  std::array<StackText, 2> stackTexts{};
+  std::map<std::uint32_t, StackText> slotLists;   // K8 U5: per-site anchors of stack slot texts, made only when the shared anchor fails at a site other than its own
+
+  // The primitive calls.
+  for (const view::MenuCall& c : frame.calls)
+    if (oracleLogs(c.primitive)) made.push_back(&c);
+  const std::size_t shared = made.size() < want.calls.size() ? made.size() : want.calls.size();
+  for (std::size_t i = 0; i < shared; ++i) {
+    const view::MenuCall& got = *made[i];
+    const ExpectedCall& exp = want.calls[i];
+    std::string why;
+    if (got.primitive != exp.primitive) why = "primitive " + std::to_string(static_cast<int>(got.primitive)) + " against " + std::to_string(static_cast<int>(exp.primitive));
+    else if (got.site != exp.site) why = "site";
+    else {
+      const int textArg = textArgument(got.primitive);
+      for (std::size_t a = 0; a < got.intCount; ++a) {
+        const std::uint32_t theirs = a < exp.ints.size() ? exp.ints[a] : 0;
+        bool equal = got.ints[a] == theirs;
+        if (static_cast<int>(a) == textArg) {
+          const std::uint32_t word = got.ints[a];
+          if (theirs == kFormatBuffer || theirs == kRecordName || theirs == kRecordShortName || (theirs >= kSaveBuffer && theirs < kSaveBuffer + kSaveBufferSize) ||
+              (theirs >= 0x1E2D100 && theirs < 0x1E2F4A0)) {
+            equal = true;   // text the game formats (sprintf) into its shared buffer, the record's name, a name inside the card's data buffer or in the record's tables (the rankings): the address says nothing, the string is compared below
+          } else if (!view::text_ref::isStackBacked(word)) {
+            equal = word == theirs;
+          } else if (theirs < kStackFirst || theirs >= kStackLast) {
+            equal = false;
+          } else {
+            // Which text is drawn: the stack addresses of the tick's texts of one kind keep the distance their sources have (the welcome text's entries are 56 bytes apart, the labels' slots 12).
+            const bool literal = (word & 0x40000000u) != 0;
+            const std::uint32_t slotField = literal ? 0u : (word >> 22) & 0xFFu;   // a stack copy at a known slot (`stackSlotText`): its offset in the list
+            // A stack label lies where the function's code stores it (`labelOffset`; 12 bytes a slot where the reader finds no run).
+            const std::int64_t labelAt = literal ? metrics.labelOffset(word) : -1;
+            const std::uint32_t source = literal ? (labelAt >= 0 ? static_cast<std::uint32_t>(labelAt) : ((word >> 22) & 0xFFu) * 12u) : slotField != 0 ? slotField - 1 : (word & 0x3FFFFFFFu);
+            StackText& first = stackTexts[literal ? 1 : 0];
+            if (!first.set) first = StackText{true, theirs, source, got.site};
+            equal = theirs - first.address == source - first.source;
+            // K8 U5: a slot of a list (`stackSlotText`) that the shared anchor does not place, drawn by another site than the anchor's, anchors on its own site: two functions' lists in one tick lie in
+            // different frames (the factory's header at 0x28D1B4 and its car page's width at 0x28DB7C). A list drawn by the anchor's own site (the results' choice lists, U2b) keeps the shared anchor.
+            if (!equal && !literal && slotField != 0 && got.site != first.site) {
+              StackText& own = slotLists[got.site];
+              if (!own.set) own = StackText{true, theirs, source, got.site};
+              equal = theirs - own.address == source - own.source;
+            }
+          }
+        }
+        if (!equal) {
+          why = "argument " + std::to_string(a) + (static_cast<int>(a) == textArg && view::text_ref::isStackBacked(got.ints[a]) ? " (a stack text: oracle " + hex(theirs) + ", first of its kind " + hex(stackTexts[(got.ints[a] & 0x40000000u) != 0 ? 1 : 0].address) +
+                                                                                                                                  (slotLists.count(got.site) != 0 ? ", of its site " + hex(slotLists[got.site].address) : std::string()) + ")" : std::string());
+          break;
+        }
+      }
+      // Version 2: the values behind the pointers. A fill's rectangle is the call's `extra`; a text argument's string is what the oracle read there.
+      if (why.empty() && got.primitive == MenuPrimitive::Fill && exp.hasPointed) {
+        for (std::size_t k = 0; k < 4 && why.empty(); ++k)
+          if (exp.pointed.size() < 16 || got.extra[k] != le32(exp.pointed, k * 4)) why = "the fill's rectangle (word " + std::to_string(k) + ")";
+      }
+      if (why.empty() && textArg >= 0 && exp.hasPointed && got.intCount > static_cast<std::size_t>(textArg)) {
+        const std::uint32_t word = got.ints[static_cast<std::size_t>(textArg)];
+        std::string theirs(exp.pointed.begin(), exp.pointed.end());
+        if (!theirs.empty() && theirs.back() == '\0') theirs.pop_back();
+        if ((word & 0xC0000000u) == 0xC0000000u) {
+          // A label the game builds on its stack from constants in a function's code: read from that code in the executable (`readInlineLabels`), compared with what the oracle read behind the pointer.
+          std::string ours = metrics.label(word);
+          capToTrace(ours, exp.pointed);
+          if (ours != theirs) why = "the text of an inline label (function " + hex(word & 0x3FFFFFu) + " slot " + std::to_string((word >> 22) & 0xFF) + ": kit '" + ours + "', oracle '" + theirs + "')";
+        } else if ((word & 0xC0000000u) != 0x40000000u) {
+          std::string ours;
+          const std::uint32_t textMask = (word & 0xC0000000u) == 0x80000000u && ((word >> 22) & 0xFFu) != 0 ? 0x3FFFFFu : 0x3FFFFFFFu;
+          for (std::uint32_t cursor = word & textMask; ours.size() < kTraceTextCap; ++cursor) {
+            const std::uint8_t c = exe.u8(cursor);
+            if (c == 0) break;
+            ours.push_back(static_cast<char>(c));
+          }
+          if (ours != theirs) why = "the text drawn (kit '" + ours + "', oracle '" + theirs + "')";
+        } else {
+          std::string ours = metrics.evaluate(word & 0x3FFFFFFFu);   // a format record of the pool
+          capToTrace(ours, exp.pointed);
+          if (ours != theirs) why = "the formatted text drawn (kit '" + ours + "', oracle '" + theirs + "')";
+        }
+      }
+    }
+    if (!why.empty()) {
+      result.message = at + "call " + std::to_string(i) + " (" + why + ") at site " + hex(exp.site) + ": kit " + std::to_string(static_cast<int>(got.primitive)) + " [" + callText(got) + "] at " + hex(got.site) + ", oracle " +
+                       std::to_string(static_cast<int>(exp.primitive)) + " [" + callText(exp.ints, got.intCount) + "]";
+      {   // the texts, when the call has one, so that a difference in a coordinate can be read with its string
+        const int shown = textArgument(got.primitive);
+        if (shown >= 0 && exp.hasPointed && got.intCount > static_cast<std::size_t>(shown)) {
+          const std::uint32_t word = got.ints[static_cast<std::size_t>(shown)];
+          std::string theirs(exp.pointed.begin(), exp.pointed.end());
+          if (!theirs.empty() && theirs.back() == '\0') theirs.pop_back();
+          std::string ours = (word & 0xC0000000u) == 0x40000000u ? metrics.evaluate(word & 0x3FFFFFFFu) : (word & 0xC0000000u) == 0xC0000000u ? metrics.label(word) : std::string("(executable text)");
+          result.message += "; text: kit '" + ours + "', oracle '" + theirs + "'";
+        }
+      }
+      return false;
+    }
+    ++result.callsCompared;
+  }
+  if (made.size() != want.calls.size()) {
+    const bool kitShort = made.size() < want.calls.size();
+    const std::size_t i = shared;
+    result.message = at + "the kit made " + std::to_string(made.size()) + " primitive calls, the oracle " + std::to_string(want.calls.size()) + "; first extra call " + std::to_string(i) + (kitShort ? " is the oracle's: primitive " +
+                     std::to_string(static_cast<int>(want.calls[i].primitive)) + " at " + hex(want.calls[i].site) + " [" + callText(want.calls[i].ints, want.calls[i].ints.size() < 6 ? want.calls[i].ints.size() : 6) + "]"
+                                                                : " is the kit's: primitive " + std::to_string(static_cast<int>(made[i]->primitive)) + " at " + hex(made[i]->site) + " [" + callText(*made[i]) + "]");
+    return false;
+  }
+  return true;
+}
+
+bool compareSounds(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& want = tk.want;
+  auto& services = tk.services;
+  const auto& optionCallsLogged = tk.optionCallsLogged;
+  // The sound calls. K8 U4: a trace made before W2 does not log the sound driver's option calls (`SoundFn::OptionLevel`, `OptionStereo`): the kit's are left out of the comparison there.
+  if (!optionCallsLogged)
+    std::erase_if(services.sounds, [](const RecordedSound& s) { return s.function == static_cast<std::uint32_t>(SoundFn::OptionLevel) || s.function == static_cast<std::uint32_t>(SoundFn::OptionStereo); });
+  if (services.sounds.size() != want.sounds.size()) {
+    result.message = at + "the kit made " + std::to_string(services.sounds.size()) + " sound calls, the oracle " + std::to_string(want.sounds.size());
+    return false;
+  }
+  for (std::size_t i = 0; i < want.sounds.size(); ++i) {
+    const RecordedSound& got = services.sounds[i];
+    const ExpectedSound& exp = want.sounds[i];
+    bool equal = got.function == exp.function && got.site == exp.site;
+    for (std::size_t a = 0; equal && a < got.args.size(); ++a) equal = a < exp.ints.size() && static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
+    if (!equal) {
+      result.message = at + "sound call " + std::to_string(i) + ": kit " + hex(got.function) + " at " + hex(got.site) + ", oracle " + hex(exp.function) + " at " + hex(exp.site);
+      return false;
+    }
+    ++result.soundsCompared;
+  }
+  return true;
+}
+
+bool compareHelperCalls(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& want = tk.want;
+  const auto& options = tk.options;
+  auto& frame = tk.frame;
+  const auto& ticks = tk.ticks;
+  const auto& expected = tk.expected;
+  const auto& t = tk.t;
+  const auto& scoped = tk.scoped;
+  auto& stepped = tk.stepped;
+  // A race-side row: the screen's result equals the scope function's return value, and the helpers it drew through (`kit::ext::race::helper`, a direct packet whose ints[0] is the helper's address) are the
+  // trace's records of the row's `helpers` addresses: function, site, the integer and float arguments, in order.
+  // K8 U4: a dispatcher row with a `helpers` line compares its helper calls the same way (the options' sound page draws its bars and sets the driver's levels through helpers).
+  if (scoped || !options.helpers.empty()) {
+    // The screen ends (a typed `Exit`) on the tick after which the trace holds no scope; the last tick of the row has no next tick to tell.
+    if (scoped && t + 1 < ticks.size()) {
+      const bool leaves = !expected[t + 1].inScope;
+      if (leaves != (stepped.kind == MenuResultKind::Exit)) {
+        result.message = at + (leaves ? "the trace's scope ends here (the race goes on alone), the screen returned code " + std::to_string(stepped.code) + " and does not leave" : "the screen leaves (code " + std::to_string(stepped.code) + ") and the trace's scope goes on");
+        return false;
+      }
+    }
+    std::vector<const view::MenuCall*> ours;
+    for (const view::MenuCall& c : frame.calls)
+      if (c.primitive == MenuPrimitive::DirectPacket && c.intCount > 0 && std::find(options.helpers.begin(), options.helpers.end(), c.ints[0]) != options.helpers.end() &&
+          !(c.site >= kHintStripFirst && c.site < kHintStripEnd))   // the hint strip's helper calls are the strip's own state, as on the oracle's side
+        ours.push_back(&c);
+    for (std::size_t i = 0; i < ours.size() || i < want.helpers.size(); ++i) {
+      if (i >= ours.size() || i >= want.helpers.size()) {
+        result.message = at + "the kit made " + std::to_string(ours.size()) + " helper calls, the oracle " + std::to_string(want.helpers.size()) + "; first extra: " +
+                         (i >= ours.size() ? "the oracle's " + hex(want.helpers[i].function) + " at " + hex(want.helpers[i].site) : "the kit's " + hex(ours[i]->ints[0]) + " at " + hex(ours[i]->site));
+        return false;
+      }
+      const view::MenuCall& got = *ours[i];
+      const ExpectedHelper& exp = want.helpers[i];
+      std::string why;
+      if (got.ints[0] != exp.function) why = "function";
+      else if (got.site != exp.site) why = "site";
+      for (std::size_t a = 1; why.empty() && a < got.intCount; ++a)
+        if (got.ints[a] != (a - 1 < exp.ints.size() ? exp.ints[a - 1] : 0u)) why = "argument " + std::to_string(a - 1);
+      for (std::size_t a = 0; why.empty() && a < got.floatCount; ++a)
+        if (got.floats[a] != (a < exp.floats.size() ? exp.floats[a] : 0u)) why = "float argument " + std::to_string(a);
+      if (!why.empty()) {
+        std::string args = "kit [";
+        for (std::size_t a = 1; a < got.intCount; ++a) args += (a > 1 ? " " : "") + hex(got.ints[a]);
+        args += "] oracle [" + callText(exp.ints, got.intCount > 0 ? got.intCount - 1 : 0) + "]";
+        result.message = at + "helper call " + std::to_string(i) + " (" + why + ") of " + hex(exp.function) + " at " + hex(exp.site) + ": kit " + hex(got.ints[0]) + " at " + hex(got.site) + ", " + args;
+        return false;
+      }
+      ++result.helperCallsCompared;
+    }
+  }
+  return true;
+}
+
+bool compareCardCalls(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& want = tk.want;
+  const auto& trace = tk.trace;
+  const auto& options = tk.options;
+  auto& frame = tk.frame;
+  // The card wrappers (rows with a `card` line): the calls the kit made through `kit::ext::card` (a direct packet whose kind is the wrapper's address, the value the model returned in `extra[0]`) against the trace's
+  // second wrapper records of kind S: function, call site and the returned value (not the save-screen scene's: its result is a packet address). The card record's type, result and entry count (`extra[1]` to `extra[3]`)
+  // as the tick's last call left them equal the trace's block `0x1E40840` at the tick's end.
+  if (!options.cardFile.empty() || options.cardEmpty) {
+    std::vector<const view::MenuCall*> ours;
+    for (const view::MenuCall& c : frame.calls)
+      if (c.primitive == MenuPrimitive::DirectPacket && c.intCount > 0 && isCardWrapper(c.ints[0])) ours.push_back(&c);
+    if (ours.size() != want.cards.size()) {
+      result.message = at + "the kit made " + std::to_string(ours.size()) + " card calls, the oracle " + std::to_string(want.cards.size());
+      return false;
+    }
+    for (std::size_t i = 0; i < ours.size(); ++i) {
+      const view::MenuCall& got = *ours[i];
+      const ExpectedCard& exp = want.cards[i];
+      std::string why;
+      if (got.ints[0] != exp.function) why = "function";
+      else if (got.site != exp.site) why = "site";
+      else if (exp.function != 0x2AAA60 && static_cast<std::int32_t>(got.extra[0]) != exp.v0) why = "returned value";
+      if (!why.empty()) {
+        result.message = at + "card call " + std::to_string(i) + " (" + why + "): kit " + hex(got.ints[0]) + " at " + hex(got.site) + " returned " + hex(got.extra[0]) + ", oracle " + hex(exp.function) + " at " + hex(exp.site) +
+                         " returned " + hex(static_cast<std::uint32_t>(exp.v0));
+        return false;
+      }
+      ++result.cardCallsCompared;
+    }
+    // D2009: the record compared is the port's (`0x1E40840 + 0x300 port`) that the tick's last wrapper call on a record was given (its first argument in the trace); a tick's calls are all on one port. A tick
+    // whose calls take no record (the save-slot scene, the save side's slot save `0x2ABC18`, whose first argument is the slot) compares port 0's: the save side has no other port.
+    constexpr std::uint32_t kRecordPort0 = 0x1E40840, kRecordPort1 = 0x1E40B40;
+    std::uint32_t record = kRecordPort0;
+    for (std::size_t i = want.cards.size(); i-- > 0;)
+      if (!want.cards[i].ints.empty() && (want.cards[i].ints[0] == kRecordPort0 || want.cards[i].ints[0] == kRecordPort1)) {
+        record = want.cards[i].ints[0];
+        break;
+      }
+    const int cardBlock = trace.blockIndex(record);
+    if (cardBlock < 0 || tick.blocks[static_cast<std::size_t>(cardBlock)].size() < 0x18) {
+      result.message = at + "a card row needs the trace's block " + hex(record) + " (at least 0x18 bytes): the card record is not compared without it";
+      return false;
+    }
+    if (!ours.empty()) {
+      const std::vector<std::uint8_t>& block = tick.blocks[static_cast<std::size_t>(cardBlock)];
+      const view::MenuCall& last = *ours.back();
+      const struct { const char* name; std::size_t offset; std::uint32_t ours; } fields[] = {{"type", 0x08, last.extra[1]}, {"result", 0x10, last.extra[2]}, {"entry count", 0x14, last.extra[3]}};
+      for (const auto& field : fields)
+        if (field.offset + 4 <= block.size() && le32(block, field.offset) != field.ours) {
+          result.message = at + "card record " + field.name + " (RAM " + hex(record + static_cast<std::uint32_t>(field.offset)) + "): kit " + hex(field.ours) + ", oracle " + hex(le32(block, field.offset));
+          return false;
+        }
+    }
+  }
+  return true;
+}
+
+bool compareLoaderPolls(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& want = tk.want;
+  const auto& trace = tk.trace;
+  const auto& options = tk.options;
+  auto& services = tk.services;
+  // The loader's polls: the kit's calls of `MenuServices::loader` against the polls the menu code made in the trace (function, site, and the arguments the oracle logs for the resource load and the file read).
+  // A status poll the trace does not log (`isStatusPoll`: only traces made for W7 log them) is left out only where the row declares it (`unlogged-poll <function>@<site>`, walk_table.h): the oracle's game made it
+  // too, unseen (k8-end-c, tick 20505: on its first tick in state 1, its wait count 0, below 0x12D, the report calls the card-ready query `0x297FE0` from `0x24F988` [read @ 0x24F968 to 0x24F988], and its state
+  // word shows the answer: ready). Its answer is still checked through the screen's words. Any other unlogged kit poll stays in the list and fails the count or the order below. The skipped ones are counted.
+  std::vector<const RecordedPoll*> kitPolls;
+  for (const RecordedPoll& p : services.polls) {
+    // A stream wait the kit makes from inside the library's own range (`0x29A5F8`, which the music player's hand-off calls) is the library's: the trace logs no poll for it (the expected side leaves it out the same way),
+    // only the patch's echo, which the services' stream wait already recorded as a sound.
+    if (p.function == static_cast<std::uint32_t>(LoaderFn::StreamWait) && p.site >= 0x29A500 && p.site < 0x29A700) continue;
+    bool declared = false;
+    if (isStatusPoll(p.function) && trace.functionAt(p.function) < 0)
+      for (const WalkRow::UnloggedPoll& u : options.unloggedPolls) declared = declared || (u.function == p.function && u.site == p.site);
+    if (declared) ++result.statusPollsUnlogged;
+    else kitPolls.push_back(&p);
+  }
+  if (kitPolls.size() != want.menuPolls.size()) {
+    result.message = at + "the kit made " + std::to_string(kitPolls.size()) + " loader polls, the oracle " + std::to_string(want.menuPolls.size());
+    for (const RecordedPoll* p : kitPolls) result.message += "; kit " + hex(p->function) + " at " + hex(p->site);
+    for (const ExpectedPoll& p : want.menuPolls) result.message += "; oracle " + hex(p.function) + " at " + hex(p.site);
+    return false;
+  }
+  for (std::size_t i = 0; i < want.menuPolls.size(); ++i) {
+    const RecordedPoll& got = *kitPolls[i];
+    const ExpectedPoll& exp = want.menuPolls[i];
+    bool equal = got.function == exp.function && got.site == exp.site;
+    if (equal && exp.function == static_cast<std::uint32_t>(LoaderFn::ResourceLoad))
+      for (std::size_t a = 0; equal && a < 3; ++a) equal = a < got.args.size() && a < exp.ints.size() && static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
+    if (equal && (isStatusPoll(exp.function) || exp.function == kMenusLoad)) {   // every logged argument, and the kit must pass as many; of the file poll `0x293950(buffer, name)` the stack buffer is skipped
+      equal = got.args.size() == exp.ints.size();
+      for (std::size_t a = exp.function == 0x293950 ? 1 : 0; equal && a < exp.ints.size(); ++a) equal = static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
+    }
+    if (equal && (exp.function == static_cast<std::uint32_t>(LoaderFn::FileLoad) || exp.function == kGarageFileRead)) equal = got.args.size() > 1 && exp.ints.size() > 1 && static_cast<std::uint32_t>(got.args[1]) == exp.ints[1];   // the file number
+    if (!equal) {
+      result.message = at + "loader poll " + std::to_string(i) + ": kit " + hex(got.function) + " at " + hex(got.site) + ", oracle " + hex(exp.function) + " at " + hex(exp.site);
+      return false;
+    }
+  }
+
+  // The library's draws.
+  if (services.drawSites.size() != want.drawSites.size()) {
+    result.message = at + "the kit drew " + std::to_string(services.drawSites.size()) + " random numbers, the oracle " + std::to_string(want.drawSites.size());
+    return false;
+  }
+  result.drawsCompared += want.drawSites.size();
+  return true;
+}
+
+bool compareMenuBlock(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& want = tk.want;
+  const auto& options = tk.options;
+  auto& state = tk.state;
+  const auto& menuBlock = tk.menuBlock;
+  // The menu block: every word below the pointer words the loader fills (`0x1E308C8` on).
+  const std::vector<std::uint8_t>& theirBlock = tick.blocks[static_cast<std::size_t>(menuBlock)];
+  // K8 ending, a `menus-reload` row only: while the menus' loader runs (the runner's poll of `0x24C838`) it works on the menus' words inside its busy polls: it stores its heap address in the round models'
+  // table `0x1E30880`, resets the information line, and its own card query writes the card status `0x1E30830` (3, then 0 again on the done tick). The kit applies the loader's whole effect on the done poll
+  // (`MenuKit::loaderResets`: the models' word then holds the loader's handle), which is compared like any other tick; a busy poll skips each of those words from the tick the row names for it on.
+  const bool loaderPolled = std::any_of(want.menuPolls.begin(), want.menuPolls.end(), [](const ExpectedPoll& p) { return p.function == kMenusLoad; });
+  const WalkRow::MenusReload& reload = options.menusReload;
+  const bool loaderBusy = reload.on() && loaderPolled && state.block[blockIndex(0x1E30880)] != pointer_word::kLoaderHandle;
+  const bool modelsMoved = loaderBusy && tick.counter >= reload.models, lineReset = loaderBusy && tick.counter >= reload.line, cardQueried = loaderBusy && tick.counter >= reload.card;
+  // D1773, a `race-load` row: the race loader stores its heap address in the same table word (`k8-w3-c1` 2133, a host value; the row's `race-load-writes`); it is the only block word it writes.
+  const bool raceLoadPolled = std::any_of(want.menuPolls.begin(), want.menuPolls.end(), [](const ExpectedPoll& p) { return p.function == static_cast<std::uint32_t>(LoaderFn::RaceLoad); });
+  const bool raceLoading = options.raceLoad.modelsFrom != 0 && tick.counter >= options.raceLoad.modelsFrom && raceLoadPolled;
+  // And it loads the layout block `0x250848` (`k8-w3-c1` 2142, the row's third tick), which resets the information line, as the menus' loader does.
+  const bool raceLineReset = options.raceLoad.lineFrom != 0 && tick.counter >= options.raceLoad.lineFrom && raceLoadPolled;
+  for (std::size_t i = 0; i < kComparedBlockWords; ++i) {
+    if ((modelsMoved || raceLoading) && i == blockIndex(0x1E30880)) continue;   // the models' table, until the kit's poll answers done; or the race loader's heap
+    if (cardQueried && i == blockIndex(0x1E30830)) continue;   // the card status the loader's own card query writes
+    const std::uint32_t theirs = le32(theirBlock, i * 4);
+    // The loader's addresses are host values: the words of `pointer_word` are compared as set or not set (`0x1E30880` only in a `menus-reload` row: elsewhere the kit never holds the loader's handle there).
+    // A word the kit holds exactly (a value the row started with and the screen left) is compared exactly; a word the screen set to the handle must be set in the trace too.
+    const bool asPointer = pointer_word::isPointerWord(i) && (i != blockIndex(0x1E30880) || reload.on());
+    const bool different = asPointer && state.block[i] == pointer_word::kLoaderHandle ? theirs == 0 : state.block[i] != theirs;
+    if (different) {
+      result.message = at + "menu block word " + hex(kMenuBlockAddress + static_cast<std::uint32_t>(i) * 4) + ": kit " + hex(state.block[i]) + ", oracle " + hex(theirs);
+      return false;
+    }
+    ++result.wordsCompared;
+  }
+  tk.lineReset = lineReset || raceLineReset;
+  return true;
+}
+
+bool compareScreenWords(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  auto& state = tk.state;
+  const auto& scoped = tk.scoped;
+  const auto& poolMirror = tk.poolMirror;
+  const auto& poolRow = tk.poolRow;
+  const auto& traceWord = tk.traceWord;
+  auto& stepped = tk.stepped;
+  // The screen's own words (a scoped row): the pool's mirrored words against the trace's blocks at the tick's end.
+  for (std::size_t i = 0; i < poolMirror.size(); ++i) {
+    std::uint32_t theirs = 0;
+    traceWord(tick, poolMirror[i], theirs);
+    // The tick the pause ends on: the race, no longer paused, steps its animation table once after the scope, so the animation words (0x1DABF38 to 0x1DABF4C) are the race's then.
+    const bool racesAnimation = scoped && stepped.kind == MenuResultKind::Exit && poolMirror[i] >= kRaceAnimationFirst && poolMirror[i] <= kRaceAnimationLast;
+    // A loader address (the heap mark): the kit stores `kLoaderHandle` where the game stores the mark, compared as set (as the menu block's pointer words).
+    const bool loaderWord = std::find(tk.mirror.loaderWords.begin(), tk.mirror.loaderWords.end(), poolMirror[i]) != tk.mirror.loaderWords.end();
+    const bool different = loaderWord && state.screen[poolRow][i] == pointer_word::kLoaderHandle ? theirs == 0 : state.screen[poolRow][i] != theirs;
+    if (!racesAnimation && different) {
+      result.message = at + "the screen's word " + hex(poolMirror[i]) + ": kit " + hex(state.screen[poolRow][i]) + ", oracle " + hex(theirs);
+      return false;
+    }
+    ++result.wordsCompared;
+  }
+  return true;
+}
+
+bool compareLivePads(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& mirror = tk.mirror;
+  auto& livePads = tk.livePads;
+  const auto& livePadBlock = tk.livePadBlock;
+  // K8 U4d: the controller pages edit the pads' live set-up (0x1DBFAF0, 0xB8 bytes) in place: what the page left in the host's copy is the trace's block at the tick's end. Every byte is compared, so
+  // the writes of the presets (`0x20EBF8`) and of the settings the pages keep are proved. The record (`record on`) holds the saved copy.
+  if (livePadBlock >= 0 && mirror.screen.rfind("controller", 0) == 0) {
+    const std::vector<std::uint8_t>& after = tick.blocks[static_cast<std::size_t>(livePadBlock)];
+    for (std::size_t i = 0; i < livePads.size() && i < after.size(); ++i) {
+      if (livePads[i] != after[i]) {
+        result.message = at + "the pad set-up's byte +" + hex(static_cast<std::uint32_t>(i)) + " (0x1DBFAF0): kit " + hex(livePads[i]) + ", oracle " + hex(after[i]);
+        return false;
+      }
+    }
+    ++result.wordsCompared;
+  }
+  return true;
+}
+
+bool compareLettersPose(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& trace = tk.trace;
+  const auto& exe = tk.exe;
+  auto& frame = tk.frame;
+  auto& made = tk.made;
+  // The 3D letters' pose of the tick's last letters call.
+  {
+    const std::string why = frame.scenes.empty() ? lettersPoseDifference(trace, exe, tick, made) : std::string();
+    if (!why.empty()) {
+      result.message = at + why;
+      return false;
+    }
+  }
+  return true;
+}
+
+bool compareGenerator(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& options = tk.options;
+  auto& state = tk.state;
+  const auto& generatorBlock = tk.generatorBlock;
+  const auto& raceAroundSeed = tk.raceAroundSeed;
+  // The game's generator. `race-around on`: the race drew from it around the scope, so the trace's word is not the screen's; the screen must have left it as the tick's seed (it draws nothing from it).
+  if (generatorBlock >= 0 && options.raceAround) {
+    if (state.outside[kit::ext::runner::kGameRngWord] != raceAroundSeed) {
+      result.message = at + "the screen drew from the game's generator inside a race-around row: kit " + hex(state.outside[kit::ext::runner::kGameRngWord]) + ", seeded " + hex(raceAroundSeed);
+      return false;
+    }
+    ++result.wordsCompared;
+  }
+  if (generatorBlock >= 0 && !options.raceAround) {
+    const std::uint32_t theirs = le32(tick.blocks[static_cast<std::size_t>(generatorBlock)], 4);
+    if (state.outside[kit::ext::runner::kGameRngWord] != theirs) {
+      result.message = at + "the game's generator state: kit " + hex(state.outside[kit::ext::runner::kGameRngWord]) + ", oracle " + hex(theirs);
+      return false;
+    }
+    ++result.wordsCompared;
+  }
+  return true;
+}
+
+bool compareKitState(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& want = tk.want;
+  const auto& trace = tk.trace;
+  auto& state = tk.state;
+  const auto& scoped = tk.scoped;
+  auto& error = tk.error;
+  auto& stepped = tk.stepped;
+  auto& lineReset = tk.lineReset;
+  // D1773, a `race-load` row: the race loader loads the preview's files over the colour table (`k8-w3-c1`: from 2055, its third poll; the menus' loader reloads it when the player ends). From the tick the row's
+  // `race-load-writes` names, on a tick that polls the loader, the table is not the menus' and is not compared; the slots, the fades and the strip still are (the line until the row's line tick).
+  const WalkRow::RaceLoad& raceLoad = tk.options.raceLoad;
+  const bool tableOverwritten = raceLoad.coloursFrom != 0 && tick.counter >= raceLoad.coloursFrom &&
+                                std::any_of(want.menuPolls.begin(), want.menuPolls.end(), [](const ExpectedPoll& p) { return p.function == static_cast<std::uint32_t>(LoaderFn::RaceLoad); });
+  // The kit's own state: the colour table (the fades change it in place), its save slots and the two fade counters.
+  KitState theirKit;
+  if (!kitStateOf(trace, tick, theirKit, error)) {
+    result.message = error;
+    return false;
+  }
+  for (std::size_t i = 0; i < kColourEntries && !tableOverwritten; ++i)
+    if (state.kit.colours[i] != theirKit.colours[i]) {
+      result.message = at + "colour table entry " + hex(static_cast<std::uint32_t>(i)) + ": kit " + hex(state.kit.colours[i]) + ", oracle " + hex(theirKit.colours[i]);
+      return false;
+    }
+  // The slots the trace holds (an older trace's block is 0x20 bytes: slots 0 to 7; since k8-w1-v7 the block `1D6AC20:C` holds slots 8 to 10).
+  const std::size_t slotsHeld = std::min(kColourSlots, tick.blocks[static_cast<std::size_t>(trace.blockIndex(kColourSlotBlock))].size() / 4 + (trace.blockIndex(kColourSlotsMoreBlock) >= 0 ? 3 : 0));
+  for (std::size_t i = 0; i < slotsHeld; ++i)
+    if (state.kit.slots[i] != theirKit.slots[i] && (want.raceSlots & (1u << i)) == 0) {
+      result.message = at + "colour slot " + std::to_string(i) + ": kit " + hex(state.kit.slots[i]) + ", oracle " + hex(theirKit.slots[i]);
+      return false;
+    }
+  if (state.kit.fadeIn != theirKit.fadeIn || state.kit.fadeOut != theirKit.fadeOut) {
+    result.message = at + "fade counters: kit " + std::to_string(state.kit.fadeIn) + "/" + std::to_string(state.kit.fadeOut) + " (in/out), oracle " + std::to_string(theirKit.fadeIn) + "/" + std::to_string(theirKit.fadeOut);
+    return false;
+  }
+  result.wordsCompared += (tableOverwritten ? 0 : kColourEntries) + slotsHeld + 2;
+
+  // The button-hint strip: the record and the animation's entry 0, word by word.
+  {
+    const auto ours = stripWords(state.kit.strip);
+    const auto theirs = stripWords(theirKit.strip);
+    // The tick the pause ends on: the race steps its animation table once after the scope, and the strip's animation is the table's entry 0 (the words from "animation flags" on).
+    const std::size_t compared = scoped && stepped.kind == MenuResultKind::Exit ? kStripWordsBeforeAnimation : ours.size();
+    for (std::size_t i = 0; i < compared; ++i)
+      if (ours[i].value != theirs[i].value) {
+        result.message = at + "hint strip " + ours[i].name + ": kit " + hex(ours[i].value) + ", oracle " + hex(theirs[i].value);
+        return false;
+      }
+    result.wordsCompared += ours.size();
+  }
+
+  // The information line: the glyph buffer and its state, word by word. (Not in a busy poll of a `menus-reload` row from the line's tick on: the loader loads the layout block `0x250848` inside, which resets the
+  // line; nor, in a `race-load` row, on a tick that polls the race loader from the row's line tick on, for the same reason.)
+  if (!lineReset) {
+    const std::string difference = infoDifference(state.kit.info, theirKit.info);
+    if (!difference.empty()) {
+      result.message = at + difference;
+      return false;
+    }
+    result.wordsCompared += kInfoBufferLength + 13;
+  }
+  return true;
+}
+
+bool compareRecord(TickCheck& tk) {
+  auto& result = tk.result;
+  const auto& at = tk.at;
+  const auto& tick = tk.tick;
+  const auto& want = tk.want;
+  const auto& options = tk.options;
+  auto& state = tk.state;
+  auto& record = tk.record;
+  const auto& scoped = tk.scoped;
+  const auto& recordBlock = tk.recordBlock;
+  auto& stepped = tk.stepped;
+  // The record (`record on`): every byte of the slot, and the 24 words below it.
+  if (options.record) {
+    const std::vector<std::uint8_t>& block = tick.blocks[static_cast<std::size_t>(recordBlock)];
+    // The tick a race-side screen ends (retire, leave), the race's own code after it adds the race's distance to the odometer (`0x24D008`, the host's step, not the screen's): the oracle logs that call (kind V,
+    // its argument the distance) and the harness applies the career rule `add_race_distance` with it and the race mode, so every byte of the record is still compared (docs/status/k8/u2b.md).
+    if (scoped && stepped.kind == MenuResultKind::Exit && want.hasDistance) career::add_race_distance(record, want.distance, state.outside[pause_game::kOutsideMode]);
+    for (std::size_t i = 0; i < outside_word::kRecordPrefixWords; ++i) {
+      const std::uint32_t theirs = le32(block, i * 4);
+      if (state.outside[outside_word::kRecordPrefix + i] != theirs) {
+        result.message = at + "record prefix word " + hex(kRecordBlock + static_cast<std::uint32_t>(i) * 4) + ": kit " + hex(state.outside[outside_word::kRecordPrefix + i]) + ", oracle " + hex(theirs);
+        return false;
+      }
+    }
+    const std::vector<std::uint8_t> ours = bytesOf(record);
+    for (std::size_t i = 0; i < ours.size(); ++i)
+      if (ours[i] != block[kRecordPrefixBytes + i]) {
+        result.message = at + "record byte at slot offset " + hex(static_cast<std::uint32_t>(i)) + " (RAM " + hex(kRecordBlock + static_cast<std::uint32_t>(kRecordPrefixBytes + i)) + "): kit " + hex(ours[i]) +
+                         ", oracle " + hex(block[kRecordPrefixBytes + i]);
+        return false;
+      }
+    result.wordsCompared += (outside_word::kRecordPrefixWords + ours.size()) / 4;
+  }
+  return true;
+}
+
+void finishRow(RowResult& result, const RunOptions& options, const ExeImage& exe, ExeMetrics& metrics, career::RecordingSaveStore& saveStore) {
+  // A row must compare a primitive call; a row of an attract-list handler (K8: the ending's set-up draws nothing) may compare sound or helper calls instead.
+  const bool handlerRow = isEndingScreen(options.screen);
+  result.passed = result.callsCompared != 0 || (handlerRow && (result.soundsCompared != 0 || result.helperCallsCompared != 0));
+  if (!result.passed) result.message = handlerRow ? "no call was compared" : "no primitive call was compared";
+  if (exe.misses() != 0 || metrics.unresolved() != 0) {
+    result.passed = false;
+    result.message = "the executable could not answer " + std::to_string(exe.misses()) + " reads, and " + std::to_string(metrics.unresolved()) + " text widths were asked of text that is not in it";
+  }
+  // `card-written` (K8 U3a): what the screens saved, as the game's data file, against the oracle's card at the walk's end.
+  if (result.passed && !options.cardWritten.empty()) {
+    std::ifstream in(options.cardWritten, std::ios::binary);
+    const std::vector<std::uint8_t> want((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto file = std::make_unique<career::SaveFile>();
+    file->icon_set_flag = saveStore.iconSetFlag();   // the data file's flag (0x69D0): the oracle's card holds the one the slot save left
+    for (std::size_t slot = 0; slot < career::kSlotCount; ++slot) {
+      core::Outcome<career::Record> saved = saveStore.load(slot);
+      if (saved.ok()) file->slots[slot].record = saved.value;
+    }
+    const core::Outcome<std::vector<std::uint8_t>> encoded = career::encode(*file);
+    if (!in || want.empty()) {
+      result.passed = false;
+      result.message = "card-written: cannot read " + options.cardWritten;
+    } else if (!encoded.ok()) {
+      result.passed = false;
+      result.message = "card-written: the store's slots do not encode: " + encoded.error;
+    } else if (encoded.value != want) {
+      std::size_t at = 0;
+      while (at < want.size() && at < encoded.value.size() && want[at] == encoded.value[at]) ++at;
+      result.passed = false;
+      result.message = "card-written: the saved file differs from the oracle's at byte " + hex(static_cast<std::uint32_t>(at)) + " (" + std::to_string(encoded.value.size()) + " and " + std::to_string(want.size()) + " bytes)";
+    } else {
+      result.cardFileBytesCompared = want.size();
+    }
+  }
+}
+
 }  // namespace
+
+// The VS pool's loader addresses: the car page's copies of the heap mark and the heap mark itself (0x335004, which the entry's first state copies and the loader moves).
+constexpr std::array<std::uint32_t, 3> kVsLoaderWords = {kit::ext::vs::kLoaderAddressWords[0], kit::ext::vs::kLoaderAddressWords[1], kit::ext::vs::kLoaderHeapMark};
 
 MirroredPool mirroredPool(const std::string& rowLabel) {
   const auto names = [&](const char* screen) { return rowLabel == screen || rowLabel.rfind(std::string(screen) + "_", 0) == 0; };
@@ -924,6 +1718,10 @@ MirroredPool mirroredPool(const std::string& rowLabel) {
   // K8, the ending: both handlers' words live in the staff roll's pool. The control changes the staff roll's tick, which the set-up's first state clears (not run on its rows from the entry).
   if (names("ending_setup")) return {"ending_credits", kit::ext::ending::kPoolAddresses, kit::ext::ending::kTickWord, true};
   if (names("ending_credits")) return {"ending_credits", kit::ext::ending::kPoolAddresses, kit::ext::ending::kTickWord};
+  // D2009, the VS menu: the dispatcher and its 14 states keep the machine in the VS entry's pool (kit/ext/vs_machine.h); rows are labelled `vs_entry...` or `vs_state_NN...`. The control changes the state byte's
+  // word (0x1E49828), which the dispatcher's first tick clears (so not on a row from the entry).
+  if (names("vs_entry")) return {"vs_entry", kit::ext::vs::kPoolAddresses, (kit::ext::vs::kState - kit::ext::vs::kBlockAddress) / 4, rowLabel == "vs_entry", kVsLoaderWords};
+  if (rowLabel.rfind("vs_state_", 0) == 0) return {"vs_entry", kit::ext::vs::kPoolAddresses, (kit::ext::vs::kState - kit::ext::vs::kBlockAddress) / 4, false, kVsLoaderWords};
   return {};
 }
 
@@ -938,6 +1736,8 @@ bool optionsOfRow(const WalkRow& row, RunOptions& options, std::string& skipWhy)
   options.raceAround = row.raceAround;
   options.menusReload = row.menusReload;
   options.unloggedPolls = row.unloggedPolls;
+  options.librarySounds = row.librarySounds;
+  options.raceLoad = row.raceLoad;
   if (!row.cardWritten.empty()) {   // K8 U3a: the oracle's card at the walk's end, beside the trace (never committed)
     const char* traces = std::getenv("KAMATA_MENU_TRACES");
     options.cardWritten = traces != nullptr ? std::string(traces) + "/" + row.cardWritten : std::string();
@@ -954,6 +1754,16 @@ bool optionsOfRow(const WalkRow& row, RunOptions& options, std::string& skipWhy)
     options.cardFile = cards != nullptr ? std::string(cards) + "/" + row.card : std::string();
     if (cards == nullptr || !std::ifstream(options.cardFile, std::ios::binary).good()) {
       skipWhy = "the card file " + row.card + " is not there (KAMATA_MENU_CARDS)";
+      return false;
+    }
+  }
+  if (row.card1 == "empty") {
+    options.card1Empty = true;
+  } else if (!row.card1.empty()) {   // D2009: port 1's card, resolved as port 0's
+    const char* cards = std::getenv("KAMATA_MENU_CARDS");
+    options.card1File = cards != nullptr ? std::string(cards) + "/" + row.card1 : std::string();
+    if (cards == nullptr || !std::ifstream(options.card1File, std::ios::binary).good()) {
+      skipWhy = "the card file " + row.card1 + " is not there (KAMATA_MENU_CARDS)";
       return false;
     }
   }
@@ -982,7 +1792,7 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
 
   std::vector<ExpectedTick> expected;
   for (const TraceTick& t : ticks) {
-    expected.push_back(expectedOf(trace, t, walk, options.pollSites, options.menusReload.on(), options.scope, options.helpers));
+    expected.push_back(expectedOf(trace, t, walk, options.pollSites, options.menusReload.on(), options.scope, options.helpers, options.librarySounds, options.raceLoad));
     if (!expected.back().error.empty()) {
       result.message = "tick " + std::to_string(t.counter) + ": " + expected.back().error;
       return result;
@@ -1094,8 +1904,10 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
   }
 
   RecordingServices services;
+  services.librarySounds = &options.librarySounds;
   {
-    SoundFilter filter;
+    static const std::vector<std::uint32_t> kNoLibrarySounds;   // the music's state before the span: from the screens' own calls only, as before `library-sound`
+    SoundFilter filter(kNoLibrarySounds);
     for (const TraceCall& call : before.soundCalls) {
       const std::uint32_t address = trace.functions()[call.function].address;
       if (!filter.keep(call, address)) continue;
@@ -1112,7 +1924,14 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
     result.message = error;
     return result;
   }
+  // D2009: port 1's card (`card1`) in a store of its own; with no `card1` line port 1 lends port 0's store, as the host does.
+  career::RecordingSaveStore saveStorePort1;
+  if (!options.card1File.empty() && !feedStoreFromFile(options.card1File, saveStorePort1, error)) {
+    result.message = error;
+    return result;
+  }
   MenuContext context{frame, services, tables, recorder, record, &saveStore};
+  context.storePort1 = !options.card1File.empty() || options.card1Empty ? &saveStorePort1 : &saveStore;
   // The live pad configuration (the block `0x1DBFAF0`, the game's pad set-up) as the tick before left it: the menus' first tick copies it into the record.
   core::LivePadSetups livePads{};
   const int livePadBlock = trace.blockIndex(0x1DBFAF0);
@@ -1122,6 +1941,7 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
   const int handlerWord = trace.wordIndex(kFlowHandlerWord);
   std::uint32_t raceAroundSeed = 0;   // `race-around on`: the generator's word the tick was seeded with
   const bool optionCallsLogged = std::any_of(trace.functions().begin(), trace.functions().end(), [](const TraceFunction& f) { return f.address == static_cast<std::uint32_t>(SoundFn::OptionLevel); });
+  const TraceWordFn traceWordFn = traceWord;
   for (std::size_t t = 0; t < ticks.size(); ++t) {
     const TraceTick& tick = ticks[t];
     const ExpectedTick& want = expected[t];
@@ -1140,96 +1960,8 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
         state.outside[kit::ext::runner::kGameRngWord] = raceAroundSeed;
       }
     }
-    frame.clear();
-    metrics.pool = &frame.textPool;
-    recorder.reset();
-    services.sounds.clear();
-    services.polls.clear();
-    services.drawSites.clear();
-    services.current = &want;
-    services.next = t + 1 < expected.size() ? &expected[t + 1] : nullptr;
-    services.readyCalls.clear();
-    services.pollCount.clear();
-    // The flow's handler word is an input of the menus: its value at the end of the tick before.
-    if (handlerWord >= 0) state.outside[outside_word::kFlowHandler] = (t == 0 ? before.entry : ticks[t - 1]).words[static_cast<std::size_t>(handlerWord)];
-    if (generatorBlock >= 0) state.outside[kit::ext::runner::kGameRngSeedWord] = le32(tick.blocks[static_cast<std::size_t>(generatorBlock)], 0);
-    for (const OutsideInput& input : kOutsideInputs) {
-      const int block = trace.blockIndex(input.block);
-      if (block >= 0) state.outside[input.index] = le32(tick.blocks[static_cast<std::size_t>(block)], 0);
-    }
-    // The race's words the race-side screens read (K8 U2b: `RaceFacts`), at the tick's end; a word whose block the trace lacks stays 0.
-    {
-      const auto direct = [&](std::uint32_t address, std::size_t offset, std::uint32_t& out) {
-        const int block = trace.blockIndex(address);
-        if (block >= 0 && tick.blocks[static_cast<std::size_t>(block)].size() >= offset + 4) out = le32(tick.blocks[static_cast<std::size_t>(block)], offset);
-      };
-      const auto behind = [&](std::uint32_t pointer, std::size_t offset, std::uint32_t& out) {
-        const int block = trace.indirectBlockIndex(pointer);
-        if (block >= 0 && tick.blocks[static_cast<std::size_t>(block)].size() >= offset + 4) out = le32(tick.blocks[static_cast<std::size_t>(block)], offset);
-      };
-      // A word inside a direct block of the trace (the block starts earlier: the race's words 0x1DC0A00 and 0x1DC0A0C lie in the block 0x1DC09EC).
-      const auto inside = [&](std::uint32_t address, std::uint32_t& out) {
-        const auto& infos = trace.blockInfo();
-        for (std::size_t i = 0; i < infos.size(); ++i) {
-          if (infos[i].indirect || address < infos[i].address || address + 4 > infos[i].address + infos[i].length) continue;
-          const std::size_t offset = address - infos[i].address;
-          if (tick.blocks[i].size() >= offset + 4) out = le32(tick.blocks[i], offset);
-          return;
-        }
-      };
-      RaceFacts& race = state.race;
-      behind(0x1DBFD18, 0x1FC, race.playerFigure);
-      inside(0x1DC0150, race.padsHeld);
-      inside(0x1DC0A0C, race.distance);
-      inside(0x1DBFCEC, race.opponent);
-      inside(0x1DC0A00, race.modeSub2);
-      inside(0x1DC0B6C, race.player);
-      direct(0x1DBFD0C, 0, race.lapCount);
-      behind(0x1DBFD18, 0x204, race.lapRecordCount);
-      behind(0x1DC0A28, 0x204, race.altRecordCount);
-      behind(0x1DC0A28, 0xC64, race.playerRank);   // K8 RP: the overlay's rank (the second player's lap word and the replay camera's view are not traced: they stay 0)
-      direct(0x1DBFCF0, 0, race.direction);
-      direct(0x1DBFCF0, 8, race.course);
-      direct(0x1DC098C, 0, race.raceTime);
-      direct(0x1DC09FC, 0, race.modeSub);
-      for (std::size_t i = 0; i < race.sectorsRun.size(); ++i) {
-        direct(0x1DC0998, i * 4, race.sectorsRun[i]);
-        direct(0x1DC04B4, i * 4, race.sectorsShown[i]);
-      }
-      direct(0x1DBFD14, 0, race.position);
-      direct(0x1DC09F0, 4, race.finishPosition);   // the block 0x1DC09F0 holds 0x1DC09F4 at +4
-      for (std::size_t i = 0; i < race.lapTimes.size(); ++i) behind(0x1DC09EC, i * 4, race.lapTimes[i]);
-      if (options.perturbation == Perturbation::RaceWord) race.lapCount += 1;   // the negative control: a race word the retire page reads, changed on every tick
-      if (options.perturbation == Perturbation::LapTime && race.lapCount > 0 && race.modeSub > 1) {   // K8 R8: the first lap's time, on a race with a lap run (the lap rows read it)
-        race.lapTimes[0] += 1;
-        result.lapTimeApplied = true;
-      }
-    }
-    // The entry seeds of a row that starts inside a screen: the game's words the screen keeps, at the tick before the row (traces since k8-w1-v7). Set at the row's first tick only.
-    state.outside[outside_word::kSeedValid] = 0;
-    if (t == 0) {
-      bool all = true;
-      for (const SeedInput& seed : kSeedInputs) {
-        const int block = trace.blockIndex(seed.block);
-        if (block < 0) {
-          all = false;
-          break;
-        }
-        state.outside[seed.index] = le32(before.entry.blocks[static_cast<std::size_t>(block)], seed.offset);
-      }
-      if (all) state.outside[outside_word::kSeedValid] = 1;
-    }
-    // The record's negative control again after the first tick: the menus' first tick rebuilds the record, which erases a change made at the entry (the main menu's rows).
-    if (t == 1 && options.perturbation == Perturbation::Record) ++record.race_count;
-    if (livePadBlock >= 0) {
-      const std::vector<std::uint8_t>& live = (t == 0 ? before.entry : ticks[t - 1]).blocks[static_cast<std::size_t>(livePadBlock)];
-      for (std::size_t i = 0; i < livePads.size() && i < live.size(); ++i) livePads[i] = live[i];
-    }
-    // The text bank as the tick before left it: the bank changes only when a screen calls `0x250848` (the layout block), which the screens do after the prelude has drawn the information line.
-    {
-      const TraceTick& previous = t == 0 ? before.entry : ticks[t - 1];
-      textBank.set(&previous.blocks[static_cast<std::size_t>(bankPointerBlock)], &previous.blocks[static_cast<std::size_t>(bankBlock)]);
-    }
+    TickCheck k{result, at, tick, want, trace, exe, options, frame, services, metrics, state, ticks, expected, t, record, scoped, poolMirror, poolRow, mirror, menuBlock, generatorBlock, raceAroundSeed, livePads, livePadBlock, recordBlock, optionCallsLogged, error, before, handlerWord, padBlock, steerBlock, textBank, bankPointerBlock, bankBlock, recorder, traceWordFn};
+    seedTick(k);
     const MenuPads pads = padsOf(tick.blocks[static_cast<std::size_t>(padBlock)], steerBlock >= 0 ? &tick.blocks[static_cast<std::size_t>(steerBlock)] : nullptr);
     const std::uint32_t frameScreenKey = state.block[word::kGroup] << 16 | state.block[word::kScreen];
     MenuResult stepped;
@@ -1247,452 +1979,21 @@ RowResult runRow(const MenuTrace& trace, const ExeImage& exe, const WalkFile& wa
       result.message = at + "the machine reached something not ported: group " + std::to_string(stepped.code) + ", screen " + std::to_string(stepped.payload[0]) + ", prelude " + std::to_string(stepped.payload[1]);
       return result;
     }
-    struct StackText {
-      bool set = false;
-      std::uint32_t address = 0;
-      std::uint32_t source = 0;
-      std::uint32_t site = 0;   // the call site that set the anchor
-    };
-    std::array<StackText, 2> stackTexts{};
-    std::map<std::uint32_t, StackText> slotLists;   // K8 U5: per-site anchors of stack slot texts, made only when the shared anchor fails at a site other than its own
-
-    // The primitive calls.
-    std::vector<const view::MenuCall*> made;
-    for (const view::MenuCall& c : frame.calls)
-      if (oracleLogs(c.primitive)) made.push_back(&c);
-    const std::size_t shared = made.size() < want.calls.size() ? made.size() : want.calls.size();
-    for (std::size_t i = 0; i < shared; ++i) {
-      const view::MenuCall& got = *made[i];
-      const ExpectedCall& exp = want.calls[i];
-      std::string why;
-      if (got.primitive != exp.primitive) why = "primitive " + std::to_string(static_cast<int>(got.primitive)) + " against " + std::to_string(static_cast<int>(exp.primitive));
-      else if (got.site != exp.site) why = "site";
-      else {
-        const int textArg = textArgument(got.primitive);
-        for (std::size_t a = 0; a < got.intCount; ++a) {
-          const std::uint32_t theirs = a < exp.ints.size() ? exp.ints[a] : 0;
-          bool equal = got.ints[a] == theirs;
-          if (static_cast<int>(a) == textArg) {
-            const std::uint32_t word = got.ints[a];
-            if (theirs == kFormatBuffer || theirs == kRecordName || theirs == kRecordShortName || (theirs >= kSaveBuffer && theirs < kSaveBuffer + kSaveBufferSize) ||
-                (theirs >= 0x1E2D100 && theirs < 0x1E2F4A0)) {
-              equal = true;   // text the game formats (sprintf) into its shared buffer, the record's name, a name inside the card's data buffer or in the record's tables (the rankings): the address says nothing, the string is compared below
-            } else if (!view::text_ref::isStackBacked(word)) {
-              equal = word == theirs;
-            } else if (theirs < kStackFirst || theirs >= kStackLast) {
-              equal = false;
-            } else {
-              // Which text is drawn: the stack addresses of the tick's texts of one kind keep the distance their sources have (the welcome text's entries are 56 bytes apart, the labels' slots 12).
-              const bool literal = (word & 0x40000000u) != 0;
-              const std::uint32_t slotField = literal ? 0u : (word >> 22) & 0xFFu;   // a stack copy at a known slot (`stackSlotText`): its offset in the list
-              // A stack label lies where the function's code stores it (`labelOffset`; 12 bytes a slot where the reader finds no run).
-              const std::int64_t labelAt = literal ? metrics.labelOffset(word) : -1;
-              const std::uint32_t source = literal ? (labelAt >= 0 ? static_cast<std::uint32_t>(labelAt) : ((word >> 22) & 0xFFu) * 12u) : slotField != 0 ? slotField - 1 : (word & 0x3FFFFFFFu);
-              StackText& first = stackTexts[literal ? 1 : 0];
-              if (!first.set) first = StackText{true, theirs, source, got.site};
-              equal = theirs - first.address == source - first.source;
-              // K8 U5: a slot of a list (`stackSlotText`) that the shared anchor does not place, drawn by another site than the anchor's, anchors on its own site: two functions' lists in one tick lie in
-              // different frames (the factory's header at 0x28D1B4 and its car page's width at 0x28DB7C). A list drawn by the anchor's own site (the results' choice lists, U2b) keeps the shared anchor.
-              if (!equal && !literal && slotField != 0 && got.site != first.site) {
-                StackText& own = slotLists[got.site];
-                if (!own.set) own = StackText{true, theirs, source, got.site};
-                equal = theirs - own.address == source - own.source;
-              }
-            }
-          }
-          if (!equal) {
-            why = "argument " + std::to_string(a) + (static_cast<int>(a) == textArg && view::text_ref::isStackBacked(got.ints[a]) ? " (a stack text: oracle " + hex(theirs) + ", first of its kind " + hex(stackTexts[(got.ints[a] & 0x40000000u) != 0 ? 1 : 0].address) +
-                                                                                                                                    (slotLists.count(got.site) != 0 ? ", of its site " + hex(slotLists[got.site].address) : std::string()) + ")" : std::string());
-            break;
-          }
-        }
-        // Version 2: the values behind the pointers. A fill's rectangle is the call's `extra`; a text argument's string is what the oracle read there.
-        if (why.empty() && got.primitive == MenuPrimitive::Fill && exp.hasPointed) {
-          for (std::size_t k = 0; k < 4 && why.empty(); ++k)
-            if (exp.pointed.size() < 16 || got.extra[k] != le32(exp.pointed, k * 4)) why = "the fill's rectangle (word " + std::to_string(k) + ")";
-        }
-        if (why.empty() && textArg >= 0 && exp.hasPointed && got.intCount > static_cast<std::size_t>(textArg)) {
-          const std::uint32_t word = got.ints[static_cast<std::size_t>(textArg)];
-          std::string theirs(exp.pointed.begin(), exp.pointed.end());
-          if (!theirs.empty() && theirs.back() == '\0') theirs.pop_back();
-          if ((word & 0xC0000000u) == 0xC0000000u) {
-            // A label the game builds on its stack from constants in a function's code: read from that code in the executable (`readInlineLabels`), compared with what the oracle read behind the pointer.
-            std::string ours = metrics.label(word);
-            capToTrace(ours, exp.pointed);
-            if (ours != theirs) why = "the text of an inline label (function " + hex(word & 0x3FFFFFu) + " slot " + std::to_string((word >> 22) & 0xFF) + ": kit '" + ours + "', oracle '" + theirs + "')";
-          } else if ((word & 0xC0000000u) != 0x40000000u) {
-            std::string ours;
-            const std::uint32_t textMask = (word & 0xC0000000u) == 0x80000000u && ((word >> 22) & 0xFFu) != 0 ? 0x3FFFFFu : 0x3FFFFFFFu;
-            for (std::uint32_t cursor = word & textMask; ours.size() < kTraceTextCap; ++cursor) {
-              const std::uint8_t c = exe.u8(cursor);
-              if (c == 0) break;
-              ours.push_back(static_cast<char>(c));
-            }
-            if (ours != theirs) why = "the text drawn (kit '" + ours + "', oracle '" + theirs + "')";
-          } else {
-            std::string ours = metrics.evaluate(word & 0x3FFFFFFFu);   // a format record of the pool
-            capToTrace(ours, exp.pointed);
-            if (ours != theirs) why = "the formatted text drawn (kit '" + ours + "', oracle '" + theirs + "')";
-          }
-        }
-      }
-      if (!why.empty()) {
-        result.message = at + "call " + std::to_string(i) + " (" + why + ") at site " + hex(exp.site) + ": kit " + std::to_string(static_cast<int>(got.primitive)) + " [" + callText(got) + "] at " + hex(got.site) + ", oracle " +
-                         std::to_string(static_cast<int>(exp.primitive)) + " [" + callText(exp.ints, got.intCount) + "]";
-        {   // the texts, when the call has one, so that a difference in a coordinate can be read with its string
-          const int shown = textArgument(got.primitive);
-          if (shown >= 0 && exp.hasPointed && got.intCount > static_cast<std::size_t>(shown)) {
-            const std::uint32_t word = got.ints[static_cast<std::size_t>(shown)];
-            std::string theirs(exp.pointed.begin(), exp.pointed.end());
-            if (!theirs.empty() && theirs.back() == '\0') theirs.pop_back();
-            std::string ours = (word & 0xC0000000u) == 0x40000000u ? metrics.evaluate(word & 0x3FFFFFFFu) : (word & 0xC0000000u) == 0xC0000000u ? metrics.label(word) : std::string("(executable text)");
-            result.message += "; text: kit '" + ours + "', oracle '" + theirs + "'";
-          }
-        }
-        return result;
-      }
-      ++result.callsCompared;
-    }
-    if (made.size() != want.calls.size()) {
-      const bool kitShort = made.size() < want.calls.size();
-      const std::size_t i = shared;
-      result.message = at + "the kit made " + std::to_string(made.size()) + " primitive calls, the oracle " + std::to_string(want.calls.size()) + "; first extra call " + std::to_string(i) + (kitShort ? " is the oracle's: primitive " +
-                       std::to_string(static_cast<int>(want.calls[i].primitive)) + " at " + hex(want.calls[i].site) + " [" + callText(want.calls[i].ints, want.calls[i].ints.size() < 6 ? want.calls[i].ints.size() : 6) + "]"
-                                                                  : " is the kit's: primitive " + std::to_string(static_cast<int>(made[i]->primitive)) + " at " + hex(made[i]->site) + " [" + callText(*made[i]) + "]");
-      return result;
-    }
-
-    // The sound calls. K8 U4: a trace made before W2 does not log the sound driver's option calls (`SoundFn::OptionLevel`, `OptionStereo`): the kit's are left out of the comparison there.
-    if (!optionCallsLogged)
-      std::erase_if(services.sounds, [](const RecordedSound& s) { return s.function == static_cast<std::uint32_t>(SoundFn::OptionLevel) || s.function == static_cast<std::uint32_t>(SoundFn::OptionStereo); });
-    if (services.sounds.size() != want.sounds.size()) {
-      result.message = at + "the kit made " + std::to_string(services.sounds.size()) + " sound calls, the oracle " + std::to_string(want.sounds.size());
-      return result;
-    }
-    for (std::size_t i = 0; i < want.sounds.size(); ++i) {
-      const RecordedSound& got = services.sounds[i];
-      const ExpectedSound& exp = want.sounds[i];
-      bool equal = got.function == exp.function && got.site == exp.site;
-      for (std::size_t a = 0; equal && a < got.args.size(); ++a) equal = a < exp.ints.size() && static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
-      if (!equal) {
-        result.message = at + "sound call " + std::to_string(i) + ": kit " + hex(got.function) + " at " + hex(got.site) + ", oracle " + hex(exp.function) + " at " + hex(exp.site);
-        return result;
-      }
-      ++result.soundsCompared;
-    }
-
-    // A race-side row: the screen's result equals the scope function's return value, and the helpers it drew through (`kit::ext::race::helper`, a direct packet whose ints[0] is the helper's address) are the
-    // trace's records of the row's `helpers` addresses: function, site, the integer and float arguments, in order.
-    // K8 U4: a dispatcher row with a `helpers` line compares its helper calls the same way (the options' sound page draws its bars and sets the driver's levels through helpers).
-    if (scoped || !options.helpers.empty()) {
-      // The screen ends (a typed `Exit`) on the tick after which the trace holds no scope; the last tick of the row has no next tick to tell.
-      if (scoped && t + 1 < ticks.size()) {
-        const bool leaves = !expected[t + 1].inScope;
-        if (leaves != (stepped.kind == MenuResultKind::Exit)) {
-          result.message = at + (leaves ? "the trace's scope ends here (the race goes on alone), the screen returned code " + std::to_string(stepped.code) + " and does not leave" : "the screen leaves (code " + std::to_string(stepped.code) + ") and the trace's scope goes on");
-          return result;
-        }
-      }
-      std::vector<const view::MenuCall*> ours;
-      for (const view::MenuCall& c : frame.calls)
-        if (c.primitive == MenuPrimitive::DirectPacket && c.intCount > 0 && std::find(options.helpers.begin(), options.helpers.end(), c.ints[0]) != options.helpers.end() &&
-            !(c.site >= kHintStripFirst && c.site < kHintStripEnd))   // the hint strip's helper calls are the strip's own state, as on the oracle's side
-          ours.push_back(&c);
-      for (std::size_t i = 0; i < ours.size() || i < want.helpers.size(); ++i) {
-        if (i >= ours.size() || i >= want.helpers.size()) {
-          result.message = at + "the kit made " + std::to_string(ours.size()) + " helper calls, the oracle " + std::to_string(want.helpers.size()) + "; first extra: " +
-                           (i >= ours.size() ? "the oracle's " + hex(want.helpers[i].function) + " at " + hex(want.helpers[i].site) : "the kit's " + hex(ours[i]->ints[0]) + " at " + hex(ours[i]->site));
-          return result;
-        }
-        const view::MenuCall& got = *ours[i];
-        const ExpectedHelper& exp = want.helpers[i];
-        std::string why;
-        if (got.ints[0] != exp.function) why = "function";
-        else if (got.site != exp.site) why = "site";
-        for (std::size_t a = 1; why.empty() && a < got.intCount; ++a)
-          if (got.ints[a] != (a - 1 < exp.ints.size() ? exp.ints[a - 1] : 0u)) why = "argument " + std::to_string(a - 1);
-        for (std::size_t a = 0; why.empty() && a < got.floatCount; ++a)
-          if (got.floats[a] != (a < exp.floats.size() ? exp.floats[a] : 0u)) why = "float argument " + std::to_string(a);
-        if (!why.empty()) {
-          std::string args = "kit [";
-          for (std::size_t a = 1; a < got.intCount; ++a) args += (a > 1 ? " " : "") + hex(got.ints[a]);
-          args += "] oracle [" + callText(exp.ints, got.intCount > 0 ? got.intCount - 1 : 0) + "]";
-          result.message = at + "helper call " + std::to_string(i) + " (" + why + ") of " + hex(exp.function) + " at " + hex(exp.site) + ": kit " + hex(got.ints[0]) + " at " + hex(got.site) + ", " + args;
-          return result;
-        }
-        ++result.helperCallsCompared;
-      }
-    }
-
-    // The card wrappers (rows with a `card` line): the calls the kit made through `kit::ext::card` (a direct packet whose kind is the wrapper's address, the value the model returned in `extra[0]`) against the trace's
-    // second wrapper records of kind S: function, call site and the returned value (not the save-screen scene's: its result is a packet address). The card record's type, result and entry count (`extra[1]` to `extra[3]`)
-    // as the tick's last call left them equal the trace's block `0x1E40840` at the tick's end.
-    if (!options.cardFile.empty() || options.cardEmpty) {
-      std::vector<const view::MenuCall*> ours;
-      for (const view::MenuCall& c : frame.calls)
-        if (c.primitive == MenuPrimitive::DirectPacket && c.intCount > 0 && isCardWrapper(c.ints[0])) ours.push_back(&c);
-      if (ours.size() != want.cards.size()) {
-        result.message = at + "the kit made " + std::to_string(ours.size()) + " card calls, the oracle " + std::to_string(want.cards.size());
-        return result;
-      }
-      for (std::size_t i = 0; i < ours.size(); ++i) {
-        const view::MenuCall& got = *ours[i];
-        const ExpectedCard& exp = want.cards[i];
-        std::string why;
-        if (got.ints[0] != exp.function) why = "function";
-        else if (got.site != exp.site) why = "site";
-        else if (exp.function != 0x2AAA60 && static_cast<std::int32_t>(got.extra[0]) != exp.v0) why = "returned value";
-        if (!why.empty()) {
-          result.message = at + "card call " + std::to_string(i) + " (" + why + "): kit " + hex(got.ints[0]) + " at " + hex(got.site) + " returned " + hex(got.extra[0]) + ", oracle " + hex(exp.function) + " at " + hex(exp.site) +
-                           " returned " + hex(static_cast<std::uint32_t>(exp.v0));
-          return result;
-        }
-        ++result.cardCallsCompared;
-      }
-      const int cardBlock = trace.blockIndex(0x1E40840);
-      if (cardBlock < 0 || tick.blocks[static_cast<std::size_t>(cardBlock)].size() < 0x18) {
-        result.message = at + "a card row needs the trace's block 0x1E40840 (at least 0x18 bytes): the card record is not compared without it";
-        return result;
-      }
-      if (!ours.empty()) {
-        const std::vector<std::uint8_t>& block = tick.blocks[static_cast<std::size_t>(cardBlock)];
-        const view::MenuCall& last = *ours.back();
-        const struct { const char* name; std::size_t offset; std::uint32_t ours; } fields[] = {{"type", 0x08, last.extra[1]}, {"result", 0x10, last.extra[2]}, {"entry count", 0x14, last.extra[3]}};
-        for (const auto& field : fields)
-          if (field.offset + 4 <= block.size() && le32(block, field.offset) != field.ours) {
-            result.message = at + "card record " + field.name + " (RAM " + hex(0x1E40840 + static_cast<std::uint32_t>(field.offset)) + "): kit " + hex(field.ours) + ", oracle " + hex(le32(block, field.offset));
-            return result;
-          }
-      }
-    }
-
-    // The loader's polls: the kit's calls of `MenuServices::loader` against the polls the menu code made in the trace (function, site, and the arguments the oracle logs for the resource load and the file read).
-    // A status poll the trace does not log (`isStatusPoll`: only traces made for W7 log them) is left out only where the row declares it (`unlogged-poll <function>@<site>`, walk_table.h): the oracle's game made it
-    // too, unseen (k8-end-c, tick 20505: on its first tick in state 1, its wait count 0, below 0x12D, the report calls the card-ready query `0x297FE0` from `0x24F988` [read @ 0x24F968 to 0x24F988], and its state
-    // word shows the answer: ready). Its answer is still checked through the screen's words. Any other unlogged kit poll stays in the list and fails the count or the order below. The skipped ones are counted.
-    std::vector<const RecordedPoll*> kitPolls;
-    for (const RecordedPoll& p : services.polls) {
-      // A stream wait the kit makes from inside the library's own range (`0x29A5F8`, which the music player's hand-off calls) is the library's: the trace logs no poll for it (the expected side leaves it out the same way),
-      // only the patch's echo, which the services' stream wait already recorded as a sound.
-      if (p.function == static_cast<std::uint32_t>(LoaderFn::StreamWait) && p.site >= 0x29A500 && p.site < 0x29A700) continue;
-      bool declared = false;
-      if (isStatusPoll(p.function) && trace.functionAt(p.function) < 0)
-        for (const WalkRow::UnloggedPoll& u : options.unloggedPolls) declared = declared || (u.function == p.function && u.site == p.site);
-      if (declared) ++result.statusPollsUnlogged;
-      else kitPolls.push_back(&p);
-    }
-    if (kitPolls.size() != want.menuPolls.size()) {
-      result.message = at + "the kit made " + std::to_string(kitPolls.size()) + " loader polls, the oracle " + std::to_string(want.menuPolls.size());
-      for (const RecordedPoll* p : kitPolls) result.message += "; kit " + hex(p->function) + " at " + hex(p->site);
-      for (const ExpectedPoll& p : want.menuPolls) result.message += "; oracle " + hex(p.function) + " at " + hex(p.site);
-      return result;
-    }
-    for (std::size_t i = 0; i < want.menuPolls.size(); ++i) {
-      const RecordedPoll& got = *kitPolls[i];
-      const ExpectedPoll& exp = want.menuPolls[i];
-      bool equal = got.function == exp.function && got.site == exp.site;
-      if (equal && exp.function == static_cast<std::uint32_t>(LoaderFn::ResourceLoad))
-        for (std::size_t a = 0; equal && a < 3; ++a) equal = a < got.args.size() && a < exp.ints.size() && static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
-      if (equal && (isStatusPoll(exp.function) || exp.function == kMenusLoad)) {   // every logged argument, and the kit must pass as many; of the file poll `0x293950(buffer, name)` the stack buffer is skipped
-        equal = got.args.size() == exp.ints.size();
-        for (std::size_t a = exp.function == 0x293950 ? 1 : 0; equal && a < exp.ints.size(); ++a) equal = static_cast<std::uint32_t>(got.args[a]) == exp.ints[a];
-      }
-      if (equal && (exp.function == static_cast<std::uint32_t>(LoaderFn::FileLoad) || exp.function == kGarageFileRead)) equal = got.args.size() > 1 && exp.ints.size() > 1 && static_cast<std::uint32_t>(got.args[1]) == exp.ints[1];   // the file number
-      if (!equal) {
-        result.message = at + "loader poll " + std::to_string(i) + ": kit " + hex(got.function) + " at " + hex(got.site) + ", oracle " + hex(exp.function) + " at " + hex(exp.site);
-        return result;
-      }
-    }
-
-    // The library's draws.
-    if (services.drawSites.size() != want.drawSites.size()) {
-      result.message = at + "the kit drew " + std::to_string(services.drawSites.size()) + " random numbers, the oracle " + std::to_string(want.drawSites.size());
-      return result;
-    }
-    result.drawsCompared += want.drawSites.size();
-
-    // The menu block: every word below the pointer words the loader fills (`0x1E308C8` on).
-    const std::vector<std::uint8_t>& theirBlock = tick.blocks[static_cast<std::size_t>(menuBlock)];
-    // K8 ending, a `menus-reload` row only: while the menus' loader runs (the runner's poll of `0x24C838`) it works on the menus' words inside its busy polls: it stores its heap address in the round models'
-    // table `0x1E30880`, resets the information line, and its own card query writes the card status `0x1E30830` (3, then 0 again on the done tick). The kit applies the loader's whole effect on the done poll
-    // (`MenuKit::loaderResets`: the models' word then holds the loader's handle), which is compared like any other tick; a busy poll skips each of those words from the tick the row names for it on.
-    const bool loaderPolled = std::any_of(want.menuPolls.begin(), want.menuPolls.end(), [](const ExpectedPoll& p) { return p.function == kMenusLoad; });
-    const WalkRow::MenusReload& reload = options.menusReload;
-    const bool loaderBusy = reload.on() && loaderPolled && state.block[blockIndex(0x1E30880)] != pointer_word::kLoaderHandle;
-    const bool modelsMoved = loaderBusy && tick.counter >= reload.models, lineReset = loaderBusy && tick.counter >= reload.line, cardQueried = loaderBusy && tick.counter >= reload.card;
-    for (std::size_t i = 0; i < kComparedBlockWords; ++i) {
-      if (modelsMoved && i == blockIndex(0x1E30880)) continue;   // the models' table, until the kit's poll answers done
-      if (cardQueried && i == blockIndex(0x1E30830)) continue;   // the card status the loader's own card query writes
-      const std::uint32_t theirs = le32(theirBlock, i * 4);
-      // The loader's addresses are host values: the words of `pointer_word` are compared as set or not set (`0x1E30880` only in a `menus-reload` row: elsewhere the kit never holds the loader's handle there).
-      // A word the kit holds exactly (a value the row started with and the screen left) is compared exactly; a word the screen set to the handle must be set in the trace too.
-      const bool asPointer = pointer_word::isPointerWord(i) && (i != blockIndex(0x1E30880) || reload.on());
-      const bool different = asPointer && state.block[i] == pointer_word::kLoaderHandle ? theirs == 0 : state.block[i] != theirs;
-      if (different) {
-        result.message = at + "menu block word " + hex(kMenuBlockAddress + static_cast<std::uint32_t>(i) * 4) + ": kit " + hex(state.block[i]) + ", oracle " + hex(theirs);
-        return result;
-      }
-      ++result.wordsCompared;
-    }
-
-    // The screen's own words (a scoped row): the pool's mirrored words against the trace's blocks at the tick's end.
-    for (std::size_t i = 0; i < poolMirror.size(); ++i) {
-      std::uint32_t theirs = 0;
-      traceWord(tick, poolMirror[i], theirs);
-      // The tick the pause ends on: the race, no longer paused, steps its animation table once after the scope, so the animation words (0x1DABF38 to 0x1DABF4C) are the race's then.
-      const bool racesAnimation = scoped && stepped.kind == MenuResultKind::Exit && poolMirror[i] >= 0x1DABF38 && poolMirror[i] <= 0x1DABF4C;
-      if (!racesAnimation && state.screen[poolRow][i] != theirs) {
-        result.message = at + "the screen's word " + hex(poolMirror[i]) + ": kit " + hex(state.screen[poolRow][i]) + ", oracle " + hex(theirs);
-        return result;
-      }
-      ++result.wordsCompared;
-    }
-
-    // K8 U4d: the controller pages edit the pads' live set-up (0x1DBFAF0, 0xB8 bytes) in place: what the page left in the host's copy is the trace's block at the tick's end. Every byte is compared, so
-    // the writes of the presets (`0x20EBF8`) and of the settings the pages keep are proved. The record (`record on`) holds the saved copy.
-    if (livePadBlock >= 0 && mirror.screen.rfind("controller", 0) == 0) {
-      const std::vector<std::uint8_t>& after = tick.blocks[static_cast<std::size_t>(livePadBlock)];
-      for (std::size_t i = 0; i < livePads.size() && i < after.size(); ++i) {
-        if (livePads[i] != after[i]) {
-          result.message = at + "the pad set-up's byte +" + hex(static_cast<std::uint32_t>(i)) + " (0x1DBFAF0): kit " + hex(livePads[i]) + ", oracle " + hex(after[i]);
-          return result;
-        }
-      }
-      ++result.wordsCompared;
-    }
-
-    // The 3D letters' pose of the tick's last letters call.
-    {
-      const std::string why = frame.scenes.empty() ? lettersPoseDifference(trace, exe, tick, made) : std::string();
-      if (!why.empty()) {
-        result.message = at + why;
-        return result;
-      }
-    }
-
-    // The game's generator. `race-around on`: the race drew from it around the scope, so the trace's word is not the screen's; the screen must have left it as the tick's seed (it draws nothing from it).
-    if (generatorBlock >= 0 && options.raceAround) {
-      if (state.outside[kit::ext::runner::kGameRngWord] != raceAroundSeed) {
-        result.message = at + "the screen drew from the game's generator inside a race-around row: kit " + hex(state.outside[kit::ext::runner::kGameRngWord]) + ", seeded " + hex(raceAroundSeed);
-        return result;
-      }
-      ++result.wordsCompared;
-    }
-    if (generatorBlock >= 0 && !options.raceAround) {
-      const std::uint32_t theirs = le32(tick.blocks[static_cast<std::size_t>(generatorBlock)], 4);
-      if (state.outside[kit::ext::runner::kGameRngWord] != theirs) {
-        result.message = at + "the game's generator state: kit " + hex(state.outside[kit::ext::runner::kGameRngWord]) + ", oracle " + hex(theirs);
-        return result;
-      }
-      ++result.wordsCompared;
-    }
-
-    // The kit's own state: the colour table (the fades change it in place), its save slots and the two fade counters.
-    KitState theirKit;
-    if (!kitStateOf(trace, tick, theirKit, error)) {
-      result.message = error;
-      return result;
-    }
-    for (std::size_t i = 0; i < kColourEntries; ++i)
-      if (state.kit.colours[i] != theirKit.colours[i]) {
-        result.message = at + "colour table entry " + hex(static_cast<std::uint32_t>(i)) + ": kit " + hex(state.kit.colours[i]) + ", oracle " + hex(theirKit.colours[i]);
-        return result;
-      }
-    // The slots the trace holds (an older trace's block is 0x20 bytes: slots 0 to 7; since k8-w1-v7 the block `1D6AC20:C` holds slots 8 to 10).
-    const std::size_t slotsHeld = std::min(kColourSlots, tick.blocks[static_cast<std::size_t>(trace.blockIndex(kColourSlotBlock))].size() / 4 + (trace.blockIndex(kColourSlotsMoreBlock) >= 0 ? 3 : 0));
-    for (std::size_t i = 0; i < slotsHeld; ++i)
-      if (state.kit.slots[i] != theirKit.slots[i] && (want.raceSlots & (1u << i)) == 0) {
-        result.message = at + "colour slot " + std::to_string(i) + ": kit " + hex(state.kit.slots[i]) + ", oracle " + hex(theirKit.slots[i]);
-        return result;
-      }
-    if (state.kit.fadeIn != theirKit.fadeIn || state.kit.fadeOut != theirKit.fadeOut) {
-      result.message = at + "fade counters: kit " + std::to_string(state.kit.fadeIn) + "/" + std::to_string(state.kit.fadeOut) + " (in/out), oracle " + std::to_string(theirKit.fadeIn) + "/" + std::to_string(theirKit.fadeOut);
-      return result;
-    }
-    result.wordsCompared += kColourEntries + slotsHeld + 2;
-
-    // The button-hint strip: the record and the animation's entry 0, word by word.
-    {
-      const auto ours = stripWords(state.kit.strip);
-      const auto theirs = stripWords(theirKit.strip);
-      // The tick the pause ends on: the race steps its animation table once after the scope, and the strip's animation is the table's entry 0 (the words from "animation flags" on).
-      const std::size_t compared = scoped && stepped.kind == MenuResultKind::Exit ? 11 : ours.size();
-      for (std::size_t i = 0; i < compared; ++i)
-        if (ours[i].value != theirs[i].value) {
-          result.message = at + "hint strip " + ours[i].name + ": kit " + hex(ours[i].value) + ", oracle " + hex(theirs[i].value);
-          return result;
-        }
-      result.wordsCompared += ours.size();
-    }
-
-    // The information line: the glyph buffer and its state, word by word. (Not in a busy poll of a `menus-reload` row from the line's tick on: the loader loads the layout block `0x250848` inside, which resets the
-    // line.)
-    if (!lineReset) {
-      const std::string difference = infoDifference(state.kit.info, theirKit.info);
-      if (!difference.empty()) {
-        result.message = at + difference;
-        return result;
-      }
-      result.wordsCompared += kInfoBufferLength + 13;
-    }
-
-    // The record (`record on`): every byte of the slot, and the 24 words below it.
-    if (options.record) {
-      const std::vector<std::uint8_t>& block = tick.blocks[static_cast<std::size_t>(recordBlock)];
-      // The tick a race-side screen ends (retire, leave), the race's own code after it adds the race's distance to the odometer (`0x24D008`, the host's step, not the screen's): the oracle logs that call (kind V,
-      // its argument the distance) and the harness applies the career rule `add_race_distance` with it and the race mode, so every byte of the record is still compared (docs/status/k8/u2b.md).
-      if (scoped && stepped.kind == MenuResultKind::Exit && want.hasDistance) career::add_race_distance(record, want.distance, state.outside[pause_game::kOutsideMode]);
-      for (std::size_t i = 0; i < outside_word::kRecordPrefixWords; ++i) {
-        const std::uint32_t theirs = le32(block, i * 4);
-        if (state.outside[outside_word::kRecordPrefix + i] != theirs) {
-          result.message = at + "record prefix word " + hex(kRecordBlock + static_cast<std::uint32_t>(i) * 4) + ": kit " + hex(state.outside[outside_word::kRecordPrefix + i]) + ", oracle " + hex(theirs);
-          return result;
-        }
-      }
-      const std::vector<std::uint8_t> ours = bytesOf(record);
-      for (std::size_t i = 0; i < ours.size(); ++i)
-        if (ours[i] != block[kRecordPrefixBytes + i]) {
-          result.message = at + "record byte at slot offset " + hex(static_cast<std::uint32_t>(i)) + " (RAM " + hex(kRecordBlock + static_cast<std::uint32_t>(kRecordPrefixBytes + i)) + "): kit " + hex(ours[i]) +
-                           ", oracle " + hex(block[kRecordPrefixBytes + i]);
-          return result;
-        }
-      result.wordsCompared += (outside_word::kRecordPrefixWords + ours.size()) / 4;
-    }
+    k.stepped = stepped;
+    if (!compareCalls(k)) return result;
+    if (!compareSounds(k)) return result;
+    if (!compareHelperCalls(k)) return result;
+    if (!compareCardCalls(k)) return result;
+    if (!compareLoaderPolls(k)) return result;
+    if (!compareMenuBlock(k)) return result;
+    if (!compareScreenWords(k)) return result;
+    if (!compareLivePads(k)) return result;
+    if (!compareLettersPose(k)) return result;
+    if (!compareGenerator(k)) return result;
+    if (!compareKitState(k)) return result;
+    if (!compareRecord(k)) return result;
   }
-  // A row must compare a primitive call; a row of an attract-list handler (K8: the ending's set-up draws nothing) may compare sound or helper calls instead.
-  const bool handlerRow = isEndingScreen(options.screen);
-  result.passed = result.callsCompared != 0 || (handlerRow && (result.soundsCompared != 0 || result.helperCallsCompared != 0));
-  if (!result.passed) result.message = handlerRow ? "no call was compared" : "no primitive call was compared";
-  if (exe.misses() != 0 || metrics.unresolved() != 0) {
-    result.passed = false;
-    result.message = "the executable could not answer " + std::to_string(exe.misses()) + " reads, and " + std::to_string(metrics.unresolved()) + " text widths were asked of text that is not in it";
-  }
-  // `card-written` (K8 U3a): what the screens saved, as the game's data file, against the oracle's card at the walk's end.
-  if (result.passed && !options.cardWritten.empty()) {
-    std::ifstream in(options.cardWritten, std::ios::binary);
-    const std::vector<std::uint8_t> want((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const auto file = std::make_unique<career::SaveFile>();
-    file->icon_set_flag = saveStore.iconSetFlag();   // the data file's flag (0x69D0): the oracle's card holds the one the slot save left
-    for (std::size_t slot = 0; slot < career::kSlotCount; ++slot) {
-      core::Outcome<career::Record> saved = saveStore.load(slot);
-      if (saved.ok()) file->slots[slot].record = saved.value;
-    }
-    const core::Outcome<std::vector<std::uint8_t>> encoded = career::encode(*file);
-    if (!in || want.empty()) {
-      result.passed = false;
-      result.message = "card-written: cannot read " + options.cardWritten;
-    } else if (!encoded.ok()) {
-      result.passed = false;
-      result.message = "card-written: the store's slots do not encode: " + encoded.error;
-    } else if (encoded.value != want) {
-      std::size_t at = 0;
-      while (at < want.size() && at < encoded.value.size() && want[at] == encoded.value[at]) ++at;
-      result.passed = false;
-      result.message = "card-written: the saved file differs from the oracle's at byte " + hex(static_cast<std::uint32_t>(at)) + " (" + std::to_string(encoded.value.size()) + " and " + std::to_string(want.size()) + " bytes)";
-    } else {
-      result.cardFileBytesCompared = want.size();
-    }
-  }
+  finishRow(result, options, exe, metrics, saveStore);
   return result;
 }
 

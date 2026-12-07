@@ -15,6 +15,9 @@ struct ChaseFilter {
 struct RaceCameraModeState {
   ChaseFilter chase;          // mode 1: 0x1DBFBC0 + 0x10 * view
   float aboveHeight = 0.0f;   // mode 2: 0x333B04, the camera's height above the car: the held buttons 4 and 1 lower and raise it by 1.0 a tick after it is used (one word for both views; the mode has no second view)
+  // OURS (the extra chase camera, `ViewButtonRule::ExtraChaseCycle`): mode 1 is posed farther back (`ChaseInput::farChase`, camera_modes.h). Only that rule sets it, on the press that follows the one into the chase camera; the press after
+  // it clears it with the game's toggle back to the view from the car. The game's words (the mode word above all) are those of a chase camera either way.
+  bool extraChase = false;
 };
 
 // The state of a view at the start of a race: the filter is only read after its start, and the height holds the executable's word.

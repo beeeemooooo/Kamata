@@ -81,9 +81,13 @@ class SoundAdapter {
   // The adapter as it was made (its memory of each voice's key and fields, the streams' slots, the report at rest), for a race that starts over over the same mixer (K8 A2: the demo's entries); the counts go on.
   void restart();
 
+  // The DJ package is bound (the menus' sound only): its clips play (`SoundStreams::bindPackage`); kept over `restart`.
+  void bindClipPackage();
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+  bool packageBound_ = false;
 };
 
 }  // namespace kamata::host

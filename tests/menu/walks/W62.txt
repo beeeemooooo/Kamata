@@ -1,0 +1,8 @@
+# Walk W62: the pause of a two-player race that nobody finished (race mode 6), its retire and the two-player results page "no one finished", K8 debt batch lane B (D1947 7). The oracle as W61 (workload `r4p2.txt` cut at tick 3300, mode word 6 forced
+# by `RRV_ORACLE_LOAD_SET`, no lap poke): Start at 3320 (the pause), Down at 3440 and 3500, Cross at 3560 (the retire: in the modes 3 and 6 the mode's results handler `0x273C98` runs in state 2 at once, no retire page), Cross at 4000 (the
+# list's answer: the pause ends at 4014, handler word 0x20000). Card `mc-r4-replay` (pad table ticks; the game's counters run 17 less in the r4p2-based runs).
+# The trace is the menu trace version 2 over ticks 3000 to 4800 (run `k8-u6-t2`, workload `k8-u6-t2.txt` in rrv-oracle; it lives in `race-side/`, see W8.txt). What it found: with nobody finished the page sets its third slot to the text " "
+# (not the empty text: the Eat It's untouched slots), the four labels are one stack list (`results_two_players.cpp`), and the unfinished page's two colours were fetched in the wrong order (C++ leaves the order of a call's arguments open).
+trace race-side/k8-u6-t2/menu.kmtr
+
+# Every screen's rows are in W62.d/<screen>.txt (rows only).

@@ -58,6 +58,7 @@
 #include "ui/menu/screens/replay_offer/replay_offer.h"
 #include "ui/menu/screens/ending_setup/ending_setup.h"
 #include "ui/menu/screens/ending_credits/ending_credits.h"
+#include "ui/menu/screens/music_room/music_room.h"
 
 namespace kamata::ui::menu {
 
@@ -127,6 +128,7 @@ constexpr ScreenEntry kRegistry[] = {
     {255, 255, stepReplayOffer, ScreenKind::RaceSide, "replay_offer", 0},
     {255, 255, stepEndingSetup, ScreenKind::Ending, "ending_setup", 0},
     {255, 255, stepEndingCredits, ScreenKind::Ending, "ending_credits", 0},
+    {255, 255, stepMusicRoomScreen, ScreenKind::RaceSide, "music_room", 0},
 };
 
 }  // namespace

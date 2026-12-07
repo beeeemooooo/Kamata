@@ -53,6 +53,9 @@ inline constexpr std::uint32_t kLogoBank = 0x3A3;
 // The status report's car voice banks (`0x299F50(team * 2 + 0x3A5)`): 24 of them, three tones each (the sounds 750 to 752), which the loader brings in while the screen runs.
 inline constexpr std::uint32_t kFirstTeamVoiceBank = 0x3A5, kTeamVoiceBankCount = 24;
 
+// The music player's banks (`0x2A3E98`, set 4): 0x3DF and 0x3E1 (0x3E3 and 0x3E5 for the third time of day), then 0x3E7 and 0x3E9: the DJ's pairs and cues (the sounds 0x32 to 0x3B).
+inline constexpr std::array<std::uint32_t, 6> kMusicPlayerBanks = {0x3DF, 0x3E1, 0x3E3, 0x3E5, 0x3E7, 0x3E9};
+
 // One group a bank makes: the sound number it is and its record.
 struct BankGroup {
   std::uint32_t sound = 0;

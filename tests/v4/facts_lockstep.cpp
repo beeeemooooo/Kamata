@@ -256,7 +256,7 @@ int main(int argc, char** argv) {
   const host::CameraScales scales{viewData.value.camera.projectionYScale};
   const std::array<host::CarAppearance, view::kMaxCars> appearance{};
   // (the lockstep compares the facts the oracle's words give: no glow, scenery or draw data, the game's choices)
-  const host::ViewAdapterSetup setup{.appearance = appearance, .sceneCut = 1, .scales = scales, .hudKind = 0, .billboard = {}, .glow = {}, .scenery = {}, .classWord = 0, .choices = {}, .draw = nullptr};
+  const host::ViewAdapterSetup setup{.appearance = appearance, .sceneCut = 1, .scales = scales, .hudKind = 0, .playerCars = {}, .billboard = {}, .glow = {}, .scenery = {}, .classWord = 0, .choices = {}, .draw = nullptr};
   host::ViewAdapter oursAdapter(setup), theirsAdapter(setup);
   sim::ViewRun run;
   sim::CameraState previousCamera;   // the oracle's camera at the end of the tick before

@@ -3,7 +3,6 @@
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/main_menu/silhouette_clock.h"
-#include "ui/menu/kit/ext/coming_soon_notice.h"
 #include "ui/menu/kit/ext/prelude.h"
 
 namespace kamata::ui::menu {
@@ -12,7 +11,6 @@ namespace {
 
 // ---- Sites: the addresses the original's calls return to (the trace's `ra`), by function ---------------------------------------------------------------------------------------------------------------------------------
 // The dispatcher's case 4.
-constexpr int kComingSoonDarkText = 0x8B;   // the colour table's entry of the main menu's own item labels: dark text, for a light picture (screen 0x1E's literal 0x80E0E0E0 is too faint there)
 constexpr Site kFadeIn = 0x24F088;
 constexpr Site kMusicQuery = 0x24F0D4;
 constexpr Site kMusicStart = 0x24F0EC;
@@ -67,12 +65,10 @@ int asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
 // The scene: the dispatcher calls the setup (`0x2360A0`) once, on the fade-in's first step, and the silhouette (`0x2364F0`) each tick after the lettering. Neither draws through a logged primitive, so both are requests.
 // The viewer's own state (its motion, track frame and ticks: silhouette_clock.h) is the screen's pool; the set-up starts it from the menu's frame counter, which the dispatcher has stepped this tick.
 static_assert(std::tuple_size_v<decltype(KitTables::silhouetteFrames)> == kSilhouetteMotions);
-// The screen's pool: the silhouette's clock and Kamata's VS notice (kit/ext/coming_soon_notice.h, not the game's).
+// The screen's pool: the silhouette's clock.
 struct MainMenuPool {
   SilhouetteClock silhouette;
-  ComingSoonNotice notice;
 };
-constexpr std::uint32_t kItemVs = 2;
 
 void silhouetteSetup(MenuKit& kit, std::size_t row) {
   kit.sceneRequest(view::kindOf(view::MenuSceneKind::SilhouetteSetup), kSilhouetteSetup);
@@ -197,9 +193,8 @@ void drawLattice(MenuKit& kit) {
 MenuResult stepMainMenu(MenuKit& kit, std::size_t row) {   // the screen's words are the block's; its pool holds the silhouette's clock
   std::uint32_t& subMode = kit.word(word::kSubMode);
   std::uint32_t& selection = kit.word(word::kSelV);
-  const bool noticeUp = readPool<MainMenuPool>(kit.state(), row).notice.open != 0;   // Kamata's VS notice: the list is not polled while it is up
 
-  if (!noticeUp && subMode == kSubModeFadeIn) {
+  if (subMode == kSubModeFadeIn) {
     const int fade = kit.fadeInStep(kFadeIn);
     if (fade == 1) {
       subMode = kSubModeWait;
@@ -210,15 +205,9 @@ MenuResult stepMainMenu(MenuKit& kit, std::size_t row) {   // the screen's words
       if (entryExists(kit.record())) selection = 1;
     }
   }
-  if (!noticeUp && subMode == kSubModeWait && kit.listNav(kListNav, 5, 0, 0, 0)) kit.word(word::kTimer24) = 0;
+  if (subMode == kSubModeWait && kit.listNav(kListNav, 5, 0, 0, 0)) kit.word(word::kTimer24) = 0;
 
-  bool leaving = !noticeUp && (subMode == kSubModeFadeOut || (subMode == kSubModeWait && kit.listConfirm(kListConfirm, 0) != 0));
-  if (leaving && subMode == kSubModeWait && selection == kItemVs) {   // the first version leaves VS out (D2009): a notice over the menu instead of the fade and screen 0x0D
-    MainMenuPool pool = readPool<MainMenuPool>(kit.state(), row);
-    openComingSoon(pool.notice);
-    writePool(kit.state(), row, pool);
-    leaving = false;
-  }
+  bool leaving = (subMode == kSubModeFadeOut || (subMode == kSubModeWait && kit.listConfirm(kListConfirm, 0) != 0));
   if (leaving) {
     if (!entryExists(kit.record()) && selection == 1) {
       kit.sound(kRefusedCue, SoundFn::Cue, {0x235, 0xFFFF, 3});
@@ -237,6 +226,9 @@ MenuResult stepMainMenu(MenuKit& kit, std::size_t row) {   // the screen's words
           kit.enterScreen(kEnterStatus, 0x14, 3, 1);
           kit.word(word::kPrelude) = kPreludeHelpStrip;
           break;
+        case 2:   // the VS and Load items share the call: screen 0x0D for VS, 0x0C for Load
+          kit.enterScreen(kEnterVersus, 0xD, -1, 1);
+          break;
         case 3:
           kit.enterScreen(kEnterVersus, 0xC, -1, 1);
           break;
@@ -254,11 +246,6 @@ MenuResult stepMainMenu(MenuKit& kit, std::size_t row) {   // the screen's words
   drawLettering(kit);
   silhouetteDraw(kit, row);
   drawLattice(kit);
-  MainMenuPool pool = readPool<MainMenuPool>(kit.state(), row);
-  if (pool.notice.open != 0) {
-    stepComingSoon(kit, pool.notice, "VS MODE", kComingSoonDarkText);
-    writePool(kit.state(), row, pool);
-  }
   return MenuResult{};
 }
 

@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "check.h"
+#include "host/control_script.h"
 #include "host/controller_sample.h"
 #include "host/default_race.h"
 #include "host/gamepad_mapping.h"
@@ -106,7 +107,7 @@ void theTriggersAreTheGamesLookBack() {
   host::ControlState square;
   host::applyFirstGamepad(pad, host::PadLayout::Game, square);
   CHECK(square.brake == 0xFF && square.square && sim::brakeLevel(decoded(square).word) == sim::kMaxLevel);
-  // The menus' cancel is Triangle, the game's (0x20FA88: pressed & 0x10), as is the race's view; Circle does nothing in the game's layout (playtest 6: Circle went back and Triangle did not).
+  // The menus' cancel is Triangle, the game's (0x20FA88: pressed & 0x10), as is the race's view; Circle is not the cancel in the game's layout (playtest 6: Circle went back and Triangle did not).
   pad = {};
   pad.east = true;
   host::ControlState circle;
@@ -118,6 +119,11 @@ void theTriggersAreTheGamesLookBack() {
   host::applyFirstGamepad(pad, host::PadLayout::Game, triangle);
   CHECK(triangle.back && triangle.triangle && !triangle.lookBack);
   CHECK((host::menuSampleOf(triangle).buttons & host::kMenuTriangle) != 0 && (host::menuSampleOf(circle).buttons & host::kMenuTriangle) == 0);
+  // Circle is the game's 0x20 in the menus' pad (the music player's exit; no other screen reads it), not the cancel; the script names it `circle`.
+  CHECK(circle.circle && host::menuSampleOf(circle).buttons == host::kMenuCircle && (host::menuSampleOf(triangle).buttons & host::kMenuCircle) == 0);
+  CHECK(host::scriptedButtonOf("circle") == host::ScriptedButton::Circle);
+  const host::ScriptedPress exitPress{host::ScriptedButton::Circle, 10};
+  CHECK(host::scriptedControls(std::span(&exitPress, 1), 10).circle && !host::scriptedControls(std::span(&exitPress, 1), 10).back);
   // The second player's gamepad: the same rule on the digital pad.
   pad = {};
   pad.rightTrigger = 32767;

@@ -8,6 +8,7 @@
 #include <span>
 #include <vector>
 
+#include "assets/vs_camera_rows.h"
 #include "core/vec4.h"
 #include "render/frontend/menu_floor_frame.h"
 #include "view/menu_calls.h"
@@ -32,7 +33,7 @@ struct MenuCarPlan {
   std::vector<std::uint32_t> awards;    // playtest 4: the awards (trophies and medals) the set also holds, by model number (R5.ALL `menuAwardFirst + 2 n`), ascending, each once
   std::optional<MenuTurntablePlan> turntable;   // playtest 4: the status report's car (`rows` holds its row) and engine, and their paths
   std::vector<std::int32_t> bodyVariants;       // K8 U5: each row's body variant (the pattern the paint takes); none: 0 for every row
-  bool factory = false;                         // K8 U5: the factory's car page (`FactoryCarSet`): its one car keeps drawing while a new paint of it is built (D1946)
+  bool singleCar = false;                       // K8 U5: a page of one car, the factory's (`FactoryCarSet`) or D2009's VS car page (`VsCarSet`): its car keeps drawing while a new paint of it is built (D1946)
   friend bool operator==(const MenuCarPlan&, const MenuCarPlan&) = default;
 };
 
@@ -55,7 +56,8 @@ struct MenuSceneLook {
   view::LightFacts turntableLight;     // playtest 4: the turntable's set (`0x27E738`, the paint load's end: immediates and the words at 0x3337D0 to 0x3337E0), the car's and the engine's
   view::LightFacts sceneLight;         // K8 U5: the menus' scene set-up's set (`0x25A950`), which the factory's car page's car is lit by (the page sets no other)
   view::LightFacts awardLight;         // playtest 4: the awards' light set (`0x2668F0`: immediates and the words at 0x333540, 0x333544), which the standings' loads and the garage's award views set
-  float lampCeiling = 0.0f;            // playtest 4 (O2): the ceiling of the turntable car's lamp record (the status table's first, index 0: `0x2288F8` and `0x2289F8` look it up)
+  std::vector<assets::VsCameraRow> vsCameras;   // D2009: the VS car page's camera rows, read from the executable once (`readMenuSceneLook`)
+  float lampCeiling = 0.0f;          // playtest 4 (O2): the ceiling of the turntable car's lamp record (the status table's first, index 0: `0x2288F8` and `0x2289F8` look it up)
   float verticalFieldOfView = 0.0f;    // radians
   float horizontalFieldOfView = 0.0f;  // at 4:3; the renderer widens it for a wider output
   float nearDistance = 0.0f, farDistance = 0.0f;
@@ -133,6 +135,11 @@ std::optional<std::size_t> menuEnginePageSlot(const view::MenuCallFrame& frame, 
 
 // Fills `facts` (a view of one picture) from the tick's requests: the camera of `CarCamera`, the list cars (`CarListCar`) and the engine page's car (`menuEnginePageSlot`). `shapes[place]` is the shape of the plan's car at that place.
 // Returns false, touching nothing, when the tick has no camera request (nothing is drawn in 3D). `cut` is the picture's generation (a new entry of the screen).
+// D2009: the VS car page (`VsCar`) takes the camera row of its car's row (`MenuSceneLook::vsCameras`, `assets::vsCameraRowOfCar`); a tick with both a `CarCamera` and a `VsCar` takes the `CarCamera` (no page makes
+// both), and a `VsCar` with no camera row (an empty table) draws nothing (false: `menuMissingVsCamera` says which car).
 bool menuViewFacts(const view::MenuCallFrame& frame, const MenuSceneLook& look, std::span<const MenuCarShape> shapes, std::uint32_t cut, view::ViewFacts& facts);
+
+// The car row of the tick's `VsCar` request when the table has no camera row for it and the tick has no `CarCamera` (what makes `menuViewFacts` false for the VS page), for the caller's note.
+std::optional<std::uint32_t> menuMissingVsCamera(const view::MenuCallFrame& frame, const MenuSceneLook& look);
 
 }  // namespace kamata::host

@@ -33,7 +33,8 @@ inline constexpr std::uint32_t kSectionOptions = kLayoutSectionOfPointerWord(0x1
 inline constexpr std::uint32_t kSectionGarage = kLayoutSectionOfPointerWord(0x1E30714);    // K8 G2: the garage's (section 11; `0x27B138` installs it at its first fade step)
 inline constexpr std::uint32_t kSectionRecords = kLayoutSectionOfPointerWord(0x1E30720);   // K8 U5: the records screen's (section 14; `0x28B440` installs it at its first fade step)
 inline constexpr std::uint32_t kSectionFactory = kLayoutSectionOfPointerWord(0x1E30718);   // K8 U5: the factory's (section 12; `0x28F580` installs it at its first fade step)
-inline constexpr std::uint32_t kSectionCard = kLayoutSectionOfPointerWord(0x1E3071C);      // K8 U3b: the card UI's (section 13; the load screen `0x2B03A8` and the save step `0x2ADFD8` install it at their first tick)
+inline constexpr std::uint32_t kSectionVs = kLayoutSectionOfPointerWord(0x1E30704);        // D2009: the VS menu's (the set-up `0x2B1C88` and the player step `0x2B3838` install it)
+inline constexpr std::uint32_t kSectionCard = kLayoutSectionOfPointerWord(0x1E3071C);     // K8 U3b: the card UI's (section 13; the load screen `0x2B03A8` and the save step `0x2ADFD8` install it at their first tick)
 
 class MenuTextBank final : public ui::menu::TextBank {
  public:

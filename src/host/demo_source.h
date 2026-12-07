@@ -41,6 +41,15 @@ class DemoSource {
   virtual bool demosHaveSound() { return sound() != nullptr; }
   // The options' volume settings (the game's global bytes at 0x334380), told by the menus whenever they step: the demos loaded from now on play at them, as the game's do. A source that ignores them plays the executable's own.
   virtual void useSoundSteps(const core::LiveSoundSteps& steps) { (void)steps; }
+  // The music player's preview (docs/behaviour/menus/music_player_room.md; the game's race loader `0x217678` in mode 8 with hub +0xC = 1): starts the load of the preview of course group `group` at the time of day
+  // `timeOfDay` and says whether there is one (false: this source has none, or the group has no preview table). Once started a second call changes nothing until `endPreview`. `poll` and `finish` then take it as
+  // the demo they wait for; the attract's next demo stays chosen as it was (the preview is not a pick of the selector). `endPreview` drops the preview and gives the attract its next demo back.
+  virtual bool beginPreview(std::int32_t group, std::int32_t timeOfDay) {
+    (void)group;
+    (void)timeOfDay;
+    return false;
+  }
+  virtual void endPreview() {}
 };
 
 }  // namespace kamata::host

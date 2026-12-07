@@ -8,13 +8,15 @@
 #include "host/menu_flow_screen.h"
 #include "host/menu_layers.h"
 #include "host/record_sound_steps.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/machine/menu_screen.h"
 
 namespace kamata::host {
 
 namespace {
 
-constexpr std::uint32_t kStay = 1, kRetry = 2, kReplay = 3, kLeave = 4, kNextRound = 5;   // R0's answers (`0x212DA8`'s switch)
+namespace results = ui::menu::kit::ext::results;
+constexpr std::uint32_t kStay = results::kResultStay, kRetry = results::kResultRetry, kReplay = results::kResultReplay, kLeave = results::kResultLeave, kNextRound = results::kResultNextRound;   // R0's answers (`0x212DA8`'s switch)
 constexpr std::uint32_t kLayerScreen = kLayerKeyResults;
 
 }  // namespace
@@ -49,6 +51,11 @@ void GameResults::takeFacts() {
   facts.padsHeld = words.padsHeld;             // 0x1DC0150
   facts.playerFigure = words.playerTravelled;  // *(*0x1DBFD18 + 0x1FC): the free run's figure
   facts.altRecordCount = words.playerLap;      // *(0x1DC0A28) + 0x204: the 99 Trial's laps
+  facts.distance = words.distance;             // 0x1DC0A0C: the 99 trial's distance run
+  facts.modeSub2 = words.secondFinishLap;      // 0x1DC0A00: the second player's laps plus one
+  facts.player = words.winner;                 // 0x1DC0B6C: the player the two-player results speak of
+  facts.sectorsRun = words.sectorsRun;         // 0x1DC0998: the run's three sector times
+  facts.sectorsShown = words.sectorsShown;     // 0x1DC04B4: the three words the sector page shows beside the record's
   facts_ = facts;
   raceMode_ = words.raceMode;
   analysisShown_ = false;

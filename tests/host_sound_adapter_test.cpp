@@ -148,9 +148,20 @@ void theReverbAndTheMasterKeepWhatTheyWereGiven() {
 void whatIsNotHandledIsCounted() {
   SoundAdapter adapter;
   const Commands out = translate(adapter, {sim::StreamMemoryClip{2, 0x1000, 4}, sim::StreamClip{7, 1, 4}, sim::VoiceKey{99, true}, sim::ReverbMode{5, 0, 0, 0}});
-  CHECK(out.empty());   // the memory clip stops a slot that plays nothing: no command
+  CHECK(out.empty());   // the memory clip stops a slot that plays nothing (no package is bound): no command
   CHECK(adapter.counts().memoryClips == 1 && adapter.counts().badStream == 1);
   CHECK(adapter.counts().badVoice == 1 && adapter.counts().badHalf == 1);
+}
+
+// With the DJ package bound (the menus' sound), the same clip streams its range of the package, also after a restart.
+void aBoundPackagesClipPlays() {
+  SoundAdapter adapter;
+  adapter.bindClipPackage();
+  adapter.restart();
+  const Commands out = translate(adapter, {sim::StreamMemoryClip{2, 0x1000, 4}});
+  const auto* start = at<audio::StartStream>(out, 0);
+  CHECK(out.size() == 1 && start != nullptr && start->slot == 2 && isPackageClipKey(start->entry));
+  CHECK(adapter.counts().memoryClips == 0);
 }
 
 // The driver's key status over a voice's life (fields-sound.md 15, r4's replies): 0 at rest, 1 keyed on and sounding, 3 keyed on over a voice that ended (a one-shot), 2 released and
@@ -336,6 +347,7 @@ int main() {
   aKeyOffReleasesAndAKeyOnWithoutFieldsIsCounted();
   theReverbAndTheMasterKeepWhatTheyWereGiven();
   whatIsNotHandledIsCounted();
+  aBoundPackagesClipPlays();
   aMusicStartsAtItsGoWithTheLevelsOfItsTwoVoices();
   aMusicThatStartsRunningPlaysAtOnceAndLoopsWhenItEnds();
   aMusicStopInTheTickOfItsRestartLeavesNothingPlaying();

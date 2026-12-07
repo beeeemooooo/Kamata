@@ -3,8 +3,9 @@
 // sprites) make, in their order. Pure: plain data in, a list of `HudDraw` out, no pictures and no API. What it reads of the art (`LayoutArt`) is the width of the speed digit's sprite, which
 // places the second and third digit (`speedDigitSprite` names the sprite; the caller looks the width up in the executable's sprite table), the signs' and the message's strings and the fade's curve.
 //
-// Laid out: one player, the kinds that have a needle file (`assets::loadsNeedleFile`) but 0x14 (whose gear digits differ), the Grand Prix, the duel and Battle Royal (the rivals' markers), time attack, free run, the 99 Trial
-// and Pac-Man, and the two-player race (K6 M4: kind 0x1B, one player's HUD with the frame's rules and the timer panel, `player * 0xE0` rows down). Refused with a message: the other kinds, whose tachometers are not ported.
+// Laid out: one player, every one of the game's 27 kinds (the needle kinds, the palette-sweep kinds 6 to 11, 19 and 22 to 26 whose pointer call the second stage draws as the sweep sprite, kind 0x13's revs digits and
+// kind 0x14's gear reel: formats/HUD.md 7), the Grand Prix, the duel and Battle Royal (the rivals' markers), time attack, free run, the 99 Trial
+// and Pac-Man, and the two-player race (K6 M4: kind 0x1B, one player's HUD with the frame's rules and the timer panel, `player * 0xE0` rows down). Refused with a message: a kind outside 0 to 0x1A in a one-player race.
 #include <array>
 #include <cstdint>
 #include <string>

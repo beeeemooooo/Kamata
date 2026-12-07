@@ -33,6 +33,12 @@ struct CarAppearance {
   std::uint8_t model = 0;
 };
 
+// A player's car as the HUD reads it: the class and variant words of the player's menu block (hub +0xC0 and +0xC4 + 0x70 p), from which the car's HUD kind and the two-player tachometer's red zone come.
+struct HudCar {
+  std::int32_t carClass = 0;
+  std::int32_t variant = 0;
+};
+
 // `sim::lampTable`'s colours as the view's table (the race car's lamps and the status report's turntable car).
 std::array<view::TableColour, view::kTableTypes> tableColoursOf(const sim::LampTable& table);
 
@@ -52,7 +58,7 @@ struct CameraScales {
 
 // What a race gives its adapter. No member has a default: a race input that is left out (the glow, the scenery, the draw data) must never silently mean "none"; a caller that has none says so (`{}` or null).
 // `appearance`: which car a pool index is drawn as. `sceneCut` is the host's counter of races started: a new adapter for a new race gets a larger one, so that the renderer sees the cut.
-// `hudKind` is the race's HUD kind (the tachometer and panel set; the owner's race is 0). `billboard` is the course's own (`sim::DrawData::billboard`; the trees' colour weight reads it, an all-zero tint gives weight 0).
+// `hudKind` is the race's HUD kind (the tachometer and panel set: the first player's car's, `assets::hudKindOfCar`, or the two-player race's). `playerCars` are the two players' cars (the second only matters in the two-player race). `billboard` is the course's own (`sim::DrawData::billboard`; the trees' colour weight reads it, an all-zero tint gives weight 0).
 // `glow` is the cars' lamp places by status class. `scenery` is the race's scenery data (`sim::ViewData::scenery`): the adapter keeps its lamps of each type and its beacon, which the lamps that show on a field and
 // the beacon's lamp are made from (docs/behaviour/scenery-objects.md 4); empty: no object shows a lamp. `classWord`: hub +0xC, the duel's opponent (the HUD's rival markers); 0 for the others.
 // `choices` are the player's own (kamata.ini): what the picture shows beyond the game's, never what the race does (view_choices.h). `draw` is the race's draw data (`sim::ViewData::draw`), which a longer draw
@@ -62,6 +68,7 @@ struct ViewAdapterSetup {
   view::CutGeneration sceneCut;
   CameraScales scales;
   std::int32_t hudKind;
+  std::array<HudCar, sim::kPlayerSpecCount> playerCars;
   sim::BillboardTint billboard;
   sim::LampGlowData glow;
   sim::SceneryData scenery;
@@ -111,6 +118,7 @@ class ViewAdapter {
   ViewChoices choices_;
   const sim::DrawData* draw_ = nullptr;
   std::int32_t classWord_ = 0;   // hub +0xC (`RaceConfig::classWord`): the HUD's duel markers
+  std::array<HudCar, sim::kPlayerSpecCount> playerCars_;   // each player's car: the HUD records carry its words
   view::HudFacts secondHud_;   // the second player's record in the two-player race (K6 M2); it starts as a copy of the first's when the second view comes on
   bool secondHudStarted_ = false;
   view::HudFacts hud_;   // the HUD's record: what the driver's calls set and the next tick keeps

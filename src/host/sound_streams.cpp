@@ -50,12 +50,15 @@ void SoundStreams::apply(const sim::StreamClip& clip, Commands& out) {
   startStream(clip.slot, streamKeyOfClip(clip.clip), 1, 0, clip.slot, clip.slot, out);
 }
 
-// The game asked for a clip in its own memory, which this program has none of: the slot's voice runs silent (audio-host.md 8.3).
+// The game asked for a clip in its own memory. With the DJ package bound (the menus' sound names the music player's DJ clips by their place in the package, MenuSound), such a clip plays on its slot from
+// the disc, as a clip of one channel. Any other (a race's sound binds no package) is a clip this program has none of: the slot's voice runs silent (audio-host.md 8.3).
 void SoundStreams::apply(const sim::StreamMemoryClip& clip, Commands& out) {
-  ++counts_.memoryClips;
+  const bool package = packageBound_ && packageClipFits(clip.place, clip.blocks);
+  if (!package) ++counts_.memoryClips;
   if (!slotOk(clip.slot)) return;
   forgetMusicOn(clip.slot);
-  stopSlot(clip.slot, out);
+  if (package) startStream(clip.slot, streamKeyOfPackageClip(clip.place, clip.blocks), 1, 0, clip.slot, clip.slot, out);
+  else stopSlot(clip.slot, out);
 }
 
 void SoundStreams::apply(const sim::StreamStop& stop, Commands& out) {

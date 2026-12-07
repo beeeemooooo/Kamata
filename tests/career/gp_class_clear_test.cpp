@@ -81,6 +81,19 @@ int main() {
     career::advanceProgress(n);
     CHECK(n.gp_progress == 5 && n.gp_milestones == 0);
   }
+  {   // the plan: the class that is the progress opens its courses and the progress moves on; another class only wins
+    career::Record r{};
+    r.gp_progress = 1;
+    r.difficulty = 1;
+    const career::ClassClearPlan plan = career::clearClass(r, 1, {0, 0, 0, 0}, false);
+    CHECK(plan.progress_class && plan.opens == career::ClassOpens::Middle && plan.difficulty == 1);
+    CHECK(plan.chances.first == 16 && plan.chances.has_second && plan.chances.second == 5);
+    CHECK(r.gp_progress == 2 && r.gp_wins[1] == 1 && r.course_unlocked[0] == 1);
+    career::Record o{};
+    o.gp_progress = 3;
+    const career::ClassClearPlan again = career::clearClass(o, 1, {0, 0, 0, 0}, false);
+    CHECK(!again.progress_class && again.opens == career::ClassOpens::Nothing && o.gp_progress == 3 && o.gp_wins[1] == 1);
+  }
   if (g_failures == 0) std::printf("gp class clear: ok\n");
   return g_failures == 0 ? 0 : 1;
 }

@@ -1,0 +1,5 @@
+# Walk W68: the two-player results page (race mode 6, results_dispatch rows 4992 to 5264) with player 2 the winner (the page draws the winner's plate with "2"), K8 debt batch lane B (D1947 7). The oracle as W65, run `k8-u6-t6b`
+# (workload `k8-u6-t6.txt`, card `mc-r4-replay`): the race's end is forced as W61 and the words the page reads are poked to player 2 (`0x1DC0B6C` = 1, the player; `0x1DC0A00` = 1, the second player's laps plus one, so the page
+# sees player 2 finished) at 4900, 4950, 4990, 5000 and 5100 (script `local/run2p_r2.sh`). Down at 5150, Cross at 5250. Pad table ticks; the game's counters run 17 less (r4p2-based runs).
+# The trace is the menu trace version 2 (script `local/u6_walk_runs.sh` in rrv-oracle; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-t6b/menu.kmtr

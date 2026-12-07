@@ -9,8 +9,8 @@
 // the released game; modes 1 to 3 are camera_modes.h's, K6 M3d). The chase camera (mode 1, one press of the view button) keeps a filter per view (`RaceCameraModeState`, in the context) and needs the course
 // (`RaceCameraGround`, in the context). The demo's and the replay's free view 2 run mode 0 only (`stepDriverView`: the original passes the constant 0 there).
 //
-// The paused tick (register D1128, debt S2): the view side does not run in a paused tick (`stepViewedRaceTick` returns first), so the chase filter's frozen branch (`chaseFrozen`) and the one last step the
-// original's filter makes on the first paused tick are reached by the V0 only; the original steps the filter once more on the first paused tick, the simulation does not. The inputs stay (the function is proved with them).
+// The paused tick (register D1128, debt S2): the view side does not run in a tick that begins paused (`stepViewedRaceTick` returns first), so the chase filter's frozen branch (`chaseFrozen`) is reached by the V0 only.
+// The tick that begins the pause runs it (since 2026-12-07), with the pause's tick count 0: the filter's one last step, as the original's. The inputs stay (the function is proved with them).
 #include <cstdint>
 #include "core/race_mode.h"
 
@@ -48,18 +48,25 @@ struct CameraInput {
   std::int32_t pausedTicks = 0;  // 0x1DC0158 (`Race::pausedTicks`)
 };
 
-// What a press of the view button does to the mode word. The game toggles 0 and 1; the host's debug cycle (OURS, `ViewRun::cycleCameraModes`) steps through every ported mode (`kCycledCameraModes`).
-enum class ViewButtonRule : std::uint8_t { GameToggle, CycleEveryPorted };
+// What a press of the view button does to the mode word. The game toggles 0 and 1; the host's debug cycle (OURS, `ViewRun::cycleCameraModes`) steps through every ported mode (`kCycledCameraModes`); the extra chase camera
+// (OURS, the player's setting, `ViewRun::extraChaseCycle`) puts a second, farther framing of the chase camera between the game's two: the view from the car, the chase camera, the extra chase camera, the view from the car.
+enum class ViewButtonRule : std::uint8_t { GameToggle, CycleEveryPorted, ExtraChaseCycle };
 
 // 0x200E28 for player 0: the view button toggles the mode (with `CycleEveryPorted`, ours: steps it to the next ported mode, 0 -> 1 -> 2 -> 3 -> 0), the look-back button sets the flag. Either change is a cut of ours
-// (CameraState::cut) and a refresh of the light trails (`lampRefresh`: 0x229020).
-inline void applyCameraButtons(CameraState& camera, const CameraInput& in, ViewButtonRule rule) {
+// (CameraState::cut) and a refresh of the light trails (`lampRefresh`: 0x229020). `extraChase` is the view's extra framing (`RaceCameraModeState::extraChase`): with `ExtraChaseCycle` a press in the chase camera's game
+// framing sets it and leaves the mode word as it is (the chase filter goes on: no `viewChanged`), and the press after it toggles as the game does and clears it; the other rules never set it.
+inline void applyCameraButtons(CameraState& camera, const CameraInput& in, ViewButtonRule rule, bool& extraChase) {
   if (in.playerCount <= 0) return;
   // In the two-player race the button writes the mode word 0 (`0x200E28`): there is one view from the car, so a press changes nothing (also with the cycle).
   if (in.pad.changeView && in.gameMode > 0 && in.raceMode != core::RaceMode::TwoPlayers) {
-    if (rule == ViewButtonRule::CycleEveryPorted) camera.mode = (camera.mode + 1) % kCycledCameraModes;
-    else camera.mode ^= 1;
-    camera.viewChanged = true;
+    if (rule == ViewButtonRule::ExtraChaseCycle && camera.mode == kChaseCamera && !extraChase) {
+      extraChase = true;
+    } else {
+      if (rule == ViewButtonRule::CycleEveryPorted) camera.mode = (camera.mode + 1) % kCycledCameraModes;
+      else camera.mode ^= 1;
+      camera.viewChanged = true;
+      extraChase = false;
+    }
     ++camera.cut;
     ++camera.lampRefresh;
   }
@@ -108,7 +115,12 @@ inline CameraPose chaseViewPose(CameraState& camera, const CameraInput& in, cons
   if (camera.viewChanged) startChaseFilter(next.chase, in.car.angles);
   camera.focal = constants.modes.chaseFocal;
   if (camera.lookingBack) return stepLookBack(camera, in, constants);
-  const ChaseInput chase{.car = in.car, .positionScale = in.positionScale, .frozen = chaseFrozen(in.padsHeld, in.pausedTicks), .ground = context.ground, .untraced = context.untraced};
+  const ChaseInput chase{.car = in.car,
+                         .positionScale = in.positionScale,
+                         .frozen = chaseFrozen(in.padsHeld, in.pausedTicks),
+                         .farChase = next.extraChase,
+                         .ground = context.ground,
+                         .untraced = context.untraced};
   return chasePose(next.chase, camera.angles, chase, constants.modes).pose;
 }
 
@@ -167,10 +179,12 @@ inline void stepCameraStage(CameraState& camera, const CameraInput& in, const Ca
   if (in.playerCount > 1 && in.raceMode != core::RaceMode::TwoPlayers) throw SimFault("camera: more than one player outside the two-player race has no second view");
   if (in.view != 0 && in.raceMode != core::RaceMode::TwoPlayers) throw SimFault("camera: only the two-player race has a second view (the mirror view of one player is not ported)");
   if (in.silent) throw SimFault("camera: the demo's and a replay's camera is not ported");
-  CameraState next = camera;   // a refusal below leaves the camera as it was
-  applyCameraButtons(next, in, rule);
+  CameraState next = camera;   // a refusal below leaves the camera and the modes' state as they were
+  RaceCameraModeState modes = context.state;
+  applyCameraButtons(next, in, rule, modes.extraChase);
+  const RaceCameraModeContext staged{.state = modes, .ground = context.ground, .untraced = context.untraced};
   if (in.gameMode != 0) {      // while it is 0 the driver runs the intro camera (0x241158: `stepIntroCamera`), not the race camera
-    stepCameraView(next, in, constants, next.mode, context);
+    stepCameraView(next, in, constants, next.mode, staged);
     next.worldToView = worldToView(next.angles, next.eye);
     storeListener(next.listener, in.car, next.angles);   // (the second view's is the second record's, `view`)
     if (!next.posed || next.hasOwnNode) {
@@ -182,6 +196,7 @@ inline void stepCameraStage(CameraState& camera, const CameraInput& in, const Ca
     }
   }
   camera = next;
+  context.state = modes;
 }
 
 }  // namespace kamata::sim

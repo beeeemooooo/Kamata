@@ -7,9 +7,11 @@
 
 #include "check.h"
 #include "menu/ledger_rows.h"
+#include "ui/menu/kit/ext/vs_names.h"
 #include "ui/menu/machine/menu_machine.h"
 #include "ui/menu/screens/runner_grand_prix/runner_grand_prix.h"
 #include "ui/menu/screens/select_course/select_course.h"
+#include "ui/menu/screens/vs_entry/vs_pool.h"
 
 int g_failures = 0;
 
@@ -35,6 +37,14 @@ struct Rig {
   MenuContext context{frame, services, tables, calls, record};
   MenuKit kit{state, pads, context};
 };
+
+// The VS states run behind the VS machine, which enters the car pages (VS05, VS09) only from a profile that owns a car (the profile page offers OK when it counts one): on a fresh pool both players' chosen
+// car is row 0, so both own it (its state byte above 1). Without it the car page's carousel has no car to stop on, a contract violation (vs_player_car.cpp).
+void seedVsPool(MenuState& state) {
+  namespace vs = kit::ext::vs;
+  vs::Pool& pool = vs::poolOf(state);
+  for (std::uint32_t player = 0; player < 2; ++player) vs::setByte(pool, vs::kPlayerBytes + vs::kPlayerStride * player + vs::area::kCars, 2);
+}
 
 }  // namespace
 
@@ -66,6 +76,7 @@ int main() {
   std::size_t firstStub = 0;   // the first screen that says it is not ported (no list of them is kept here: the screens get ported one by one)
   for (std::size_t i = 0; i < registry.size(); ++i) {
     Rig rig;
+    if (registry[i].kind == ScreenKind::VsState) seedVsPool(rig.state);
     const MenuResult result = registry[i].step(rig.kit, i);
     if (result.kind != MenuResultKind::Unported) continue;   // ported
     if (stubs == 0) firstStub = i;

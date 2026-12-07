@@ -8,7 +8,7 @@ if(NOT DEFINED ENV{KAMATA_DISC_FOLDER} AND NOT DEFINED ENV{KAMATA_DISC_CHD})
 endif()
 
 # The pictures of tick 99 with the menu up on its Display page (page 0) and its Other page (page 3), measured on the first run of this test (docs/BASELINES.md).
-set(_pixel_page0 a3dcb2c98a1d9a2c)
+set(_pixel_page0 698760947e04efa7)   # 2026-12-07: the Display page's "Far chase camera" row (PR 617); was a3dcb2c98a1d9a2c
 set(_pixel_page3 a068bc9de7ccfbf3)
 
 file(MAKE_DIRECTORY "${WORK}")

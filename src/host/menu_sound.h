@@ -18,6 +18,7 @@
 
 #include "assets/executable_image.h"
 #include "assets/game_files.h"
+#include "assets/sound/dj_package.h"
 #include "core/library_random.h"
 #include "core/outcome.h"
 #include "host/audio_ring.h"
@@ -89,10 +90,12 @@ class MenuSound final : public ScreenSound {
 
   // The game's functions. Each is a no-op after a failure.
   void cue(std::int32_t sound, std::int32_t volume, std::int32_t ramp) override;   // 0x2A0440
-  bool soundStart(std::int32_t id, std::int32_t volume, std::int32_t ramp);      // 0x2A0A50: false for an id that takes the queue or the clip channel (no menu makes one)
+  bool soundStart(std::int32_t id, std::int32_t volume, std::int32_t ramp);      // 0x2A0A50: a voice, or a DJ clip on the clip channel (`bindDjClips`); false for an id that takes the queue (no menu makes one)
   std::int32_t playing();                                                        // 0x2A0818
   void stopGameSound();                                                          // 0x2A0898
+  void clearRequests();                                                          // 0x2A06B8: the request slots and the queue emptied, the game's handle stopped (the music player's hand-off)
   void startPair(std::int32_t first, std::int32_t second, std::int32_t volume, std::int32_t secondVolume, std::int32_t ramp) override;   // 0x2A0460
+  std::int32_t pairHandle();                                                     // what 0x2A0460 returns: the second sound's voice (the word 0x334C50's bits 2 to 7)
   void stopPair() override;                                                      // 0x2A0558
   void fadeRamp(std::int32_t ramp, std::int32_t frames);                         // 0x299418
   void raiseRamp(std::int32_t ramp, std::int32_t frames);                        // 0x299438
@@ -108,6 +111,31 @@ class MenuSound final : public ScreenSound {
   void setStereo(std::int32_t stereo);                                           // 0x2993C8
   // The loader brought in the voice bank of archive entry `entry` (`0x2A00D8`): its groups join the table. False for an entry this sound was not given.
   bool bankLoaded(std::int32_t entry);
+
+  // The music player's calls (docs/status/k8/music-player.md 1). Ramps: `0x294D40` starts a ramp to `target` over `frames`, `0x294D20` sets its level, `0x294E68` reads it; `0x299388` the level the options give
+  // it; the level table's words (`0x1E37468`: ramp `ramp`'s step `step`; the bases `0x1E36780` are step 12).
+  void rampTo(std::int32_t ramp, std::int32_t target, std::int32_t frames);     // 0x294D40
+  void rampSet(std::int32_t ramp, std::int32_t level);                          // 0x294D20
+  std::int32_t rampLevelOf(std::int32_t ramp);                                  // 0x294E68
+  std::int32_t optionLevelOf(std::int32_t ramp);                                // 0x299388
+  std::int32_t rampTableLevel(std::int32_t ramp, std::int32_t step);            // the word 0x1E37468 + step * 4 + ramp * 0x40
+  std::int32_t pairPlaying();                                                   // 0x2A0580: the pair's first sound plays
+  void reverbDepth(std::int32_t half, std::int32_t first, std::int32_t second, std::int32_t mode);   // 0x295C58
+  void streamsSetUp();                                                          // 0x2A0E48 (the slots are reopened when every one is idle; else they are left as they are)
+  // The music player's banks (`0x2A00D8(entry, 4, 0)` in the preview's load, `0x29FE60(4)` at its end): `bankSetIn` is `bankIn` noted under the load's set; `bankSetOut` takes every bank of the set out.
+  void bankSetIn(std::int32_t entry, std::int32_t set);
+  void bankSetOut(std::int32_t set);
+  // How many banks the set holds (0 for a set never loaded).
+  std::size_t banksInSet(std::int32_t set) const {
+    const auto found = bankSets_.find(set);
+    return found == bankSets_.end() ? 0 : found->second.size();
+  }
+  // The DJ's clips (`load::loadDjPackage`): the sound ids 0x1F4F to 0x1F94 are entries of the table of sounds whose first word is the clip's place in the package (bytes from its start) and whose second is its
+  // blocks of 0x800 bytes, as `0x2A3F70` makes them with the package's address; `soundStart` asks the clip channel for them (`0x2A13F0`) and the host streams that range of the package (host/stream_keys.h).
+  void bindDjClips(const std::vector<assets::DjClip>& clips);
+  // The music player's banks or DJ package were refused (`makeMenuSound`): the menus' sound works without them, the player's sounds are silent; `playerRefused` says why (empty when the player has its sound).
+  void refusePlayer(std::string why) { playerRefused_ = std::move(why); }
+  const std::string& playerRefused() const { return playerRefused_; }
   // The attract screens' bank calls (`ScreenSound`): `bankIn` is `bankLoaded` where an entry this sound was not given is a failure (`failure`); `bankOut` puts the entry's sound numbers back to what the
   // menus' own banks make (an empty group where none does), an entry not given a failure too.
   void bankIn(std::int32_t entry) override;
@@ -151,7 +179,9 @@ class MenuSound final : public ScreenSound {
   std::map<std::uint32_t, std::vector<load::BankGroup>> voiceBanks_;
   std::unique_ptr<sim::SoundState> state_;
   std::array<sim::SoundHandle, 2> pair_{};
+  std::map<std::int32_t, std::vector<std::int32_t>> bankSets_;   // the banks `bankSetIn` brought in, by set
   RaceSound mixer_;
+  std::string playerRefused_;
   AudioRing* lentRing_ = nullptr;   // the ring given back when `renderInto(nullptr)` ends a lane
   bool inLane_ = false;
   sim::Events pending_;

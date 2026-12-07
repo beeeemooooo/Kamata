@@ -14,6 +14,7 @@ inline constexpr std::size_t kKeyboardColumns = 14;   // the pages' width: a key
 inline constexpr std::size_t kKeyboardRows = 8;
 inline constexpr std::size_t kPresetCount = 4;        // the team colour presets: 12 bytes each (four lines of RGB)
 inline constexpr std::size_t kCarRowHalves = 6;      // the car table's 12-byte row as halfwords (assets::kMenuCarRowHalves)
+inline constexpr std::size_t kCarRowClass = 4, kCarRowVariant = 5;   // the halfwords of a car row the builder and the VS menu read for the class and the variant
 inline constexpr std::size_t kCarRows = 32;           // rows of the car table kept (the record's car index is below the game's 18 cars plus the specials)
 
 // Random access to the user's executable image by the game's RAM address: the way a screen reads a table of the game by address and stride (integer words, halfwords, bytes, floats; a table of pointers to strings is
@@ -28,6 +29,9 @@ class ExeReader {
   virtual float real(std::uint32_t address) const = 0;
 };
 
+// The car table `0x304A48`: a row's halfwords (0 the model, 1 the engine, 2 the team's voice entry, 4 the class, 5 the variant).
+using CarRows = std::array<std::array<std::uint16_t, kCarRowHalves>, kCarRows>;
+
 struct ExeTables {
   // The image itself, for tables no field below names (the runner's course list, captions, music and sound entries).
   const ExeReader* image = nullptr;
@@ -40,7 +44,7 @@ struct ExeTables {
   std::array<std::array<std::uint8_t, 12>, kPresetCount> teamPresets{};
   // Status report: the table the report reads by the record's car (`0x304A48`, rows of 12 bytes; the report reads three halfwords of a row: the model the loader takes, the paint it loads and the voice entry of
   // the letter) and the four characters its waiting text cycles through (`0x333D28`).
-  std::array<std::array<std::uint16_t, kCarRowHalves>, kCarRows> carRows{};   // a row's halfwords: 0 the model, 1 the engine, 2 the team's voice entry, 4 the class, 5 the variant
+  CarRows carRows{};   // a row's halfwords: 0 the model, 1 the engine, 2 the team's voice entry, 4 the class, 5 the variant
   std::array<std::uint8_t, 4> statusSpinner{};
   // Difficulty exit: the new record's defaults, one template a difficulty, from the executable (`career::fresh_record` joins one with the difficulty chosen); null where no reader ran, then the difficulty screen's
   // exit writes the difficulty alone. Shared so that the tables stay cheap to copy.

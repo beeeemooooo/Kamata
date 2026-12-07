@@ -47,6 +47,19 @@ class RecordingSaveStore final : public SaveStore {
 
   std::uint8_t iconSetFlag() const override { return icon_flag_; }
 
+  // The empty folder (D1642): kept as a flag. Neither call is logged: the screens' own `state` calls are the ones the log holds.
+  bool hasFolder() const override {
+    if (folder_) return true;
+    for (std::size_t slot = 0; slot < kSlotCount; ++slot)
+      if (slots_[slot] || unreadable_[slot]) return true;
+    return false;
+  }
+  core::Status createFolder() override {
+    if (fail_saves_) return core::failed("save failed (fake)");
+    folder_ = true;
+    return core::done();
+  }
+
   // Test set-up; none of these is logged.
   void set_icon_flag(std::uint8_t flag) { icon_flag_ = flag; }
   void put(std::size_t slot, const Record& record) { slots_.at(slot) = record; }
@@ -61,6 +74,7 @@ class RecordingSaveStore final : public SaveStore {
   std::array<bool, kSlotCount> unreadable_{};
   mutable std::vector<Entry> log_;
   std::uint8_t icon_flag_ = 0;
+  bool folder_ = false;
   bool fail_loads_ = false;
   bool fail_saves_ = false;
 };

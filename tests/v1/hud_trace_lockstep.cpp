@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
   const host::CameraScales scales{0.46f};
   const auto classWord = static_cast<std::int32_t>(get32(image->machine().mutableRam(), 0x1DBFCEC));   // hub +0xC: the forced words are in the base image already
   // (no glow, scenery or draw data: the HUD trace compares the HUD alone)
-  host::ViewAdapter adapter(host::ViewAdapterSetup{.appearance = appearance, .sceneCut = 1, .scales = scales, .hudKind = 0, .billboard = {}, .glow = {}, .scenery = {}, .classWord = classWord, .choices = {}, .draw = nullptr});
+  host::ViewAdapter adapter(host::ViewAdapterSetup{.appearance = appearance, .sceneCut = 1, .scales = scales, .hudKind = 0, .playerCars = {}, .billboard = {}, .glow = {}, .scenery = {}, .classWord = classWord, .choices = {}, .draw = nullptr});
   const auto frame = std::make_unique<view::FrameFacts>();
 
   std::uint64_t ticks = 0, exact = 0, differing = 0, serial = 0;

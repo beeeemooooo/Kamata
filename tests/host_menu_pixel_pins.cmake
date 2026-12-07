@@ -92,3 +92,30 @@ foreach(_t IN ITEMS 435 1113 1254)
   endif()
 endforeach()
 message(STATUS "the menus' walk drawn in three parts equals the one-list run")
+
+# D1679 (2026-12-06): the options' brightness page through the main menu (Options, then its fifth item): its bars (sprites 0x32 and 0x33) are entry 799's rounded cells, as the oracle's frame t-1800 of W2
+# shows, not entry 800's slivers. The pin: the page is screen 10 and its picture's pixel hash on the adapter of the stored values.
+set(_bright_presses --press down@158 --press down@166 --press down@174 --press down@182 --press confirm@202
+                    --press down@350 --press down@360 --press down@370 --press down@380 --press confirm@420)
+run_menus(_bright_out --shot 800 --size 640x448 --out "${WORK}/brightness.png" ${_bright_presses})
+if(NOT _bright_out MATCHES "screen 10, state 0")
+  message(FATAL_ERROR "the brightness page was not reached: ${_bright_out}")
+endif()
+string(REGEX MATCH "on ([^,]+), pixel hash ([0-9a-f]+), frame hash ([0-9a-f]+)" _unused "${_bright_out}")
+if(CMAKE_MATCH_1 STREQUAL _adapter AND NOT CMAKE_MATCH_2 STREQUAL "5d32075315575a05")
+  message(FATAL_ERROR "the brightness page: pixel hash ${CMAKE_MATCH_2}, stored 5d32075315575a05 (the bars must be entry 799's cells)")
+endif()
+message(STATUS "the brightness page draws the bars of entry 799")
+
+# D1679: the sound page (Options, its third item) by the same path: its marks (sprite 0x88), labels and bars at the default levels, as the oracle's W2 frame t-1250.
+set(_sound_presses --press down@158 --press down@166 --press down@174 --press down@182 --press confirm@202
+                   --press down@350 --press down@360 --press confirm@400)
+run_menus(_sound_out --shot 800 --size 640x448 --out "${WORK}/sound.png" ${_sound_presses})
+if(NOT _sound_out MATCHES "screen 8, state 0")
+  message(FATAL_ERROR "the sound page was not reached: ${_sound_out}")
+endif()
+string(REGEX MATCH "on ([^,]+), pixel hash ([0-9a-f]+), frame hash ([0-9a-f]+)" _unused "${_sound_out}")
+if(CMAKE_MATCH_1 STREQUAL _adapter AND NOT CMAKE_MATCH_2 STREQUAL "b1b4c1142eb1d505")
+  message(FATAL_ERROR "the sound page: pixel hash ${CMAKE_MATCH_2}, stored b1b4c1142eb1d505")
+endif()
+message(STATUS "the sound page draws as stored")

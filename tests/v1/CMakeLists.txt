@@ -322,6 +322,15 @@ const unsigned kPortCount = @_thunk_count@;
     target_link_options(v0_hud_needle PRIVATE /INCREMENTAL:NO)
   endif()
 
+  # The palette-sweep gauges' sprite and reference against the generated 0x251E78 on a fuzzed image (v0_hud_sweep.cpp).
+  add_executable(v0_hud_sweep v0_hud_sweep.cpp $<TARGET_OBJECTS:kamata_v1_tree>)
+  target_include_directories(v0_hud_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(v0_hud_sweep PRIVATE kamata_v0_hud kamata_v0_update_tree kamata_oracle_import kamata_assets kamata_core)
+  kamata_v0_ee_setup(v0_hud_sweep)
+  if(MSVC)
+    target_link_options(v0_hud_sweep PRIVATE /INCREMENTAL:NO)
+  endif()
+
   # The race HUD's layout against the generated 0x2538F0 and 0x2524E0 on a fuzzed image (v0_hud_layout.cpp).
   add_executable(v0_hud_layout v0_hud_layout.cpp $<TARGET_OBJECTS:kamata_v1_tree>)
   target_include_directories(v0_hud_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

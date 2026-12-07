@@ -8,8 +8,10 @@
 #include <memory>
 #include <vector>
 
+#include "career/slot_scan.h"
 #include "check.h"
 #include "menu/store_feed.h"
+#include "ui/menu/screens/memory_card/memory_card.h"
 #include "ui/menu/kit/menu_kit.h"
 #include "ui/menu/machine/menu_machine.h"
 
@@ -122,6 +124,18 @@ void checkLoadScreenBranches() {
     }
     CHECK(message);
   }
+  {   // D1642: a folder made with no save in it is on the card: the listing finds it, the file choice comes (three empty files), not the no-data message
+    const auto heap = std::make_unique<Screen>();
+    Screen& s = *heap;
+    CHECK(s.store.createFolder().ok());
+    CHECK(s.runUntilText(0x30, 300));
+    for (int i = 0; i < 20; ++i) CHECK(s.tick().kind == MenuResultKind::Stay);
+    s.pads.pad[0].decision = 0x800;   // the first file of the empty folder
+    CHECK(s.tick().kind == MenuResultKind::Stay);
+    s.pads.pad[0].decision = 0;
+    CHECK(s.state.block[word::kTextId] == 0x20 && s.record.name_long[0] == 0);   // its empty-file message, nothing copied, and the screen is not Unported
+    for (int i = 0; i < 20; ++i) CHECK(s.tick().kind == MenuResultKind::Stay);
+  }
   {
     const auto heap = std::make_unique<Screen>();
     Screen& s = *heap;
@@ -205,6 +219,12 @@ void checkMainMenuCursor() {
   {
     const auto heap = std::make_unique<Screen>();
     start(*heap);
+    CHECK(heap->store.createFolder().ok());
+    CHECK(cursorAfter(*heap, 1) == 3);    // a folder made empty is on the card: the cursor is on Load (D1642)
+  }
+  {
+    const auto heap = std::make_unique<Screen>();
+    start(*heap);
     heap->store.put(2, saved);
     heap->store.set_unreadable(2, true);
     CHECK(cursorAfter(*heap, 80) == 3);   // a file that cannot be read is still a file on the card
@@ -219,9 +239,85 @@ void checkMainMenuCursor() {
   }
 }
 
+// D1642: the card's folder made and the visit cancelled. The save step over an empty card asks to create the folder (state 9); YES makes it (the store keeps it, with no career in it); the cancel leaves; the next
+// visit over the same store lists the folder (state 4) and does not ask again. A store with no form for the empty folder (the default) asks again.
+void checkEmptyFolderIsKept() {
+  career::RecordingSaveStore store;
+  const auto visit = [&](bool answerYes, bool& asked, bool& listed) {
+    const auto heap = std::make_unique<Screen>();
+    Screen& s = *heap;
+    s.context.store = &store;
+    s.state.block[word::kScreen] = 0x19;
+    MenuKit kit(s.state, s.pads, s.context);
+    asked = listed = false;
+    for (int i = 0; i < 2000 && !asked && !listed; ++i) {
+      const SaveStepTick tick = runSaveStep(kit);
+      CHECK(!tick.unported);
+      if (tick.unported) return;
+      asked = tick.state == 9;
+      listed = tick.state == 4;
+    }
+    if (!asked) return;
+    if (answerYes) {   // the question's cursor starts on NO: Left to YES, then the decision, as W13 does after the question has been up for a while
+      for (int i = 0; i < 20; ++i) runSaveStep(kit);
+      s.pads.pad[0].repeat = kPadLeft;
+      runSaveStep(kit);
+      s.pads.pad[0].repeat = 0;
+      s.pads.pad[0].decision = 0x800;
+      runSaveStep(kit);
+      s.pads.pad[0].decision = 0;
+      for (int i = 0; i < 2000 && !store.hasFolder(); ++i) CHECK(!runSaveStep(kit).unported);
+    }
+  };
+  bool asked = false, listed = false;
+  visit(true, asked, listed);
+  CHECK(asked && !listed);   // an empty card: no folder, the question
+  CHECK(store.hasFolder() && career::continueSlot(store) == std::nullopt);   // made, with no career in it
+  visit(false, asked, listed);
+  CHECK(!asked && listed);   // the folder is listed, no second question
+}
+
+// D2040: a store that refuses the folder (`createFolder` fails) does not stop the visit. The game's failure of the creation is not ported, so the visit goes on as a card that made the folder: the creation
+// completes to state 3 with nothing Unported, and the store keeps nothing.
+void checkRefusedFolderGoesOn() {
+  career::RecordingSaveStore store;
+  store.fail_saves(true);
+  const auto heap = std::make_unique<Screen>();
+  Screen& s = *heap;
+  s.context.store = &store;
+  s.state.block[word::kScreen] = 0x19;
+  MenuKit kit(s.state, s.pads, s.context);
+  bool asked = false;
+  for (int i = 0; i < 2000 && !asked; ++i) {
+    const SaveStepTick tick = runSaveStep(kit);
+    CHECK(!tick.unported);
+    asked = tick.state == 9;
+  }
+  CHECK(asked);
+  if (!asked) return;
+  for (int i = 0; i < 20; ++i) runSaveStep(kit);
+  s.pads.pad[0].repeat = kPadLeft;
+  runSaveStep(kit);
+  s.pads.pad[0].repeat = 0;
+  s.pads.pad[0].decision = 0x800;
+  runSaveStep(kit);
+  s.pads.pad[0].decision = 0;
+  bool created = false;
+  for (int i = 0; i < 2000 && !created; ++i) {
+    const SaveStepTick tick = runSaveStep(kit);
+    CHECK(!tick.unported);
+    if (tick.unported) return;
+    created = tick.state == 3;
+  }
+  CHECK(created);              // the creation ran to its end
+  CHECK(!store.hasFolder());   // and the refused store keeps no folder
+}
+
 }  // namespace
 
 int main() {
+  checkEmptyFolderIsKept();
+  checkRefusedFolderGoesOn();
   checkMainMenuCursor();
   checkStoreFeeding();
   checkLoadScreenBranches();

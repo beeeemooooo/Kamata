@@ -2,6 +2,8 @@
 
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/ext/runner_tables.h"
+#include "ui/menu/kit/ext/runner_flow.h"
+#include "ui/menu/machine/race_start.h"
 #include "ui/menu/screens/select_class_round/select_class_round.h"
 #include "ui/menu/screens/select_car/select_car.h"
 #include "ui/menu/screens/select_course/select_course.h"
@@ -13,15 +15,14 @@ namespace runner = kit::ext::runner;
 
 namespace {
 
-constexpr std::uint32_t kRunnerGroup = 5;
 constexpr Site kLayoutBlockCarDone = 0x2825EC;   // (disassembly)
 constexpr Site kSelectCue = 0x282550;   // the cue's return address in the trace (k8-w1-v5)
 constexpr Site kLayoutBlockEntry = 0x282594;   // 0x250848 in state 0 (the trace's `ra`)
 
 // The game's tables the state 3 reads (indexed by the class's row of four rounds).
-constexpr std::uint32_t kCourseByRound = 0x305368;   // course of (class, round), 4 words a class
-constexpr std::uint32_t kTimeByRound = 0x3053D8;     // time of day of (class, round)
-constexpr std::uint32_t kLapsByClass = 0x305518;     // laps of the class
+using runner::kCourseByRound;   // course of (class, round), 4 words a class
+using runner::kLapsByClass;     // laps of the class
+using runner::kTimeByRound;     // time of day of (class, round)
 
 constexpr std::uint32_t kClassAddress = 0x1E2D14A, kRoundAddress = 0x1E2D14E;
 
@@ -38,17 +39,14 @@ struct RunnerState {
 };
 
 MenuResult raceStart(MenuKit& kit, const RunnerState& s) {
-  MenuResult result;
-  result.kind = MenuResultKind::RaceStart;
-  result.code = kRunnerGroup;
-  result.payload[race_start::kCourse] = s.course;
-  result.payload[race_start::kTimeOfDay] = s.timeOfDay;
-  result.payload[race_start::kClass] = s.classId;
-  result.payload[race_start::kRound] = runner::prefixHalf(kit, kRoundAddress);
-  result.payload[race_start::kLaps] = s.laps;
-  result.payload[race_start::kReverse] = s.reverse;
-  result.payload[race_start::kCar] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().selected_car));
-  result.payload[race_start::kPoints] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().points_to_unlock));
+  runner_start::RaceStartWords words;   // the Grand Prix leaves the mode and its variant at 0
+  words.course = s.course;
+  words.timeOfDay = s.timeOfDay;
+  words.classWord = s.classId;
+  words.round = runner::prefixHalf(kit, kRoundAddress);
+  words.laps = s.laps;
+  words.reverse = s.reverse;
+  MenuResult result = runner_start::raceStart(kit, words);
   result.payload[race_start::kTrack] = static_cast<std::uint32_t>(selectCourseTrack(kit.state(), static_cast<std::size_t>(findScreenByName("select_course"))));
   return result;
 }
@@ -63,7 +61,6 @@ constexpr std::uint32_t kStateNextRound = static_cast<std::uint32_t>(-3), kState
 constexpr std::uint32_t kAfterCourseData = 3;
 constexpr std::size_t kEndingTurn = blockIndex(0x1E30850), kLeaveTo = blockIndex(0x1E30870);
 constexpr Site kMenusLoad = 0x282924, kMusicQuery = 0x282938, kMusicStart = 0x28294C, kEnterMainMenu = 0x2829BC, kEnterScreen14 = 0x2829A0, kEnterScreen19 = 0x2829D8;   // (disassembly)
-constexpr std::uint32_t kLeaveMusicTrack = 4;
 
 bool stepAfterResults(MenuKit& kit, RunnerState& s, std::uint32_t& state, MenuResult& out) {
   out = MenuResult{};
@@ -87,7 +84,7 @@ bool stepAfterResults(MenuKit& kit, RunnerState& s, std::uint32_t& state, MenuRe
   // ticks 20411 to 20503].
   if (kit.loader(kMenusLoad, LoaderFn::MenusLoad, {0}) != 1) return true;
   kit.loaderResets();
-  if (kit.sound(kMusicQuery, SoundFn::MusicQuery, {}) != static_cast<std::int32_t>(kLeaveMusicTrack)) kit.sound(kMusicStart, SoundFn::MusicStart, {static_cast<std::int32_t>(kLeaveMusicTrack), 0});
+  runner::restoreMenuMusic(kit, kMusicQuery, kMusicStart);
   s.resultOfClass2 = 0;
   const std::uint32_t to = kit.word(kLeaveTo);
   if (to == 1) {
@@ -102,6 +99,57 @@ bool stepAfterResults(MenuKit& kit, RunnerState& s, std::uint32_t& state, MenuRe
     kit.word(word::kPrelude) = kPreludeHelpStrip;
   }
   return true;
+}
+
+// State 1: the class and round select. The screen is finished once it has chosen: its course, time and direction go into the pool, and the state moves on.
+MenuResult stepClassState(MenuKit& kit, std::size_t row, RunnerState& s) {
+  std::uint32_t& state = kit.word(word::kState);
+  const std::size_t classPool = static_cast<std::size_t>(findScreenByName("select_class_round"));
+  const MenuResult stepped = stepSelectClassRound(kit, classPool);
+  if (stepped.kind != MenuResultKind::Stay) return stepped;
+  const SelectClassRoundResult chosen = selectClassRoundResult(kit.state(), classPool);
+  if (chosen.finished) {
+    s.course = chosen.course;
+    s.timeOfDay = chosen.timeOfDay;
+    s.reverse = chosen.reverse;
+    state = 2;
+  }
+  writePool(kit.state(), row, s);
+  return MenuResult{};
+}
+
+// State 2: the car select (not ported here: the registry's `select_car`).
+MenuResult stepCarState(MenuKit& kit) {
+  // The car select (not ported: `select_car` is the next writer's).
+  const int carRow = findScreenByName("select_car");
+  const MenuResult stepped = screenRegistry()[static_cast<std::size_t>(carRow)].step(kit, static_cast<std::size_t>(carRow));
+  if (stepped.kind != MenuResultKind::Stay) return stepped;
+  // The car select hands over with the flag word 0xB: the runner draws the layout call again (site `0x2825EC`, from the disassembly: not proved) and clears the flag; state 3 runs on the next tick.
+  if (kit.word(word::kFlag) == 0xB) {
+    kit.layoutBlock(kLayoutBlockCarDone, kit.state().outside[outside_word::kLayoutRunner]);
+    kit.word(word::kFlag) = 0;
+  }
+  return stepped;
+}
+
+// State 3: the course select is entered with what the round's tables hold; the state moves on.
+void enterCourseState(MenuKit& kit, RunnerState& s, int classRow, int tableRow) {
+  const std::uint32_t at = static_cast<std::uint32_t>(tableRow) * 0x10u + static_cast<std::uint32_t>(static_cast<std::int16_t>(runner::prefixHalf(kit, kRoundAddress))) * 4u;
+  s.course = runner::tableWord(kit, kCourseByRound + at);
+  s.timeOfDay = runner::tableWord(kit, kTimeByRound + at);
+  s.classId = static_cast<std::uint32_t>(classRow);
+  s.resultOfClass2 = classRow == 2 ? 1u : 0u;
+  s.laps = runner::tableWord(kit, kLapsByClass + static_cast<std::uint32_t>(classRow) * 4u);
+  s.reverse = classRow == 3 ? 1u : 0u;
+  s.loadingWordD14 = 0xE;
+  ++kit.word(word::kState);
+  SelectCourseArgs args;
+  args.mode = s.mode;
+  args.course = s.course;
+  args.timeOfDay = s.timeOfDay;
+  args.classId = s.classId;
+  args.reverse = s.reverse;
+  enterSelectCourse(kit, static_cast<std::size_t>(findScreenByName("select_course")), args);
 }
 
 }  // namespace
@@ -130,50 +178,9 @@ MenuResult stepRunnerGrandPrix(MenuKit& kit, std::size_t row) {
     s.mode = 0;
     enterSelectClassRound(kit, static_cast<std::size_t>(findScreenByName("select_class_round")));
   }
-  if (state == 1) {
-    const std::size_t classPool = static_cast<std::size_t>(findScreenByName("select_class_round"));
-    const MenuResult stepped = stepSelectClassRound(kit, classPool);
-    if (stepped.kind != MenuResultKind::Stay) return stepped;
-    const SelectClassRoundResult chosen = selectClassRoundResult(kit.state(), classPool);
-    if (chosen.finished) {
-      s.course = chosen.course;
-      s.timeOfDay = chosen.timeOfDay;
-      s.reverse = chosen.reverse;
-      state = 2;
-    }
-    writePool(kit.state(), row, s);
-    return MenuResult{};
-  }
-  if (state == 2) {
-    // The car select (not ported: `select_car` is the next writer's).
-    const int carRow = findScreenByName("select_car");
-    const MenuResult stepped = screenRegistry()[static_cast<std::size_t>(carRow)].step(kit, static_cast<std::size_t>(carRow));
-    if (stepped.kind != MenuResultKind::Stay) return stepped;
-    // The car select hands over with the flag word 0xB: the runner draws the layout call again (site `0x2825EC`, from the disassembly: not proved) and clears the flag; state 3 runs on the next tick.
-    if (kit.word(word::kFlag) == 0xB) {
-      kit.layoutBlock(kLayoutBlockCarDone, kit.state().outside[outside_word::kLayoutRunner]);
-      kit.word(word::kFlag) = 0;
-    }
-    return stepped;
-  }
-  if (state == 3) {
-    const std::uint32_t at = static_cast<std::uint32_t>(tableRow) * 0x10u + static_cast<std::uint32_t>(static_cast<std::int16_t>(runner::prefixHalf(kit, kRoundAddress))) * 4u;
-    s.course = runner::tableWord(kit, kCourseByRound + at);
-    s.timeOfDay = runner::tableWord(kit, kTimeByRound + at);
-    s.classId = static_cast<std::uint32_t>(classRow);
-    s.resultOfClass2 = classRow == 2 ? 1u : 0u;
-    s.laps = runner::tableWord(kit, kLapsByClass + static_cast<std::uint32_t>(classRow) * 4u);
-    s.reverse = classRow == 3 ? 1u : 0u;
-    s.loadingWordD14 = 0xE;
-    ++state;
-    SelectCourseArgs args;
-    args.mode = s.mode;
-    args.course = s.course;
-    args.timeOfDay = s.timeOfDay;
-    args.classId = s.classId;
-    args.reverse = s.reverse;
-    enterSelectCourse(kit, static_cast<std::size_t>(findScreenByName("select_course")), args);
-  }
+  if (state == 1) return stepClassState(kit, row, s);
+  if (state == 2) return stepCarState(kit);
+  if (state == 3) enterCourseState(kit, s, classRow, tableRow);
   if (state == 4) {
     const std::size_t courseRow = static_cast<std::size_t>(findScreenByName("select_course"));
     const MenuResult stepped = stepSelectCourse(kit, courseRow);

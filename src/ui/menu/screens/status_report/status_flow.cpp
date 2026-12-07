@@ -50,7 +50,7 @@ constexpr std::uint32_t kPageRect = 0x1D6ABD0;   // the rectangle block the page
 constexpr std::uint32_t kFormatTitle = 0x32AF38, kFormatName = 0x333D10, kFormatLine = 0x32AF48, kFormatPoints = 0x32AF58, kFormatMilesSeparated = 0x32AF70, kFormatMilesPlain = 0x32AFB0, kFormatSpinner = 0x32B040;
 constexpr int kColourText = 0xFB, kColourShadow = 0xF6;
 constexpr std::uint32_t kSoundStart = 0x2A0A50, kSoundStop = 0x2A0898, kSoundVoiceSetup = 0x299418, kSoundVoiceStart = 0x299438;   // the game's functions
-constexpr std::uint32_t kLoadFile = 0x293950, kCardReadyQuery = 0x297FE0;
+constexpr std::uint32_t kLoadFile = 0x293950;
 constexpr std::uint32_t kFileNameA = 0x306BF0, kFileNameB = 0x306BE8;
 constexpr int kCardWaitLimit = 300;
 // The words the game keeps outside the menu block that the report reads (an input of the host; `MenuState::outside` indices 3 to 5, see `outside_word`; the turntable's frame count is the kit's).
@@ -272,7 +272,7 @@ MenuResult stepStatusStates(MenuKit& kit, std::size_t row) {
     case 1:
     case 2: {
       if (state == 1) {
-        const bool stillWaiting = local.cardWait < kCardWaitLimit + 1 && kit.loader(kCardReady, static_cast<LoaderFn>(kCardReadyQuery), {}) != 0;
+        const bool stillWaiting = local.cardWait < kCardWaitLimit + 1 && kit.loader(kCardReady, LoaderFn::CardBusy, {}) != 0;
         ++local.cardWait;
         if (!stillWaiting) {
           local.cardWait = 0;

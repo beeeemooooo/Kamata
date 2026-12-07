@@ -395,6 +395,48 @@ void testTheDebugCycleOfTheViewButton() {
   }
 }
 
+// The extra chase camera (ours): presses go chase, far chase (the mode word stays 1 and the filter goes on), the view from the car, chase. The far framing is the Chase Cam Fix patch's (the rear corner times the distance behind, at the game's height); the game's
+// toggle and the debug cycle never set it.
+void testTheExtraChaseCamera() {
+  const Ring ring = makeRing();
+  const sim::CameraConstants k = modeConstants();
+  const sim::RaceCameraGround ground = ringGround(ring);
+  sim::CameraInput in = chaseRace(ring);
+  in.car.angles = {0.0f, 0.5f, 0.2f, 1.0f};
+  const auto press = [&](sim::CameraState& camera, sim::RaceCameraModeState& modes, sim::CameraInput car, sim::ViewButtonRule rule) {
+    car.pad = {};
+    car.pad.changeView = true;
+    stage(camera, car, k, modes, ground, rule);
+  };
+  sim::RaceCameraModeState modes = sim::makeRaceCameraModeState(k.modes);
+  sim::CameraState camera;
+  press(camera, modes, in, sim::ViewButtonRule::ExtraChaseCycle);
+  CHECK(camera.mode == sim::kChaseCamera && !modes.extraChase);
+  CHECK(near(camera.eye.y, 16.0f * ring.spot.y - 1.2f * 16.0f, 1e-4f));   // the game's framing first
+  const auto behind = [&](const sim::CameraState& c) { return std::hypot(c.eye.x - in.car.bodyPosition.x, c.eye.z - in.car.bodyPosition.z); };   // across the ground: the heading does not change it
+  const float gameBehind = behind(camera);
+  sim::CameraInput turned = in;
+  turned.car.angles = {0.0f, 0.9f, 0.2f, 1.0f};
+  const std::uint32_t cuts = camera.cut;
+  press(camera, modes, turned, sim::ViewButtonRule::ExtraChaseCycle);
+  CHECK(camera.mode == sim::kChaseCamera && modes.extraChase && camera.cut > cuts);
+  CHECK(near(modes.chase.y, 0.5f + 0.4f * 0.166f, 1e-5f));   // the filter stepped, it did not start again at the car's angles
+  CHECK(near(camera.eye.y, 16.0f * ring.spot.y - 1.2f * 16.0f, 1e-3f));   // at the game's height
+  CHECK(near(behind(camera), 2.271f * 2.7f / (2.271f + 2.7f) * gameBehind, 1e-2f * gameBehind));   // farther back: the corner times the distance instead of their sum
+  press(camera, modes, turned, sim::ViewButtonRule::ExtraChaseCycle);
+  CHECK(camera.mode == sim::kDriverCamera && !modes.extraChase);
+  press(camera, modes, in, sim::ViewButtonRule::ExtraChaseCycle);
+  CHECK(camera.mode == sim::kChaseCamera && !modes.extraChase);
+  // The game's toggle and the debug cycle: never the far framing.
+  for (const sim::ViewButtonRule rule : {sim::ViewButtonRule::GameToggle, sim::ViewButtonRule::CycleEveryPorted}) {
+    sim::RaceCameraModeState plain = sim::makeRaceCameraModeState(k.modes);
+    sim::CameraState other;
+    press(other, plain, in, rule);
+    press(other, plain, in, rule);
+    CHECK(other.mode != sim::kChaseCamera && !plain.extraChase);
+  }
+}
+
 void testTheIntroAndTheFirstPose() {
   sim::CameraState camera;
   sim::CameraInput intro = race();
@@ -510,6 +552,7 @@ int main() {
   testTheCameraAboveTheCar();
   testTheMirrorView();
   testTheDebugCycleOfTheViewButton();
+  testTheExtraChaseCamera();
   testTheIntroAndTheFirstPose();
   testListener();
   testTheHashCoversEveryWord();

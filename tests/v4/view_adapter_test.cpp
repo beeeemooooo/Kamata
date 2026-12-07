@@ -136,7 +136,7 @@ std::array<host::CarAppearance, view::kMaxCars> appearances() {
 // A race's inputs with every one named as "none" (the setup has no defaults), then `change` for the one a test is about.
 template <class Change>
 host::ViewAdapterSetup setupWith(view::CutGeneration cut, std::int32_t hudKind, Change change) {
-  host::ViewAdapterSetup setup{.appearance = appearances(), .sceneCut = cut, .scales = scales(), .hudKind = hudKind, .billboard = {}, .glow = {}, .scenery = {}, .classWord = 0, .choices = {}, .draw = nullptr};
+  host::ViewAdapterSetup setup{.appearance = appearances(), .sceneCut = cut, .scales = scales(), .hudKind = hudKind, .playerCars = {}, .billboard = {}, .glow = {}, .scenery = {}, .classWord = 0, .choices = {}, .draw = nullptr};
   change(setup);
   return setup;
 }
@@ -197,7 +197,7 @@ void testTwoViews() {
   auto run = viewOf(first);
   run->second.camera = second;
   run->second.camera.eye.x = 8.0f;
-  TestAdapter adapter(setupOf(5, 0));
+  TestAdapter adapter(setupWith(5, 0, [](host::ViewAdapterSetup& s) { s.playerCars = {{{2, 1}, {7, 0}}}; }));
   sim::Events events;
   events.hud.push_back(sim::hud_call::Place{0, 3});
   events.hud.push_back(sim::hud_call::Place{1, 1});
@@ -211,6 +211,7 @@ void testTwoViews() {
   const float yScale = scales().projectionYScale;
   CHECK(frame.views[0].camera.verticalFieldOfView == 2.0f * core::arctangent(56.0f / (yScale * 397.5f)) && frame.views[1].camera.verticalFieldOfView == frame.views[0].camera.verticalFieldOfView);
   CHECK(frame.views[0].hud.place == 3 && frame.views[1].hud.place == 1);   // the second view carries the second player's record
+  CHECK(frame.views[0].hud.carClass == 2 && frame.views[0].hud.carVariant == 1 && frame.views[1].hud.carClass == 7 && frame.views[1].hud.carVariant == 0);   // each record has its own player's car
   // One view of the same state in a race of one player: the whole picture over 112 lines.
   state->race.raceMode = 0;
   state->race.playerCount = 1;

@@ -9,6 +9,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace kamata::view {
@@ -148,6 +149,26 @@ namespace page_fill_packet {
 inline constexpr std::uint32_t kKind = 0x2BAEF8;
 inline constexpr std::size_t kPlace = 0, kSize = 1, kColour = 2, kDepth = 3;
 }  // namespace page_fill_packet
+
+// The packet writer `0x258350(n)`: it sends again the file of slot n of the table `0x1E30670` (through the unlogged `0x21F980`). The kit records it as a direct packet of that kind with n in `extra[0]`
+// (`MenuKit::directPacket`). The one decoder of the call: the menus' residency (`host::filesSentBy`) and the race-side builder (`render::menu::writerUploadOf`) both read it here.
+namespace packet_writer {
+inline constexpr std::uint32_t kKind = 0x258350;
+inline std::optional<std::uint32_t> slotOf(const MenuCall& c) {
+  if (c.primitive != MenuPrimitive::DirectPacket || c.ints[0] != kKind) return std::nullopt;
+  return c.extra[0];
+}
+}  // namespace packet_writer
+
+// The "Now Loading" animation `0x245A88(counter)` drawn by a menu screen (the music player's hand-off, screen 0B state 3, while the race loader works): the trace does not log it, so the kit records it as a direct
+// packet of that kind with the counter in `extra[0]`. The host shows the tick as the loading screen's picture (`view::LoadingFrame`) instead of the menus' layer, as the game draws nothing else on such a tick.
+namespace loading_draw {
+inline constexpr std::uint32_t kKind = 0x245A88;
+inline std::optional<std::uint32_t> counterOf(const MenuCall& c) {
+  if (c.primitive != MenuPrimitive::DirectPacket || c.ints[0] != kKind) return std::nullopt;
+  return c.extra[0];
+}
+}  // namespace loading_draw
 
 // K8 U6: the course card's set-up packet `0x27DF70` (its kind is that function's address), written by the card's control `0x266490` on its first tick: the display and the two trail buffers (pages 0x118 and
 // 0x15E) cleared to black, FRAME_2 left on 0x15E. `extra` unused. The menus' layer builder takes it as the trail's reset.

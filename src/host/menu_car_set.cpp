@@ -8,6 +8,7 @@
 #include "assets/render_assets.h"
 #include "assets/render_assets_build.h"
 #include "assets/turntable_path.h"
+#include "assets/vs_camera_rows.h"
 #include "core/atan.h"
 #include "core/square_root.h"
 #include "load/car_model_load.h"
@@ -160,6 +161,9 @@ core::Outcome<MenuSceneLook> readMenuSceneLook(const assets::ExecutableImage& im
   look.garageTrophyScale = reader.f32(release.garageTrophyScale);
   look.garageMedalScale = reader.f32(release.garageMedalScale);
   if (!reader.status().ok()) return LookResult::failure("the menus' scene constants: " + reader.status().error);
+  auto cameras = assets::readVsCameraRows(image, release);
+  if (!cameras.ok()) return LookResult::failure(cameras.error);
+  look.vsCameras = std::move(cameras.value);
   look.verticalFieldOfView = 2.0f * core::arctangent(kHalfLines / (kYScale * kFocal));
   look.horizontalFieldOfView = 2.0f * core::arctangent(kHalfColumns / kFocal);
   look.nearDistance = kNear;

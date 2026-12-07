@@ -207,7 +207,7 @@ void MenuLayers::useModels(const assets::MenuModels& models) {
   layerArt_.models = std::move(out);
 }
 
-void MenuLayers::useRace(const assets::MenuRaceTables& tables, std::uint32_t commonEntry, const assets::HudMeshFont* letters) {
+void MenuLayers::useRace(const assets::MenuRaceTables& tables, std::uint32_t commonEntry, const assets::MenuRaceRelease::PlayerFiles& playerFiles, const assets::HudMeshFont* letters) {
   constexpr std::int32_t kFirstPacketSection = 2;   // the common file's packet n is its section n + 2 (`0x1E30AE8[n]`, HUD.md 4)
   const auto cellOf = [&](const assets::MenuSprite& s) {
     render::menu::MenuRaceCellArt cell{s.record.x, s.record.y, s.record.width, s.record.height};
@@ -222,9 +222,25 @@ void MenuLayers::useRace(const assets::MenuRaceTables& tables, std::uint32_t com
   };
   render::menu::MenuRaceArt out;
   out.enabled = true;
-  const std::size_t tableRows = art_.raceSprites.size() - art_.raceResultBoxRows.size();   // the results' box rows follow the table's (`MenuArt::raceResultBoxRows`)
+  // The results' box rows follow the table's (`MenuArt::raceResultBoxRows`), the music player's follow them (`MenuArt::racePlayerRows`).
+  const std::size_t tableRows = art_.raceSprites.size() - art_.raceResultBoxRows.size() - art_.racePlayerRows.size();
   for (std::size_t i = 0; i < tableRows; ++i) out.sprites.push_back(cellOf(art_.raceSprites[i]));
   for (std::size_t k = 0; k < art_.raceResultBoxRows.size(); ++k) out.resultBoxRows.push_back({art_.raceResultBoxRows[k], cellOf(art_.raceSprites[tableRows + k])});
+  const std::size_t playerFirst = tableRows + art_.raceResultBoxRows.size();
+  out.writerFirstSlot = playerFiles.firstSlot;
+  if (playerFiles.count > render::menu::kRaceWriterFiles)   // the builder holds a row's picture in kRaceWriterFiles files: a release with more draws the rest as not drawn, which the log says
+    std::fprintf(stderr, "menus: the music player's writer sends %u files; the race's pause draws the first %zu\n", playerFiles.count, render::menu::kRaceWriterFiles);
+  for (std::size_t k = 0; k < art_.racePlayerRows.size(); ++k) {   // each row's picture in each file the player's writer sends (the slot's file: `firstFile + slot - firstSlot`)
+    const assets::MenuSprite& s = art_.raceSprites[playerFirst + k];
+    render::menu::MenuRaceArt::WriterCell cell{s.record.x, s.record.y, s.record.width, s.record.height};
+    for (const assets::MenuPicture& p : s.pictures) {
+      if (p.source < 0 || static_cast<std::size_t>(p.source) >= art_.sources.size()) continue;
+      const std::uint32_t entry = art_.sources[static_cast<std::size_t>(p.source)].entry;
+      if (entry < playerFiles.firstFile || entry - playerFiles.firstFile >= std::min<std::size_t>(playerFiles.count, render::menu::kRaceWriterFiles)) continue;
+      cell.byFile[entry - playerFiles.firstFile] = sheetId(p.sheet);
+    }
+    out.writerBoxRows.push_back({art_.racePlayerRows[k], cell});
+  }
   out.sheet = cellOf(art_.raceSheet);
   out.fonts.assign(assets::kMenuFontDescriptors, render::menu::MenuRaceCellArt{}.byPacket);
   for (const assets::MenuFont& f : art_.fonts) {
@@ -313,6 +329,7 @@ void MenuLayers::setLoaded(const std::vector<std::uint32_t>& entries, std::uint6
   if (version == version_ && made_) return;
   version_ = version;
   loaded_ = entries;
+  sent_.clear();   // a new load puts its own pictures in the chip
   applyResidency();
 }
 
@@ -321,7 +338,19 @@ void MenuLayers::useMenuRelease(const assets::MenuRelease& menu) {
   hasResidency_ = true;
   deferred_ = menu.deferredSend;
   sendScreens_ = menu.deferredSendScreens;
+  sendTable_ = menu.sendTable;
+  sendLoads_ = menu.sendLoads;
   applyResidency();
+}
+
+assets::MenuRelease::SendTable sendTableOf(const std::vector<std::uint32_t>& loaded, assets::MenuRelease::SendTable table, const std::array<std::uint32_t, 2>& sendLoads) {
+  for (auto at = loaded.rbegin(); at != loaded.rend(); ++at) {
+    if (*at != 0 && std::find(sendLoads.begin(), sendLoads.end(), *at) != sendLoads.end()) {
+      table.firstFile = *at;
+      break;
+    }
+  }
+  return table;
 }
 
 std::vector<std::uint32_t> residentFiles(const std::vector<std::uint32_t>& loaded, const std::array<std::uint32_t, 2>& deferred, bool sent) {
@@ -337,9 +366,29 @@ bool sendsDeferred(const std::array<std::uint32_t, 4>& screens, std::uint32_t sc
   return std::find(screens.begin(), screens.end(), screen) != screens.end();
 }
 
-// The files the sprites' pictures are picked from: what was loaded in its order, leaving out the deferred files unless a sending page runs.
+std::vector<std::uint32_t> filesSentBy(const view::MenuCallFrame& frame, const assets::MenuRelease::SendTable& table) {
+  std::vector<std::uint32_t> sent;
+  if (table.firstFile == 0) return sent;
+  for (const view::MenuCall& c : frame.calls) {
+    const auto n = view::packet_writer::slotOf(c);
+    if (!n) continue;
+    const std::uint32_t slot = *n;
+    if (slot >= table.firstSlot && slot - table.firstSlot < table.count) sent.push_back(table.firstFile + (slot - table.firstSlot));
+  }
+  return sent;
+}
+
+std::vector<std::uint32_t> sentLast(std::vector<std::uint32_t> files, const std::vector<std::uint32_t>& sent) {
+  for (const std::uint32_t file : sent) {
+    const auto at = std::find(files.begin(), files.end(), file);
+    if (at != files.end()) std::rotate(at, at + 1, files.end());
+  }
+  return files;
+}
+
+// The files the sprites' pictures are picked from: what was loaded in its order, leaving out the deferred files unless a sending page runs, and the files the pages sent again last, in the order sent.
 void MenuLayers::applyResidency() {
-  const std::vector<std::uint32_t> files = hasResidency_ ? residentFiles(loaded_, deferred_, deferredSent_) : loaded_;
+  const std::vector<std::uint32_t> files = hasResidency_ ? sentLast(residentFiles(loaded_, deferred_, deferredSent_), sent_) : loaded_;
   if (made_ && files == shown_) return;
   shown_ = files;
   remake(files);
@@ -348,8 +397,11 @@ void MenuLayers::applyResidency() {
 void MenuLayers::observe(const view::MenuCallFrame& frame, std::uint32_t screen) {
   assert(!building());   // (as `setLoaded`)
   const bool sent = hasResidency_ && sendsDeferred(sendScreens_, screen);   // page-scoped: the deferred files are shown only while a sending page runs
-  if (sent != deferredSent_) {
+  std::vector<std::uint32_t> sentFiles = hasResidency_ ? filesSentBy(frame, sendTableOf(loaded_, sendTable_, sendLoads_)) : std::vector<std::uint32_t>{};
+  if (sentFiles.empty()) sentFiles = sent_;   // a tick that sends nothing leaves the chip as it was
+  if (sent != deferredSent_ || sentFiles != sent_) {
     deferredSent_ = sent;
+    sent_ = std::move(sentFiles);
     applyResidency();
   }
   previous_ = std::move(current_);

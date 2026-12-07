@@ -9,6 +9,7 @@
 // Skipped, never passed, without the disc (exit 77). No window, no device.
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -143,6 +144,34 @@ int main() {
   CHECK(ran.status == flow::ScreenStatus::Done && screen.exit() == flow::ScreenExit::Finished && !failure.any());
   CHECK(stage.devWon() && stage.session().outcome() == sim::RaceOutcome::Finished);
   CHECK(facts.finishRank == 0 && facts.finishLap == facts.lapCount + 1);
+  CHECK(facts.winner == 0 && facts.secondFinishLap == 0);   // D1948: a one-player race has no second player's lap word and no two-player winner
+  {   // D1948: the facts are the sim's words of the finished race (finishKey 0x1DC0A0C, the best lap's sections 0x1DC0998, the shown sections 0x1DC04B4), and the player's key at the finish is not zero
+    const sim::Race& race = stage.session().state().race;
+    CHECK(facts.distance == static_cast<std::uint32_t>(race.finishKey[0]) && facts.distance != 0);
+    for (std::size_t k = 0; k < 3; ++k) {
+      CHECK(facts.sectorsRun[k] == static_cast<std::uint32_t>(race.bestLapSections[k]));
+      CHECK(facts.sectorsShown[k] == static_cast<std::uint32_t>(race.bestSectionSpans[k]));
+    }
+    std::printf("host_dev_win: finishKey %u, sections run %u %u %u, shown %u %u %u\n", facts.distance, facts.sectorsRun[0], facts.sectorsRun[1], facts.sectorsRun[2], facts.sectorsShown[0], facts.sectorsShown[1], facts.sectorsShown[2]);
+  }
+  {   // A two-player race by hand: the winner is player 1 when its place is not worse (race-flow.md 3); the second player's lap word is finishLap[1]; another mode never names a winner
+    auto hand = std::make_unique<sim::SimState>();
+    hand->race.raceMode = core::word(core::RaceMode::TwoPlayers);
+    hand->race.finishRank[0] = 1;
+    hand->race.finishRank[1] = 0;
+    hand->race.finishLap[1] = 4;
+    hand->race.finishKey[0] = 12345;
+    hand->race.bestLapSections[0] = 17733;
+    hand->race.bestSectionSpans[1] = 19222;
+    const host::RaceSession::ResultsFacts two = host::RaceSession::resultsFactsOf(*hand, sim::RaceConfig{});
+    CHECK(two.winner == 1 && two.secondFinishLap == 4 && two.distance == 12345 && two.sectorsRun[0] == 17733 && two.sectorsShown[1] == 19222);
+    hand->race.finishRank[0] = 0;
+    hand->race.finishRank[1] = 1;
+    CHECK(host::RaceSession::resultsFactsOf(*hand, sim::RaceConfig{}).winner == 0);
+    hand->race.raceMode = core::word(core::RaceMode::TimeAttack);
+    hand->race.finishRank[1] = 0;
+    CHECK(host::RaceSession::resultsFactsOf(*hand, sim::RaceConfig{}).winner == 0);
+  }
   std::uint32_t sum = 0;
   for (std::uint32_t lap = 0; lap < facts.lapCount; ++lap) {
     CHECK(facts.lapTimes[lap] >= 59000 && facts.lapTimes[lap] <= 61000);   // a minute each: the laps that were not driven (the finish tick counts a frame more in the last one)

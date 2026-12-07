@@ -68,7 +68,8 @@ ChaseResult chasePose(ChaseFilter& filter, const core::Vec4& anglesBefore, const
   out.pose.angles = anglesBefore;
   if (!in.frozen) out.pose.angles = stepChaseFilter(filter, in.car.angles, k, in.untraced.chaseStackWord);
   const core::Mat4 turn = turnByAngles(out.pose.angles);
-  const core::Vec4 probeOffset{0.0f, k.chaseProbeDrop, (in.car.footprintRear - k.chaseBehind) - k.chaseProbeExtra, 1.0f};
+  const float chaseBehind = k.chaseBehind;
+  const core::Vec4 probeOffset{0.0f, k.chaseProbeDrop, (in.car.footprintRear - chaseBehind) - k.chaseProbeExtra, 1.0f};
   const core::Vec4 probe = core::add(in.car.carPosition, core::transform(turn, probeOffset));
   out.frame = probeFrame(in.ground, in.untraced.frameLeftover, probe, in.car.node, in.car.lateral);
   float depth = out.frame.depthForward;
@@ -77,9 +78,11 @@ ChaseResult chasePose(ChaseFilter& filter, const core::Vec4& anglesBefore, const
     depth = out.frame.depthBackward;
     pulled = depth < 0.0f;
   }
-  float behind = k.chaseBehind;
+  float behind = chaseBehind;
   if (pulled) behind = depth * k.chaseDepthPull + behind;
-  const core::Vec4 eyeOffset{0.0f, k.chaseEyeDrop, in.car.footprintRear - behind, 1.0f};
+  // 0x200974's sub.s; the extra chase camera is the patched game's mul.s there (camera_modes.h, the far chase framing).
+  const float eyeAlong = in.farChase ? in.car.footprintRear * behind : in.car.footprintRear - behind;
+  const core::Vec4 eyeOffset{0.0f, k.chaseEyeDrop, eyeAlong, 1.0f};
   out.pose.eye = core::add(in.car.bodyPosition, core::scale(core::transform(turn, eyeOffset), in.positionScale));
   return out;
 }

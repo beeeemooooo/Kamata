@@ -45,6 +45,8 @@ class PlayerStage final : public PlayerRaces {
   bool hasRace() const { return current_ != nullptr; }
   void usePadSetups(const core::LivePadSetups& setups) override { pads_ = setups; }
   void useSoundSteps(const core::LiveSoundSteps& steps) override { sounds_ = steps; }
+  // The settings menu's extra chase camera (ours): the races loaded from now on start with it (a restart is a load too); the race in place keeps its start's.
+  void useExtraChaseCamera(bool on) { options_.extraChaseCamera = on; }
   void load(const RaceStart& start) override;
   core::Status reload() override;
   bool poll() override;

@@ -28,6 +28,16 @@ class SaveStore {
   // The data file's icon flag (file 0x69D0, SAVE.md 6) as the store holds it: the slot save compares it with the career's `gp_progress` (`icon_set.h`) to decide whether the folder's icon files are rewritten.
   // Additive (K8 gate close): a store that keeps no flag answers 0, the first set. A store that persists a flag overrides this and moves it in `save` by `iconFlagAfterSave`.
   virtual std::uint8_t iconSetFlag() const { return 0; }
+
+  // The game's folder on the card (D1642). The game keeps it on the card whether or not a save is in it: "create" then cancel leaves an empty folder, and the next visit lists it instead of asking again.
+  // Additive: the default says a folder exists when any slot is not empty and `createFolder` keeps nothing, so a store with no form for an empty folder behaves as before.
+  virtual bool hasFolder() const {
+    for (std::size_t slot = 0; slot < kSlotCount; ++slot)
+      if (state(slot) != SlotState::Empty) return true;
+    return false;
+  }
+  // Makes the folder when it is not there (the game's creation step, which also writes an all-zero data file: three empty slots). A store that holds a save already has it. The default keeps nothing and reports success; a store that keeps the folder reports whether it is durable.
+  virtual core::Status createFolder() { return core::done(); }
 };
 
 }  // namespace kamata::career

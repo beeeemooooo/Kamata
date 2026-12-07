@@ -100,7 +100,8 @@ inline bool entryExists(const career::Record& record) { return record.name_long[
 // Whether the card holds a save: any of its slots is not empty (an unreadable file counts, as the load screen's listing counts it). The menus' loader (`0x24C838`, the state that calls the card scan `0x2AB070`)
 // puts the main menu's cursor on Load (item 3) when the scan finds files and on New Entry (item 0) when it finds none (observed: W7, whose card holds a save, starts on Load; the walks with no card start on item 0).
 // Kamata's career file is the card; a null store is a card with nothing on it.
-inline bool cardHoldsSave(const career::SaveStore* store) { return store != nullptr && career::holdsAnySave(*store); }
+// (The game's folder counts, with a save in it or made empty: the listing finds its files either way, D1642.)
+inline bool cardHoldsSave(const career::SaveStore* store) { return store != nullptr && store->hasFolder(); }
 
 struct MenuContext {
   view::MenuCallFrame& frame;
@@ -114,7 +115,12 @@ struct MenuContext {
   // Contract K1 (additive, K8 K5): the two pads' live configuration (the 0xB8 bytes at `0x1DBFAF0`: the game's pad set-up), which the menus' first tick copies into the record (`0x27A1A8`). The host lends it; null
   // leaves the record's pad configuration as it is. K8 U4d: the controller pages write it back (the game's pages edit the memory itself), so the lend is mutable: the host keeps the set-up and its races read it.
   core::LivePadSetups* livePadConfig = nullptr;
+  // Contract K1 (additive, D2009): the card in port 1, which the VS players' load reads (player 2's LOAD: `0x2B03A8(2)`). `store` is port 0's. Null: no card in port 1 (the listing finds nothing).
+  career::SaveStore* storePort1 = nullptr;
 };
+
+// The card of a port (0 or 1): `MenuContext::store` or `storePort1`.
+inline career::SaveStore* storeOf(const MenuContext& context, std::uint32_t port) { return port == 0 ? context.store : context.storePort1; }
 
 class MenuKit {
  public:
@@ -172,6 +178,11 @@ class MenuKit {
   // The button-hint strip `0x2C09B8` (kit/hint_strip.cpp): steps its fade, draws the glyphs, labels and separator lines of the set on screen. Called by `picture` only; public for the unit test and for the callers of the
   // game's other pictures (`0x26B3B0` and its neighbours).
   void hintStrip();
+  // The step of the whole animation table (`0x2B6AC0`) steps the strip's entry 0 as well: the race side's step of its own entry (`race::animationStep`) calls this.
+  void hintStripTableStep();
+  // True once the strip has run in this tick (a kit lives one tick): the strip calls `0x2B6AC0` on every path (jal at 0x2C0AF4), so the whole animation table moved, which the strip does not model for the
+  // other entries. The pause keeps its entry 5 in its own pool and advances it when this is set (register D1771, extended).
+  bool stripRanThisTick() const { return stripRan_; }
   // The status report's two primitives (kit/status_primitives.cpp). `textFaded` is `0x276A18(font, x, y, colour id, alpha)`: the text in the shared buffer (`text` is the pool word of what it holds) drawn through a
   // lowered alpha of one colour entry; it saves the entry in slot 0, lowers its alpha, fetches it, draws and restores it (a tail call, so with the caller's `site`). `tiledBackdrop` is `0x290350`, shared by
   // `0x24D978`, `0x28F580` and `0x280920`: 112 gradient lines from colour 0x80, one fill from 0x81 and 10 by 8 dim sprites cycling with the frame counter; its call sites are its own.
@@ -219,6 +230,7 @@ class MenuKit {
   MenuState& state_;
   const MenuPads& pads_;
   MenuContext& context_;
+  bool stripRan_ = false;   // see `stripRanThisTick`
 };
 
 }  // namespace kamata::ui::menu

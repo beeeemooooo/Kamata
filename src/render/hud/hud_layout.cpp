@@ -61,26 +61,58 @@ static void revReadout(DrawList& out, const view::HudFacts& hud, const LayoutArt
   }
 }
 
+constexpr std::int32_t kRevDigitsKind = assets::kRevDigitsHudKind, kReelKind = assets::kGearReelHudKind;   // the two kinds `0x2524E0` draws differently (assets/hud/hud_files.h)
+
+// The panel files' packets the lit car's HUD sends (`0x21F980`): the second file only for a lit car, then the first (the order `composeHudSheets` plays them in).
+void panelUploads(DrawList& out, const view::HudFacts& hud) {
+  if (hud.lit) out.push_back(draw::Upload{draw::Upload::Source::PanelB});
+  out.push_back(draw::Upload{draw::Upload::Source::PanelA});
+}
+
+// The revs of the kind with the tachometer sweep that shows them in digits (`0x2524E0`, kind 0x13): the digits of the revs from the units leftwards, sprite `kind * 8 + 6` (the speed digits' sprite),
+// each 12 across from the first at x = 0x22 and the fourth a thousands separator's width further (0x2F from the first), 0x2E rows above the player's row; none for revs of zero or less.
+static void sweepRevDigits(DrawList& out, const view::HudFacts& hud, std::int32_t y) {
+  constexpr std::int32_t kFirstX = 0x22, kStep = 0xC, kSeparatedFrom = 0x24, kSeparatedOffset = 0x2F, kRowsAbove = 0x2E;
+  std::int32_t revs = hud.revs, offset = 0;
+  while (revs > 0) {
+    const std::int32_t digit = revs % 10;
+    sprite(out, hud.kind * 8 + 6, kFirstX - offset, y - kRowsAbove, digit % 5, digit / 5, kWhite);
+    revs /= 10;
+    offset = offset == kSeparatedFrom ? kSeparatedOffset : offset + kStep;
+  }
+}
+
 // 0x2524E0 for the kinds that draw plain digits: the face, the AT or MT mark, the gear, the three speed digits, the lit panel packets. The player's elements are `player * 0xE0` rows down (the
-// two-player race); the sprite `kind | 1` is drawn at row 0 for every player (the original's literal).
+// two-player race); the sprite `kind | 1` is drawn at row 0 for every player (the original's literal). Two kinds differ (docs/formats/HUD.md 7): kind 0x13 draws its revs in digits, its speed digits are
+// 0xD apart with the units always shown and the hundreds blank, and it skips the sprite `kind | 1`; kind 0x14 shows the hundreds and tens always (as 0, 1 and 2 do) and its gear sprite is a reel,
+// the column `gear + 1` at `(gear + 1) * 0xD` rows above the row.
 void tachometer(DrawList& out, const view::HudFacts& hud, const LayoutArt& art) {
-  const std::int32_t base = hud.kind * 8, width = art.speedDigitWidth, y = hud.player * kPlayerRows;
+  constexpr std::int32_t kReelStep = 0xD, kNarrowDigitStep = 0xD;
+  const std::int32_t base = hud.kind * 8, width = hud.kind == kRevDigitsKind ? kNarrowDigitStep : art.speedDigitWidth, y = hud.player * kPlayerRows;
   sprite(out, base | 2, 0, y, 0, 0, kWhite);
   if (hud.kind == assets::kTwoPlayerHudKind) revReadout(out, hud, art, y);
+  if (hud.kind == kRevDigitsKind) sweepRevDigits(out, hud, y);
   sprite(out, base + hud.manual + 3, 0, y, 0, 0, kWhite);
-  sprite(out, base + 5, 0, y, hud.gear, 0, kWhite);
+  if (hud.kind == kReelKind) sprite(out, base + 5, 0, y - (hud.gear + 1) * kReelStep, hud.gear + 1, 0, kWhite);
+  else sprite(out, base + 5, 0, y, hud.gear, 0, kWhite);
   const std::int32_t speed = static_cast<std::int32_t>(static_cast<std::uint32_t>(hud.shownSpeed) * 0x3Eu);   // wraps as the original's 32-bit multiply
   const std::int32_t hundreds = speed / 10000, tens = (speed / 1000) % 10, units = (speed / 100) % 10;
   const std::int32_t digit = speedDigitSprite(hud.kind);
-  const bool alwaysShown = hud.kind == 0 || hud.kind == 1 || hud.kind == 2;   // these kinds show a zero in front, the others blank it
+  const bool alwaysShown = hud.kind == 0 || hud.kind == 1 || hud.kind == 2 || hud.kind == kReelKind;   // these kinds show a zero in front, the others blank it
   if (hundreds != 0 || alwaysShown) sprite(out, digit, 0, y, hundreds % 5, hundreds / 5, kWhite);
   if (hundreds != 0 || tens != 0 || alwaysShown) sprite(out, digit, width, y, tens % 5, tens / 5, kWhite);
   sprite(out, digit, width << 1, y, units % 5, units / 5, kWhite);
   sprite(out, base + 7, 0, y, 0, 0, kWhite);
-  sprite(out, base | 1, 0, 0, 0, 0, kWhite);
+  if (hud.kind != kRevDigitsKind) sprite(out, base | 1, 0, 0, 0, 0, kWhite);
   sprite(out, base, 0, y, 0, 0, kDimmed);
-  if (hud.lit) out.push_back(draw::Upload{draw::Upload::Source::PanelB});
-  out.push_back(draw::Upload{draw::Upload::Source::PanelA});
+  panelUploads(out, hud);
+}
+
+// Kind 0x13 only (`0x2538F0` at 0x2539AC): before the pointer's own call it draws the sprite `kind | 1` at the origin, the lit panel packets and resets the blend and the alpha test to the HUD's
+// own (the standard blend, the greater-than-0x40 test: the state the layer is already in, so those two calls carry nothing here).
+void beforeTheRevDigitsPointer(DrawList& out, const view::HudFacts& hud) {
+  sprite(out, hud.kind * 8 | 1, 0, 0, 0, 0, kWhite);
+  panelUploads(out, hud);
 }
 
 // The place and the car count (or, in the section race, the lap and a 3), each drawn twice: the second pass is the shadow.
@@ -240,13 +272,14 @@ core::Outcome<HudLayout> layoutHudAnchored(const view::HudFacts& hud, std::int32
     case core::RaceMode::PacMan:
     case core::RaceMode::Demo: break;
   }
-  if (hud.kind < 0 || hud.kind > assets::kLargestHudKind || !assets::loadsNeedleFile(hud.kind) || hud.kind == 0x14) return Result::failure("the tachometer of the HUD kind " + std::to_string(hud.kind) + " is not laid out");
+  if (hud.kind < 0 || hud.kind > assets::kLargestHudKind) return Result::failure("the one-player HUD of the kind " + std::to_string(hud.kind) + ", outside 0 to " + std::to_string(assets::kLargestHudKind));
   if (hud.lapRowCount < 0 || hud.lapRowCount > view::kHudLapRows) return Result::failure("a lap row count outside 0 to " + std::to_string(view::kHudLapRows));
 
   DrawList out;
   layoutCountdown(out, hud, art);   // the frame handler draws it before the driver (`0x216900` before `0x218060`), so it ends on top
   layoutMessage(out, hud, art);   // (sets its own anchors: the text centred, the two lines stretched)
   out.anchor(Anchor::Right);   // the tachometer, its needle, the position block and the lap rows are the right side's elements (hud.md 9.12)
+  if (hud.kind == kRevDigitsKind) beforeTheRevDigitsPointer(out, hud);
   out.push_back(draw::Pointer{hud.player});
   tachometer(out, hud, art);
   if (hud.raceMode == core::RaceMode::FreeRun) return Result::success(HudLayout{out.takeCalls(), out.takeAnchors()});

@@ -1,0 +1,7 @@
+# Walk W57: the pause of a Time Attack race that is not finished (mode 2, fewer than four laps) and its retire (K8 debt batch lane B, D1948 2). The oracle on card `mc-all2`, scripted pads over W32's mode list taps (the Time
+# Attack's item, Cross every 120 ticks to the race, the throttle held from 4100 and let go at 4700), the race's countdown ends at 5087; Start at 5250 (the pause), Down at 5380, 5420 and 5460 (EXIT, the fourth item of the
+# Time Attack's list), Cross at 5500 (the retire fade, then the page), Cross at 5700 and 5780 (the page's decision: the counter goes to 1000 and the leaving fade steps to its end; the pause ends at tick 5799).
+# The trace is the menu trace version 2 over ticks 4700 to 6000 (run `k8-u6-g8`, workload `k8-u6-g8.txt` in rrv-oracle; it lives in `race-side/`, see W8.txt).
+trace race-side/k8-u6-g8/menu.kmtr
+
+# Every screen's rows are in W57.d/<screen>.txt (rows only).

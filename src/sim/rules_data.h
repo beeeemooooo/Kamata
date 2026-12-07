@@ -17,7 +17,7 @@ struct RuleZone {
 
 struct RulesData {
   std::array<RuleZone, kRuleZones> zones{};            // section 3 of the course pack, the direction's half (hub +0x390 points at it)
-  std::array<std::int32_t, kRuleZones> zoneLimits{};   // section 4: the row the class and the player's choice pick, in the game's units (hub +0x394 points at it)
+  std::array<std::int32_t, kRuleZones> zoneLimits{};   // section 4: the row the class and the player's choice pick (`load::classRowNumber`; read as `0x215E58` points at it, past the half for class 9 and up), in the game's units (hub +0x394)
   // 0x214D30: the rank below which a finishing player is told "good" (the voice picks by it). The game reads it from a table of the data section indexed by two
   // menu words that are zero in both recordings; the loader uses the first entry (stand-in, ours).
   std::int32_t finishRankLimit = 0;

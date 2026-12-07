@@ -42,6 +42,7 @@ void applyFirstGamepad(const GamepadReading& pad, PadLayout layout, ControlState
   state.r1 = state.r1 || pad.rightShoulder;
   state.triangle = state.triangle || pad.north;
   state.square = state.square || pad.west;
+  state.circle = state.circle || pad.east;   // the menus' Circle (0x20): the music player's exit, read by no other screen
   state.lookBack = state.lookBack || lookingBack(pad, layout);
 }
 

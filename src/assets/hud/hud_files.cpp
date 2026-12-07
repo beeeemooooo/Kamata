@@ -6,7 +6,8 @@ namespace kamata::assets {
 namespace {
 
 constexpr std::int32_t kFirstTailWord = 24;  // words 24 and 25 are the release row's; the others are the executable's
-
+// `0x21AAB8`'s kind of a car: three variants of each of the first six classes (`class * 3 + variant`), then one kind a class from 12 (`class + 12`).
+constexpr std::int32_t kClassesWithVariants = 6, kVariantsOfClass = 3, kFirstKindAfterVariants = 12;
 
 core::Outcome<std::uint32_t> entryOf(ImageReader& reader, const HudRelease& release, std::size_t table, std::int32_t kind, std::uint32_t firstEntry) {
   using Result = core::Outcome<std::uint32_t>;
@@ -22,8 +23,17 @@ core::Outcome<std::uint32_t> entryOf(ImageReader& reader, const HudRelease& rele
 
 }  // namespace
 
-// The needle file is loaded for the kinds the game's own test names: below 6, and 12 up to 21 but for 19 (0x13); the others load a tachometer file.
-bool loadsNeedleFile(std::int32_t kind) { return kind < 6 || (kind > 11 && kind != 0x13 && kind < 0x16); }
+// The needle file is loaded for the kinds the game's own test names: below 6, and 12 up to 21 but for the rev digits' kind; the others load a tachometer file.
+bool loadsNeedleFile(std::int32_t kind) { return kind < 6 || (kind > 11 && kind != kRevDigitsHudKind && kind <= kLastNeedleHudKind); }
+
+core::Outcome<std::int32_t> hudKindOfCar(std::int32_t carClass, std::int32_t variant) {
+  using Result = core::Outcome<std::int32_t>;
+  if (carClass < 0 || variant < 0) return Result::failure("the car's class " + std::to_string(carClass) + " and variant " + std::to_string(variant) + " name no HUD kind");
+  if (carClass < kClassesWithVariants && variant >= kVariantsOfClass) return Result::failure("the variant " + std::to_string(variant) + " of the class " + std::to_string(carClass) + " is not 0 to " + std::to_string(kVariantsOfClass - 1));
+  const std::int32_t kind = carClass < kClassesWithVariants ? carClass * kVariantsOfClass + variant : carClass + kFirstKindAfterVariants;
+  if (kind > kLargestHudKind) return Result::failure("the car's class " + std::to_string(carClass) + " and variant " + std::to_string(variant) + " name the HUD kind " + std::to_string(kind) + ", past " + std::to_string(kLargestHudKind));
+  return Result::success(kind);
+}
 
 core::Outcome<HudFiles> hudFilesOfKind(const ExecutableImage& image, const HudRelease& release, std::int32_t kind) {
   using Result = core::Outcome<HudFiles>;

@@ -1,0 +1,8 @@
+# Walk W58 (K8 debt batch lane B, D1949 3): the Grand Prix runner's EXTRA row past the progress, on W34's card and taps (`mc-u6m2`: `gp_milestones` 2) with `gp_progress` poked down to 1 at tick 1900 (RRV_ORACLE_POKE=1900:1E2D17E:1:1,
+# before the class list opens). Down at 2100, Cross at 2300 (the EXTRA row's round list), Down at 2500 and 2560 and Up at 2620 (the third round: past the progress, the lock and the notice), Cross at 2700 and every 120
+# ticks after: the decision is refused with the cue 0x235 (`kCueExtraRefused`, 0x263220) each time and the round list stays (run k8-u6-c6, ticks 900 to 4600; the workload is W34's `k8-u6-c3.txt`).
+# The poked state (`gp_progress` 1 with the card's `gp_milestones` 2) is not one a real career reaches (milestones only rise at progress 1, and at 5 on difficulty 2: `record_initialiser.cpp:70`, `gp_class_clear.cpp:84`);
+# the proof holds because the refusal branch reads only `gp_progress` against the EXTRA row's round (`round_list.cpp:161`).
+trace k8-u6-c6/menu.kmtr
+
+# Rows are in W58.d/<screen>.txt.

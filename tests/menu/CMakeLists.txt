@@ -17,14 +17,19 @@ kamata_sanitize(kamata_menu_tests)
 
 # The kit over made-up data: the list cursor, the colour table, the gauge, entering a screen, the fades, the state's hash.
 kamata_add_test(menu_kit_unit kamata_menu_kit_tests SOURCES kit_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
+kamata_large_stack(kamata_menu_kit_tests)   # main holds many MenuStates (80 KB each since the VS pool, D2009), each in its own slot under msvc-asan
 kamata_add_test(menu_mode_pages_unit kamata_menu_mode_pages_tests SOURCES mode_pages_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
 # The main menu's silhouette clock and the words of its request (motion, frame, ticks, fade) over made-up frame counts.
 kamata_add_test(menu_silhouette_clock_unit kamata_menu_silhouette_clock_tests SOURCES silhouette_clock_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
 
-# The main menu's VS item in the first version (D2009): the coming-soon notice opens, closes on the decision, the cancel button or the timeout, and never enters screen 0x0D.
-kamata_add_test(menu_vs_notice_unit kamata_menu_vs_notice_tests SOURCES vs_notice_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
-# The options' MUSIC PLAYER item in the first version (D2014): the decision on the item shows the same notice in place of the list, starts nothing, and when it closes the list is as it was (state 2, cursor on MUSIC PLAYER).
-kamata_add_test(menu_music_notice_unit kamata_menu_music_notice_tests SOURCES music_notice_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
+
+# The music player's machine over made-up tracks and a scripted sound (wraps, repeat, panel, change, the way out) and its screen's pool.
+kamata_add_test(menu_music_room_unit kamata_menu_music_room_tests SOURCES music_room_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
+# The music player's machine against the oracle's words, sound calls and answers (W3's visit and a long run of tracks; docs/status/k8/music-player.md).
+kamata_add_test(menu_music_room_trace kamata_menu_music_room_trace SOURCES music_room_trace_test.cpp exe_image.cpp LIBS kamata_menu_trace kamata_core kamata_view kamata_ui_menus)
+target_include_directories(kamata_menu_music_room_trace PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+target_compile_definitions(kamata_menu_music_room_trace PRIVATE _CRT_SECURE_NO_WARNINGS)
+set_tests_properties(menu_music_room_trace PROPERTIES SKIP_RETURN_CODE 77 LABELS oracle-data)
 
 # The history entry and the award a results screen pushes, over a made-up record (K8 U6: the best lap's clamp, the time word by kind, the car byte, the nested best-lap call).
 kamata_add_test(menu_results_history_unit kamata_menu_results_history_tests SOURCES results_history_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
@@ -42,6 +47,7 @@ kamata_add_test(menu_registry_unit kamata_menu_registry_tests SOURCES registry_t
 
 # The K8 gate's small branches (the options' loading state is walked by no trace; the results' REPLAY and Grand Prix over and the load screen's cancel and empty card are also walked, W9d, W9e, W7c to W7e; the pause's Free Run, the dispatcher's mode with no results).
 kamata_add_test(menu_gate_branches_unit kamata_menu_gate_branches_tests SOURCES gate_branches_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
+kamata_large_stack(kamata_menu_gate_branches_tests)   # as the kit's: several MenuStates on main's stack under msvc-asan
 
 # K10: the pause's retire page, its arrows (the `RaceTriangle` requests) and QUIT GP's leave to the main menu through the Grand Prix runner (docs/status/k10/retire.md).
 kamata_add_test(menu_pause_retire_unit kamata_menu_pause_retire_tests SOURCES pause_retire_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)

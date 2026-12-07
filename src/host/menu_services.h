@@ -7,14 +7,16 @@
 //    asked for and never floods. The music's current track is kept so that the screens that ask "is it track N already" are answered as the game would (MusicStart sets it, the stops clear it to -1).
 //    Nothing is fatal. What the host can already play (the opening cinematic's stream) is the flow's music (`FlowMusic`), reached through its own cues, not through this.
 //  - Loader: every poll answers "done" at once (the game's waits become zero-length here: the real loads are the host's and are instant or already done, register row D1391). A `ResourceLoad` poll is also
-//    recorded as the screen's list of loaded picture files (the later load into a heap replaces the earlier one), which decides which picture a sprite with several sources shows (the layer builder's art).
+//    recorded as the screen's list of loaded picture files (the later load into a heap replaces the earlier one, but for the load under the VS menu's heap mark, `useHeapMark`), which decides which picture a sprite with several sources shows (the layer builder's art).
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "assets/release.h"
 #include "core/library_random.h"
 #include "host/menu_car_gate.h"
 #include "ui/menu/kit/menu_services.h"
@@ -37,6 +39,13 @@ class HostMenuServices final : public ui::menu::MenuServices {
 
   // K8 G2: the garage's car loads wait for the scene's car set (`MenuCarGate`); none: they are answered at once. Not owned; it outlives the services.
   void useCarGate(const MenuCarGate* gate) { carGate_ = gate; }
+
+  // D2009: the VS menu's heap mark (`assets::MenuRelease::vsHeapMark`): while its load is in memory, the load that goes above the mark leaves it there; without this call every load into a heap replaces what it held.
+  void useHeapMark(const assets::MenuRelease::HeapMarkLoad& mark) { heapMark_ = mark; }
+
+  // The race loader the music player's hand-off polls (`LoaderFn::RaceLoad`, `0x217678`): the host's answer (0 busy, 1 done), asked once a poll; none: done at once. Held by value; whatever it captures must outlive the services.
+  using RaceLoadPoll = std::function<std::int32_t()>;
+  void useRaceLoad(RaceLoadPoll poll) { raceLoad_ = std::move(poll); }
 
   std::int32_t sound(ui::menu::Site site, ui::menu::SoundFn fn, std::span<const std::int32_t> args) override;
   std::uint32_t random(ui::menu::Site site) override;
@@ -76,6 +85,7 @@ class HostMenuServices final : public ui::menu::MenuServices {
 
   MenuSound* target_ = nullptr;
   const MenuCarGate* carGate_ = nullptr;
+  RaceLoadPoll raceLoad_;
   std::uint32_t menusBusy_ = 0;   // the busy answers `LoaderFn::MenusLoad` still gives (`reloadMenus`)
   bool failureNoted_ = false;
   core::LibraryRandomStream* random_ = nullptr;
@@ -86,6 +96,7 @@ class HostMenuServices final : public ui::menu::MenuServices {
     std::uint32_t heap, first, count;
   };
   std::vector<Heap> heaps_;
+  assets::MenuRelease::HeapMarkLoad heapMark_{};
   std::vector<std::uint32_t> loaded_;
   std::uint64_t loadedVersion_ = 0;
   std::vector<MenuLogLine> log_;

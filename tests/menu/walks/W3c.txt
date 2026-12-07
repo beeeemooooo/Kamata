@@ -1,0 +1,19 @@
+# Walk W3c (D1773): the music player's hand-off, screen 0B states 1 to 3, on `probe\k8-w3-c1` (W3's pad workload carried on into the player, every pad input, frames; docs/status/k8/music-player.md). W3's own
+# trace `k8-w3-a` logs neither the race loader `0x217678` nor the bank set's release `0x29FE60`, so the hand-off is walked here. The decision's fade ends at 2051 (state 1 written); 2052 is state 1 (the hub's
+# mode 8 and class 1, the prelude off, the sound reset `0x29A5F8`: the queue reset `0x2A06B8` and the music stop at their library sites, the stream wait's echo, then `0x2997F8`'s release of bank set 3), through
+# state 2 into state 3 in the same call; 2053 to 2255 are state 3: the race loader polled from 0x2929DC once a tick (203 polls; its work inside, the preview's race load and `0x2A4858`, is the host's and is left
+# out), the timer 0x1E30854 one more a tick (the frame-skip word is 0), and the loading animation `0x245A88(timer)` drawn (not logged: the kit's direct packet). The loader answers on 2255: the options' state -1,
+# the handler 0x20000. The hub's words are the screen's pool (`music_player::kPoolAddresses`), compared every tick.
+# The loader's own writes over the menus' memory, from the trace (`race-load-writes`, left out only on the ticks that poll it, each from its tick): the colour table from 2055 (its third poll; the preview's
+# files), the round models' word 0x1E30880 from 2133 (its heap address), the information line from 2142 (its layout block load `0x250848` from 0x25AE6C resets the line). The save slots, the fade counters
+# and the hint strip are compared on every tick (the fade-timer negative control fails at 2052).
+# Negative control (2026-12-06): with state 1's two hub writes (`pool[kHubMode]`, `pool[kHubClass]`) removed the row fails at 2052, "the screen's word 01DBFCE0: kit 00000000, oracle 00000008". The pool is seeded
+# from the trace at 2051, where the hub holds 0/0 (no earlier attract demo wrote mode 8 in this trace), so the writes are seen.
+# Not compared here: the loading draw `0x245A88` is the kit's direct packet, which no walk compares (menu_gate_branches_unit checks its counter); `0x298C38(0xFF)` from 0x29A620 (StopVoices) is not in the
+# oracle's log (the sound library's own call; the unit test proves it is made).
+trace probe/k8-w3-c1/menu.kmtr
+record on
+library-sound 29A608 29A610 299810
+race-load 2929DC 292798 292A48 21DF9C
+race-load-writes 2055 2133 2142
+row music_player_handoff 2052 2255

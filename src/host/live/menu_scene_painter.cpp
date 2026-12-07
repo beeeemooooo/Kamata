@@ -317,6 +317,9 @@ std::optional<core::Outcome<std::uint64_t>> MenuScenePainter::drawPosedScene(con
     menuEngineFrames(frame, look_, set_->engines(), floor_);
     menuAwardFrames(frame, look_, set_->awards(), set_->firstAward(), floor_);
     posed = true;
+  } else if (const std::optional<std::uint32_t> row = menuMissingVsCamera(frame, look_); row && row != reportedVsCamera_) {
+    reportedVsCamera_ = *row;   // once a row: the page asks every tick
+    std::fprintf(stderr, "menus: the VS car page's car row %u has no camera row (the executable's table was not read): no car is drawn\n", *row);
   }
   if (!posed) return std::nullopt;
   bool firstDrawn = false;   // O1: a dissolve between two car shots: the first, with a builder history and a recorder of its own, into a picture of its own, laid over the second below

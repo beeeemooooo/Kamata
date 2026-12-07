@@ -31,6 +31,9 @@ struct WalkRow {
   // that no screen makes through the kit). `card off` clears it. The file is never written to the repository. K8 U3a: `card empty` is a card with nothing of the game's on it (no file, no folder variable needed: the
   // store lends no slot) whose card calls are compared all the same.
   std::string card;
+  // A `card1 <file>|empty` line before the row (D2009): the card in port 1 (the VS players' load on slot 2 reads it), resolved and decoded as `card` into a second store (`MenuContext::storePort1`). With no `card1`
+  // line, port 1 lends port 0's store. `card1 off` clears it.
+  std::string card1;
   // A `card-written <file>` line before the row (K8 U3a): the oracle's card data file at the walk's end, a path under KAMATA_MENU_TRACES (for W13 `k8-w13-a/card/mc0/BASLUS-20002RRV/BASLUS-20002RRV`). When the row
   // passes, the store's slots encoded through `career::encode` must equal it byte for byte (what the save screens wrote is the game's file). A missing file skips the row. `card-written off` clears it.
   std::string cardWritten;
@@ -69,6 +72,23 @@ struct WalkRow {
     std::uint32_t function = 0, site = 0;
   };
   std::vector<UnloggedPoll> unloggedPolls;
+  // A `library-sound 29A608 29A610 299810` line before the row (D1773; `off` clears it; sticky): return addresses inside the sound library (0x296000 to 0x2A2000) whose sound calls the row's screen makes itself,
+  // standing for the library routine it calls (the music player's hand-off calls `0x29A5F8` and `0x2997F8`). The trace's sound calls there are compared like the screen's own; the kit's sound calls at any other
+  // library site (the calls the oracle does not log, `0x298C38`) are left out, as the trace's are. No line: every library site is left out on both sides.
+  std::vector<std::uint32_t> librarySounds;
+  // A `race-load 2929DC 292798 292A48 21DF9C` line before the row (D1773; `off` clears it; sticky): the screen polls the race loader `0x217678` (logged as kind V by the traces made for the music player) from the
+  // first address, once a tick. That record is compared as a menus' poll and answered busy while the next tick polls the same site (its logged `v0` is not the answer); everything the trace holds after it in the
+  // tick, calls and library draws, is the loader's own work (the host's load) and is left out, but for the calls that return into the screen's code (the second and third addresses: first and end) and at the
+  // sites after them (the dispatcher's epilog).
+  // A `race-load-writes <colours> <models> <line>` line (D1773; sticky, `off` clears it) names the first tick on which the trace shows the loader's work over the menus' memory: the colour table (the preview's
+  // files overwrite it), the round models' word `0x1E30880` (the loader's heap address) and the information line (it loads the layout block `0x250848`, which resets the line). From those ticks on, on the ticks
+  // that poll the loader, the row leaves that part out; before them, and everything else of the kit (its save slots, fade counters, hint strip) on every tick, is compared.
+  struct RaceLoad {
+    std::uint32_t site = 0, first = 0, end = 0;
+    std::vector<std::uint32_t> keepSites;
+    std::uint32_t coloursFrom = 0, modelsFrom = 0, lineFrom = 0;   // `race-load-writes`; 0: never
+    bool on() const { return site != 0; }
+  } raceLoad;
 };
 
 struct OracleExtra {

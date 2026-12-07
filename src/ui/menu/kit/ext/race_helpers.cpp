@@ -117,6 +117,7 @@ std::int32_t animationPosition(MenuKit& kit, Site site, int index, const Animati
 void animationStep(MenuKit& kit, Site site, Animation& a) {
   helper(kit, site, kHelperStep, {});
   animationAdvance(a);
+  kit.hintStripTableStep();   // the step is the whole table's: the strip's entry 0 runs with it (walk W64)
 }
 
 std::int32_t animationFree(MenuKit& kit, Site site, int index, Animation& a) {

@@ -1,4 +1,4 @@
-// The branches the K8 gate closed that no walk reaches (docs/status/k8/gate-gaps.md section 2, 2026-11-26), over made-up words: the options menu's loading state (-1; the music player's own notice and return are menu_music_notice_unit), REPLAY of a
+// The branches the K8 gate closed that no walk reaches (docs/status/k8/gate-gaps.md section 2, 2026-11-26), over made-up words: the music player's hand-off (states 1 to 3), the options menu's loading state (-1), REPLAY of a
 // finished race and the Grand Prix over on the results' list, the pause's Free Run branch and its unlisted states, and the results dispatcher's mode with no results. Each branch is written from the decompile of the
 // game's function (the address is named at its test); no trace holds them, so the comparison is the words and calls the code reads.
 #include <cstdint>
@@ -8,8 +8,9 @@
 #include "check.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/machine/menu_machine.h"
-#include "ui/menu/screens/load_game/load_game_internal.h"
+#include "ui/menu/kit/ext/card_load.h"
 #include "ui/menu/screens/options_menu/options_menu.h"
+#include "ui/menu/screens/music_player/music_player.h"
 #include "ui/menu/screens/pause_game/pause_game.h"
 #include "ui/menu/screens/results_dispatch/results_dispatch.h"
 #include "ui/menu/screens/results_gp_standings/results_gp_standings.h"
@@ -107,6 +108,64 @@ int main() {
     CHECK(p.word(word::kState) == 0 && p.services.count(SoundFn::MusicQuery) == 1 && p.services.count(SoundFn::MusicStart) == 0);
   }
 
+  // Music player, states 1 to 3 (0x292798). State 1 writes the hub's mode 8 and class 1, clears the prelude word and the loading timer, makes the sound reset's calls and the bank set's release, and goes on
+  // through state 2 in the same tick (the stream wait answers 1): state 3. It draws no loading animation. State 3 polls the race loader; the loading timer counts one more each tick and the animation
+  // `0x245A88(timer)` is drawn, the done tick's too; at the loader's answer the hand-off is an Exit with the music player's code and the time of day, the screen is the options' in state -1 with item 5.
+  {
+    Rig r;
+    const std::size_t row = static_cast<std::size_t>(findScreenByName("music_player"));
+    const auto loadingCounter = [&r]() -> std::int64_t {
+      for (const MenuCall& c : r.frame.calls)
+        if (const auto counter = kamata::view::loading_draw::counterOf(c)) return *counter;
+      return -1;
+    };
+    r.state.screen[row][music_player::kTimeOfDay] = 2;   // NIGHT, written by the decision
+    r.word(word::kState) = 1;
+    r.word(word::kPrelude) = 2;
+    r.word(blockIndex(0x1E30854)) = 99;
+    CHECK(r.step("music_player").kind == MenuResultKind::Stay);
+    CHECK(r.word(word::kState) == 3 && r.word(word::kPrelude) == 0 && r.word(blockIndex(0x1E30854)) == 0);
+    CHECK(r.state.screen[row][music_player::kHubMode] == 8 && r.state.screen[row][music_player::kHubClass] == 1);
+    CHECK(r.services.polls.size() == 1 && r.services.polls[0].fn == LoaderFn::StreamWait && r.services.polls[0].site == 0x29A618);   // the sound reset's stream wait
+    CHECK(r.services.sounds.size() == 4);
+    if (r.services.sounds.size() == 4) {
+      CHECK(r.services.sounds[0].fn == SoundFn::Fn2A06B8 && r.services.sounds[0].site == 0x29A608);
+      CHECK(r.services.sounds[1].fn == SoundFn::MusicStop && r.services.sounds[1].site == 0x29A610);
+      CHECK(r.services.sounds[2].fn == SoundFn::StopVoices && r.services.sounds[2].site == 0x29A620 && r.services.sounds[2].first == 0xFF);
+      CHECK(r.services.sounds[3].fn == SoundFn::BankSetRelease && r.services.sounds[3].site == 0x299810 && r.services.sounds[3].first == 3);
+    }
+    CHECK(loadingCounter() == -1);
+    r.services.loaderAnswer = 0;
+    CHECK(r.step("music_player").kind == MenuResultKind::Stay);
+    CHECK(r.word(word::kState) == 3 && r.word(blockIndex(0x1E30854)) == 1 && r.services.polls.size() == 1 && r.services.polls[0].fn == LoaderFn::RaceLoad);
+    CHECK(loadingCounter() == 1 && r.services.sounds.empty());
+    r.services.loaderAnswer = 1;
+    const MenuResult handOff = r.step("music_player");
+    CHECK(handOff.kind == MenuResultKind::Exit && handOff.code == kMenuExitMusicPlayer && handOff.payload[0] == 2);
+    CHECK(r.word(word::kState) == kLoading && r.word(word::kSelV) == 5 && r.word(word::kScreen) == 5 && r.word(blockIndex(0x1E30854)) == 2);
+    CHECK(loadingCounter() == 2);
+    // State 2 alone (the one the first tick passes through) goes to 3; a state the machine has no case for does nothing.
+    Rig s;
+    s.word(word::kState) = 2;
+    s.step("music_player");
+    CHECK(s.word(word::kState) == 3);
+    Rig t;
+    t.word(word::kState) = 7;
+    CHECK(t.step("music_player").kind == MenuResultKind::Stay && t.word(word::kState) == 7);
+  }
+
+  // The hand-off meets the options' loading: the Exit's screen word is the options', so the next tick of the machine's dispatch is the loader's state.
+  {
+    Rig r;
+    r.word(word::kGroup) = 2;
+    r.word(word::kScreen) = 0xB;
+    r.word(word::kState) = 3;
+    const MenuResult handOff = stepMenu(r.state, r.pads, r.context);
+    CHECK(handOff.kind == MenuResultKind::Exit && r.word(word::kScreen) == 5 && r.word(word::kState) == kLoading);
+    const MenuResult back = stepMenu(r.state, r.pads, r.context);
+    CHECK(back.kind == MenuResultKind::Stay && r.word(word::kState) == 0 && r.word(word::kSelV) == 5);
+  }
+
   // The results' list (0x26C030 state 0xB, the decision): the race is finished (laps = lap words - 1) and the cursor is on REPLAY: the screen goes white over 60 ticks (`0x21E968(255, 255, 255, 127 * t / 60)`),
   // then answers 3, with the cursor back on the first item and the timer at 0.
   {
@@ -188,19 +247,19 @@ int main() {
   {
     Rig r;
     const std::size_t row = static_cast<std::size_t>(findScreenByName("load_game"));
-    load_game::Local local;
+    kit::ext::card_load::Local local;
     local.initialised = 1;
     local.state = 10;
     local.busy = 1;
     local.body = 1;
     writePool(r.state, row, local);
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
     CHECK(local.state == 10 && local.busy == 4 && local.exitAsked == 1 && r.word(word::kTextId) == 0x18 && r.word(word::kSelH) == 1);
     r.pads.pad[0].decision = 0x40;   // NO (the question starts on it)
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
-    CHECK(local.state == 2 && local.header.type == -1 && local.exitAsked == 0);
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
+    CHECK(local.state == 2 && local.header[0].type == -1 && local.exitAsked == 0);
     // YES: the cursor on the first word and the answer YES (as the cursor's move leaves them), then the decision.
     local.state = 10;
     local.busy = 3;
@@ -210,18 +269,18 @@ int main() {
     r.word(word::kSelH) = 0;
     r.record.name_long[0] = 'A';
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
     CHECK(local.state == 0xB);
     r.pads.pad[0].decision = 0;
-    local.selected = 2;
+    local.selected[0] = 2;
     writePool(r.state, row, local);
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
-    CHECK(local.state == 0 && local.remembered == 2 && local.ticks == 0);   // (-1, then the machine's own count)
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
+    CHECK(local.state == 0 && local.remembered[0] == 2 && local.ticks == 0);   // (-1, then the machine's own count)
     CHECK(r.word(word::kScreen) == 4 && r.word(word::kGroup) == 2 && r.word(word::kPrelude) == 0 && r.word(word::kSelV) == 1);
     // A record with no entry puts the cursor on the first item.
     Rig e;
-    local = load_game::Local{};
+    local = kit::ext::card_load::Local{};
     local.initialised = 1;
     local.state = 0xB;
     local.busy = 3;
@@ -234,21 +293,21 @@ int main() {
   {
     Rig r;
     const std::size_t row = static_cast<std::size_t>(findScreenByName("load_game"));
-    load_game::Local local;
+    kit::ext::card_load::Local local;
     local.initialised = 1;
     local.state = 9;
     local.busy = 3;
-    local.header.count = 0;
+    local.header[0].count = 0;
     writePool(r.state, row, local);
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
     CHECK(local.state == 9 && local.line == 1 && r.word(word::kTextId) == 0x1B);
     bool message = false;
     for (const MenuCall& c : r.frame.calls) message = message || (c.site == 0x2AFBB0 && c.primitive == MenuPrimitive::Text);
     CHECK(message);
     r.pads.pad[0].decision = 0x40;
     CHECK(r.step("load_game").kind == MenuResultKind::Stay);
-    local = readPool<load_game::Local>(r.state, row);
+    local = readPool<kit::ext::card_load::Local>(r.state, row);
     CHECK(local.state == 10 && local.line == 0 && local.busy == 3 && local.dialogStep == 0);
   }
 

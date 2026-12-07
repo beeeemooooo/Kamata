@@ -4,20 +4,26 @@
 
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 
 namespace kamata::ui::menu {
 
 namespace u1b = kit::ext::u1b;
 namespace race = kit::ext::race;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
 constexpr std::uint32_t kStateFade = 0xB, kStateChoice = 0xC, kStateLeave = 0xE;
-constexpr std::uint32_t kPage = 0x273840, kRectResults = 0x1D6AC70;
-constexpr int kResultRetry = 2, kResultNext = 3, kResultLeave = 4;
+constexpr std::uint32_t kRectResults = 0x1D6AC70, kLabels = 0x32CCC8, kLabelStride = 10;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
 
 // `(&0x1DC09FC)[player]`: the laps plus one of the player the page speaks of.
 std::int32_t playerModeSub(const RaceFacts& race) { return static_cast<std::int32_t>(race.player == 0 ? race.modeSub : race.modeSub2); }
@@ -27,9 +33,10 @@ void drawPage(MenuKit& kit) {
   const RaceFacts& racef = kit.state().race;
   const bool unfinished = playerModeSub(racef) - 1 < static_cast<std::int32_t>(racef.lapCount);
   std::array<std::int32_t, 4> ids = {0, 1, 2, 3};
-  std::array<std::uint32_t, 4> texts = {inlineLabel(kPage, 1), inlineLabel(kPage, 2), inlineLabel(kPage, 3), inlineLabel(kPage, 4)};   // RETRY, SV MENU, REPLAY, EXIT
-  if (unfinished) {   // nobody finished: REPLAY is not offered
-    texts[2] = stackSlotText(kExeTextSpace, 20);   // [not walked: the Eat It's untouched slots proved to be the empty text (kExeTextEmpty); check this one against the oracle with the VS menu's walk]
+  // RETRY, SV MENU, REPLAY, EXIT: the page copies the four labels from the executable (0x32CCC8, ten bytes apart) onto its stack.
+  std::array<std::uint32_t, 4> texts = {stackCopyOfExeText(kLabels), stackCopyOfExeText(kLabels + kLabelStride), stackCopyOfExeText(kLabels + 2 * kLabelStride), stackCopyOfExeText(kLabels + 3 * kLabelStride)};
+  if (unfinished) {   // nobody finished: REPLAY is not offered, its slot is a space; the slots are named by their stack offset (the list is one frame)
+    texts = {stackSlotText(kLabels, 0), stackSlotText(kLabels + kLabelStride, kLabelStride), stackSlotText(kExeTextSpace, 2 * kLabelStride), stackSlotText(kLabels + 3 * kLabelStride, 3 * kLabelStride)};
     ids[2] = -1;
     ids[3] = 2;
   }
@@ -58,9 +65,12 @@ void drawPage(MenuKit& kit) {
     const int width = kit.textWidth(0x273B20, 0x14, winner);
     kit.text(0x273B54, 0x14, 400 - width / 2, 0xE2, winner, kit.colour(0x273B3C, 0xFB));
   } else {
-    kit.textShadow(0x273B94, 0xE, 0x130, 0xBB, exeText(0x32CD00), kit.colour(0x273B6C, 0xFA), kit.colour(0x273B78, 0xF6));
+    // The colours are fetched in the game's order (the arguments of one call have no order in C++: each in a local).
+    const std::uint32_t headColour = kit.colour(0x273B6C, 0xFA), headShadow = kit.colour(0x273B78, 0xF6);
+    kit.textShadow(0x273B94, 0xE, 0x130, 0xBB, exeText(0x32CD00), headColour, headShadow);
     race::send(kit, 0x273BA8, race::kSendPacket0 + 4);
-    kit.textShadow(0x273BE8, 0x14, 0xFF, 0xD7, exeText(0x32CD10), kit.colour(0x273BC0, 0xFB), kit.colour(0x273BCC, 0xF6));
+    const std::uint32_t lineColour = kit.colour(0x273BC0, 0xFB), lineShadow = kit.colour(0x273BCC, 0xF6);
+    kit.textShadow(0x273BE8, 0x14, 0xFF, 0xD7, exeText(0x32CD10), lineColour, lineShadow);
   }
   race::send(kit, 0x273BFC, race::kSendPacket0 + 4 * 3);
   resultsBackdrop(kit, static_cast<std::int32_t>(racef.course));
@@ -132,7 +142,7 @@ MenuResult stepResultsTwoPlayers(MenuKit& kit, std::size_t row) {
       state = kStateFade;
       sub = 0;
     } else if (selV == 2 && finishedByAll) {
-      result = kResultNext;
+      result = kResultReplay;
       state = kStateFade;
       sub = 0;
     } else if (selV == 2 || selV == 3) {

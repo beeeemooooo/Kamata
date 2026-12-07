@@ -7,6 +7,7 @@
 #include <string>
 
 #include "career/rules/trial_rank.h"
+#include "career/rules/typed_name.h"
 #include "check.h"
 #include "core/convert.h"
 

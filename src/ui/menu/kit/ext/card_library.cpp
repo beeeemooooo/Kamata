@@ -136,12 +136,13 @@ std::int32_t info(MenuKit& kit, Site site, Header& header, InfoState& state) {
 }
 
 std::int32_t list(MenuKit& kit, Site site, Header& header) {
-  career::SaveStore* store = kit.context().store;
-  // Not `cardHoldsSave`: that stops at the first used slot, and this scan asks the store about every slot, as the game's listing does (the walks compare the store's logged calls).
+  career::SaveStore* store = storeOf(kit.context(), header.port);
+  // Not `cardHoldsSave`: that stops at the first used slot, and this scan asks the store slot by slot, as the game's listing does.
   bool any = false;
   if (store != nullptr)
     for (std::size_t slot = 0; slot < career::kSlotCount; ++slot) any = any || store->state(slot) != career::SlotState::Empty;
-  header.count = any ? kFolderEntries : 0;   // the folder exists once a career has been saved: its seven entries
+  if (!any && store != nullptr) any = store->hasFolder();   // a folder made with no save in it is on the card all the same (D1642)
+  header.count = any ? kFolderEntries : 0;   // the folder exists once a career has been saved (or was made): its seven entries
   note(kit, site, kList, 1, header);
   return 1;
 }
@@ -157,7 +158,7 @@ std::int32_t readFile(MenuKit& kit, Site outer, Site inner, Header& header, Read
   if (innerReturned == 1) {
     outerReturned = 1;
     state.outer = 0;
-    career::SaveStore* store = kit.context().store;
+    career::SaveStore* store = storeOf(kit.context(), header.port);
     for (std::size_t slot = 0; slot < directory.size(); ++slot) {
       const career::SlotState has = store != nullptr ? store->state(slot) : career::SlotState::Empty;
       if (has == career::SlotState::Unreadable) outerReturned = kResultChecksum;   // the game's checksum of the file failed

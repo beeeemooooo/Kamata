@@ -1,0 +1,9 @@
+# P2 (players lane): vs_state_04..11 rows of W83.
+# VS08 with the card item: the card flow 0x2B03A8 on port 1, an empty card (state 9, the exit question, the listing again).
+card mc-w7/mc0/BASLUS-20002RRV/BASLUS-20002RRV
+card1 empty
+row vs_state_04 1372 1430
+row vs_state_05 1431 1470
+row vs_state_06 1471 1510
+row vs_state_07 1511 1550
+row vs_state_08 1551 1930

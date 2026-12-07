@@ -30,6 +30,14 @@ int main() {
   }
   const host::DemoPlan fifth = planner.next();   // [derived] group 2, sub 1; the library state and the frame word are the flow's (`host_attract_timeline`)
   CHECK(fifth.pick.group == 2 && fifth.pick.sub == 1 && fifth.cars == 10 && fifth.seed == 186 && fifth.frameWord == 0);
+  // The music player's preview: the group and time of day asked, the preview table's cars, the class word 1, the first seed; a group with no preview table, none; the selector is left as it is.
+  host::DemoCars previewCars{};
+  previewCars[2] = 6;
+  host::DemoPlanner withPreview(ramps, groupCars, previewCars);
+  const std::optional<host::DemoPlan> preview = withPreview.preview(2, 1);
+  CHECK(preview.has_value() && preview->pick.group == 2 && preview->pick.sub == 1 && preview->pick.ramp == 0 && preview->cars == 6 && preview->classWord == 1 && preview->seed == 186);
+  CHECK(!withPreview.preview(3, 0).has_value() && !withPreview.preview(-1, 0).has_value() && !withPreview.preview(99, 0).has_value());
+  CHECK(withPreview.next().pick.group == want[0].group && withPreview.next().classWord == 0);
   if (g_failures == 0) std::printf("host_demo_plan: all checks passed\n");
   return g_failures == 0 ? 0 : 1;
 }

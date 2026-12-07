@@ -9,9 +9,11 @@
 #include "core/convert.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/results_history.h"
 #include "ui/menu/kit/ext/results_name_entry.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/results_time_attack/results_time_attack_page.h"
 
@@ -23,7 +25,11 @@ using namespace time_attack_results;
 
 namespace {
 
-constexpr int kResultStay = 1, kResultRetry = 2, kResultNext = 3, kResultLeave = 4;
+using kit::ext::cast::asInt;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 constexpr std::int32_t kNoPlace = -1;
 
 // The password's coder (`0x290750`): its record on the stack of the reference machine and the buffer it writes, the tables of the executable (the 32 characters and the 11-byte key), the library's draw it makes
@@ -66,7 +72,8 @@ void makePassword(MenuKit& kit, const Run& run) {
   words[0] = words[1] = words[2] = 0;
   for (std::size_t i = 0; i < made.value.size(); ++i) words[i / 4] |= static_cast<std::uint32_t>(made.value[i]) << (8 * (i % 4));
   passwordResult(kit) = 0;
-  // 0x2D5ED0(0x32CA58, the code): the game appends the code to a text of its own (the info line's message); not modelled: the text stays the executable's.
+  // 0x2D5ED0(0x32CA58, the code) is the game's debug print (the C library's printf to its log, like the runner's "Course %c-%d"): it draws nothing and the walks leave it out (docs/formats/MENU_TRACE.md), so
+  // there is no message to model (D1948 3, closed: it was read as the info line's text).
 }
 
 // The password's panel of the list (a finished run whose code was made): L1 and R1 held fold it open (the timer climbs to 0x1D), else it closes. Two rules grow out of the middle, the title and the code fade in.
@@ -123,7 +130,7 @@ void decideList(MenuKit& kit, const Run& run) {
       sub = 0;
       lapPlace = static_cast<std::uint32_t>(lap);
     }
-    record.time_attack[static_cast<std::size_t>(run.timeClass)].lap_sectors[run.kind] = racef.sectorsRun;   // the run's three sector times
+    record.time_attack[static_cast<std::size_t>(run.timeClass)].lap_sectors[run.kind] = racef.sectorsRun;   // the race's best-lap sections (seeded from the record, replaced by a lap at or under the best lap)
   } else {
     race::pushHistory(kit, 0x26FE14, race::kHistoryKindTimeAttack, classWord, career::kTimeAttackPlaces, 0);
   }
@@ -159,7 +166,7 @@ int stepList(MenuKit& kit, const Run& run) {
         sub = selV;
       } else {
         sub = 0;
-        result = kResultNext;
+        result = kResultReplay;
       }
     } else if (selV == 3 || (!run.finished && selV == 2)) {
       decideList(kit, run);

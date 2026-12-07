@@ -50,6 +50,8 @@ class DemoStage final : public DemoSource {
   RaceSound* sound() override { return current_ ? current_->sound.get() : nullptr; }
   void useSoundSteps(const core::LiveSoundSteps& steps) override { sounds_ = steps; }
   bool demosHaveSound() override { return true; }   // every demo's race is made with its sound (`prepareDemoRace`, K8 A2), whether or not one is in place
+  bool beginPreview(std::int32_t group, std::int32_t timeOfDay) override;
+  void endPreview() override;
 
  private:
   void lendRing(PreparedRace& race) const;
@@ -61,6 +63,8 @@ class DemoStage final : public DemoSource {
   bool planned_;           // `nextPlan_` is chosen (true at the start: the first plan)
   core::LiveSoundSteps sounds_ = core::kDefaultSoundSteps;   // the options' volumes the menus left (`useSoundSteps`); the executable's own before the menus' first tick
   bool launched_ = false;  // its load is asked for (or it is the demo in place)
+  bool previewing_ = false;              // the music player's preview is loading or in place (`beginPreview`)
+  std::optional<DemoPlan> heldNext_;     // the attract's next demo, chosen before the preview: it is the next again after `endPreview`
   SceneGpu& gpu_;
   RaceOptions options_;
   std::string disc_;

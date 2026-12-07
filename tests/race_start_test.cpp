@@ -144,8 +144,27 @@ static void theVolumeStepsRideInTheBlock() {
   CHECK(!host::decodeRaceStart(badCount).ok());
 }
 
+// The extra chase camera (version 5): a 72nd word, bit 0; the steps' word is written before it, the defaults' when they are. A race without it is the block it was.
+void theExtraChaseCameraRidesInTheBlock() {
+  host::RaceStart s;
+  s.extraChaseCamera = true;
+  const auto bytes = host::encodeRaceStart(s);
+  CHECK(bytes.size() == 4 * host::kRaceStartWordsWithCamera);
+  const auto back = host::decodeRaceStart(bytes);
+  CHECK(back.ok() && back.value.extraChaseCamera && back.value.soundSteps == core::kDefaultSoundSteps && host::encodeRaceStart(back.value) == bytes);
+  s.soundSteps = {4, 15, 0};
+  const auto both = host::decodeRaceStart(host::encodeRaceStart(s));
+  CHECK(both.ok() && both.value.extraChaseCamera && both.value.soundSteps == s.soundSteps);
+  auto bad = bytes;
+  bad[bad.size() - 4] = 3;   // an option bit nobody knows
+  CHECK(!host::decodeRaceStart(bad).ok());
+  s.extraChaseCamera = false;
+  CHECK(host::encodeRaceStart(s).size() == 4 * host::kRaceStartWordsWithSteps);
+}
+
 int main() {
   theVolumeStepsRideInTheBlock();
+  theExtraChaseCameraRidesInTheBlock();
   everyFieldComesBack();
   aBadBlockIsRefused();
   if (g_failures == 0) std::printf("all checks passed\n");

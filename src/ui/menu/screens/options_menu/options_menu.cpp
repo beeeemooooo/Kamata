@@ -1,9 +1,5 @@
 #include "ui/menu/screens/options_menu/options_menu.h"
 
-#include <cstddef>
-#include <string_view>
-
-#include "ui/menu/kit/ext/coming_soon_notice.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/resource_load.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
@@ -23,10 +19,10 @@ constexpr Site kSpinnerColour = 0x291258, kSpinnerText = 0x291270, kDim = 0x2912
 constexpr Site kLabelDimColour = 0x291310, kLabelDimText = 0x291328, kLabelColour = 0x291338, kLabelText = 0x291350;
 constexpr Site kListHint = 0x291374, kList = 0x29137C, kListNav = 0x2913D0, kListConfirm = 0x2913EC, kSecondPadConfirm = 0x29140C;
 constexpr Site kMenusLoad = 0x291064, kMusicQuery = 0x291088, kMusicStart = 0x29109C;   // state -1 (0x290FF0)
-constexpr Site kRefusedCue = 0x29149C, kEnterPage = 0x2914C4;
+constexpr Site kRefusedCue = 0x29149C, kEnterPage = 0x2914C4, kEnterMusicPlayer = 0x2914DC;
 constexpr Site kListCancel = 0x291538, kFadeOut = 0x291564, kLeaveLayout = 0x291578, kEnterMainMenu = 0x2915A0, kEnterCarousel = 0x2915D8;
 // Read from the disassembly and not reached by W2 or W3: the controller pages' entry (the pad of W2's port 1 is absent, port 0's page is not ported) and the carousel's return. W3 reaches the screen position page's
-// and the music player's entry (the game's `0x2914DC`: screen 0x0B, which the first version replaces with a notice, D2014).
+// and the music player's entries (`kEnterPage` with screen 9, `kEnterMusicPlayer`).
 
 // ---- The game's numbers ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 constexpr std::uint32_t kSpinnerFormat = 0x32F090;   // the loading line's format, its argument a character of the spinner
@@ -41,22 +37,14 @@ constexpr std::int32_t kMenusMusicTrack = 4;   // the menus' track: started when
 constexpr std::uint32_t kStateLoading = static_cast<std::uint32_t>(-1), kStateEnter = 0, kStateOpening = 1, kStateList = 2;
 constexpr std::uint32_t kSubLoad = static_cast<std::uint32_t>(-2), kSubFadeIn = static_cast<std::uint32_t>(-1), kSubOpen = 0, kSubList = 1, kSubLeave = 3;
 constexpr std::uint32_t kItemController1 = 0, kItemController2 = 1, kItemSound = 2, kItemScreen = 3, kItemPattern = 4, kItemMusic = 5, kItemExit = 6;
-constexpr int kScreenController1 = 6, kScreenMainMenu = 4, kScreenCarousel = 0x15;
+constexpr int kScreenController1 = 6, kScreenMusicPlayer = 0xB, kScreenMainMenu = 4, kScreenCarousel = 0x15;
 constexpr std::uint32_t kReturnToMainMenu = 2;   // the return flag `0x1E30868` the main menu set
 constexpr std::uint32_t kCounterStart = 100;
+constexpr std::uint32_t kMusicPlayerTimer = 10;
 constexpr std::uint32_t kPreludeHelp = 2, kPreludeProfile = 4;
 constexpr std::uint32_t kCarouselItem = 5;
 
 int asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
-
-// The screen's pool: the game's word (`kSteps`, the first), then Kamata's MUSIC PLAYER notice (kit/ext/coming_soon_notice.h, not the game's).
-struct OptionsPool {
-  std::uint32_t steps;
-  ComingSoonNotice notice;
-};
-static_assert(offsetof(OptionsPool, steps) == kSteps * sizeof(std::uint32_t));
-constexpr std::string_view kMusicNoticeTitle = "MUSIC PLAYER";
-constexpr int kMusicNoticeColour = 0xFB;   // the options' own label colour
 
 // The opening's drawing (state 1 and the entry tick): the loading line with its spinner, the dim, the title and the seven labels.
 void drawOpening(MenuKit& kit) {
@@ -113,7 +101,7 @@ void stepOpening(MenuKit& kit, std::uint32_t& steps) {
   drawOpening(kit);
 }
 
-// (The first version never reaches this state: no hand-off leaves for the player, D2014; it stays as the post-launch port's return.) State -1, where the music player's hand-off returns the flow to the menus (`0x24D388(5, -1, 1)`): the menus' own loader `0x24C838(0)` once a tick until it is done, then state 0 (the entry) with the music on the
+// State -1, where the music player's hand-off returns the flow to the menus (`0x24D388(5, -1, 1)`): the menus' own loader `0x24C838(0)` once a tick until it is done, then state 0 (the entry) with the music on the
 // menus' track and the list's cursor on MUSIC PLAYER. The loader's own steps are the host's (`MenusLoad`: at once when the menus' art stayed in memory, as after a race); not walked (no walk leaves for the player).
 void stepLoading(MenuKit& kit) {
   if (kit.loader(kMenusLoad, LoaderFn::MenusLoad, {0}) != 1) return;
@@ -127,24 +115,16 @@ void stepLoading(MenuKit& kit) {
 bool padReady(const MenuPad& pad) { return static_cast<std::int32_t>(pad.mode) >= 1 && pad.id == kPadIdForSetup; }
 
 // State 2: the list.
-void stepList(MenuKit& kit, std::size_t row) {
+void stepList(MenuKit& kit) {
   std::uint32_t& state = kit.word(word::kState);
   std::uint32_t& subMode = kit.word(word::kSubMode);
   std::uint32_t& selection = kit.word(word::kSelV);
   std::uint32_t& counter = kit.word(word::kCounter);
   hintSet(kit, kListHint, kHintSet);
+  options::slidingList(kit, asInt(selection), kList);
   kit.word(word::kTextId) = selection + 1;
   kit.word(word::kSelH) = 0;
   if (kit.word(word::kReturnFlag) == 1 && selection == kItemExit) kit.word(word::kTextId) = 8;
-
-  // Kamata's MUSIC PLAYER notice (D2014): while it is up it is drawn in place of the list (which would run under its two lines) and takes the buttons; the list, its cursor and its state stay as the item left them.
-  OptionsPool pool = readPool<OptionsPool>(kit.state(), row);
-  if (pool.notice.open != 0) {
-    stepComingSoon(kit, pool.notice, kMusicNoticeTitle, kMusicNoticeColour);
-    writePool(kit.state(), row, pool);
-    return;
-  }
-  options::slidingList(kit, asInt(selection), kList);
 
   bool chosen = false;
   if (subMode == kSubList) {
@@ -171,10 +151,9 @@ void stepList(MenuKit& kit, std::size_t row) {
       case kItemPattern:
         kit.enterScreen(kEnterPage, kScreenController1 + asInt(selection), -1, 0);
         break;
-      case kItemMusic:   // the first version leaves the player out (D2014): the notice, where the game enters screen 0x0B (the time of day) and hands off to the player
-        openComingSoon(pool.notice);   // drawn from the next tick, which is the notice's first (the list of this tick is already on the picture)
-        writePool(kit.state(), row, pool);
-        enter = false;
+      case kItemMusic:
+        kit.enterScreen(kEnterMusicPlayer, kScreenMusicPlayer, -1, 0);
+        kit.word(word::kTimer18) = kMusicPlayerTimer;
         break;
       case kItemExit:
         subMode = kSubLeave;
@@ -223,7 +202,7 @@ MenuResult stepOptionsMenu(MenuKit& kit, std::size_t row) {
   if (state == kStateEnter || state == kStateOpening) {
     stepOpening(kit, steps);
   } else if (state == kStateList) {
-    stepList(kit, row);
+    stepList(kit);
   } else if (state == kStateLoading) {
     stepLoading(kit);
   }

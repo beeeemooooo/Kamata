@@ -26,6 +26,7 @@ Applied callFor(LiveSettings& live, std::string_view name, const PlayerSettings&
   }
   if (name == "controls.pad_layout") return outcomeOf(live.setPadLayout(value.padLayout), report);
   if (name == "controls.rumble") return outcomeOf(live.setRumble(value.rumble), report);
+  if (name == "display.extra_chase_camera") return outcomeOf(live.setExtraChaseCamera(value.extraChaseCamera), report);   // in force for the next race
   if (name == "display.rate") {
     if (value.rate.isUncapped()) {
       report = "uncapped takes a restart";

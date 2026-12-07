@@ -332,9 +332,7 @@ view::HudFacts foldHud(view::HudFacts record, const sim::SimState& state, const 
   for (std::size_t i = 0; i < record.bestSections.size(); ++i) record.bestSections[i] = state.race.bestLapSectionsBefore[i];
   record.player = static_cast<std::int32_t>(player);
   record.timeLimit = state.race.timeLimit;
-  record.carClass = 0;     // the menu's car words (hub +0x3C0 + 0x70 p) are not carried yet: class 0, variant 0 (D1112)
-  record.carVariant = 0;
-  return record;
+  return record;   // (the record's car words are the adapter's: set once from the players' cars)
 }
 
 
@@ -472,7 +470,10 @@ core::Status makeMirrorView(view::FrameFacts& out, const sim::SimState& state, c
 
 ViewAdapter::ViewAdapter(const ViewAdapterSetup& setup)
     : appearance_(setup.appearance), sceneCut_(setup.sceneCut), scales_(setup.scales), billboard_(setup.billboard), glow_(setup.glow), sceneryLamps_(setup.scenery.lamps), beacon_(setup.scenery.beacon), choices_(setup.choices), draw_(setup.draw),
-      classWord_(setup.classWord), hud_{.kind = setup.hudKind} {}
+      classWord_(setup.classWord), playerCars_(setup.playerCars), hud_{.kind = setup.hudKind} {
+  hud_.carClass = playerCars_[0].carClass;
+  hud_.carVariant = playerCars_[0].variant;
+}
 
 // The scenery objects alive, in the order the game draws them (by type, then by slot; `0x23A290`), each with its parts' matrices (part `i` is drawn with bone `i`, or with bone 0 when the skeleton has one bone),
 // its light and its generation: the slot's counter, which goes up whenever the slot holds a new object or an object whose animation did not step on from the last tick (it started over, or the pool was cleared), so that the
@@ -579,6 +580,8 @@ core::Status ViewAdapter::update(const sim::SimState& state, const sim::ViewRun&
     // The second player's HUD record (the two-player race's HUD driver calls the second player's slots too): it rides the second view, as the first player's rides the first.
     if (!secondHudStarted_) {
       secondHud_ = hud_;   // the records start alike (the same kind; everything else is overwritten by the driver's calls)
+      secondHud_.carClass = playerCars_[1].carClass;   // the second player's own car, not the first's
+      secondHud_.carVariant = playerCars_[1].variant;
       secondHud_.countdown = 0;   // the second record's slot 2 is the loader's 0, nothing writes the -1 the first player's set-up does (the oracle's record of k6-two, every tick: hud.md 10); no mode-6 row shows it
       secondHudStarted_ = true;
     }

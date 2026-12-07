@@ -63,6 +63,23 @@ core::Outcome<std::array<std::int32_t, sim::kDemoRampGroups>> DiscGame::demoCars
   return Result::success(cars);
 }
 
+core::Outcome<std::array<std::int32_t, sim::kDemoRampGroups>> DiscGame::previewCars() {
+  using Result = core::Outcome<std::array<std::int32_t, sim::kDemoRampGroups>>;
+  const EntryReader readEntry = archiveEntryReader(*files_);
+  std::array<std::int32_t, sim::kDemoRampGroups> cars{};
+  for (std::uint32_t group = 0; group < sim::kDemoListSize; ++group) {
+    const std::string name = "the music player's preview of group " + std::to_string(group);
+    const auto number = classTableEntry(image_, {core::RaceMode::Demo, 0, 1, static_cast<std::int32_t>(group)});
+    if (!number.ok()) return Result::failure(name + ": " + number.error);
+    if (!number.value) continue;
+    const auto table = readEntry(*number.value);
+    if (!table.ok()) return Result::failure(name + ": the class table (entry " + std::to_string(*number.value) + "): " + table.error);
+    const auto count = classCountOf(table.value);
+    if (count.ok() && count.value > 0) cars[group] = count.value;
+  }
+  return Result::success(cars);
+}
+
 core::Outcome<sim::SoundData> DiscGame::soundData(const SoundLoadRequest& request) {
   return loadSoundData(image_, request, archiveEntryReader(*files_));
 }

@@ -1111,6 +1111,55 @@ void testRaceSends() {
       CHECK(closed);
     }
   }
+  {   // K8 music player: a box row of the player (`0x252CC0` with no plate) takes its picture from the file the writer `0x258350(n)` closing its batch sends (slot n, the art's file n - first slot), at
+      // (x + row.x + 1, y + row.y + 1); a slot whose file does not write the row, and a row the art lacks, draw nothing; the filter `0x258298` is a register write
+    constexpr TextureId kFile8{0x80000708u};
+    MenuLayerArt player = raceArt();
+    player.race.writerFirstSlot = 8;
+    MenuRaceArt::WriterCell tile;
+    tile.x = 2, tile.y = 3, tile.width = 64, tile.height = 64;
+    tile.byFile[0] = kFile8;
+    player.race.writerBoxRows = {{0x11E, tile}};
+    const auto boxAt = [](std::uint32_t row, std::uint32_t x, std::uint32_t y) { return helperCall(0x252CC0, {row, x, y, 0, 0, kWhite}); };
+    const auto writer = [](std::uint32_t n) {   // as the kit records it: n in `extra[0]` (`view::packet_writer`)
+      view::MenuCall c = call(view::MenuPrimitive::DirectPacket, {0x258350});
+      c.extra[0] = n;
+      return c;
+    };
+    view::MenuCallFrame frame;
+    frame.calls = {helperCall(0x258298, {1}), boxAt(0x11E, 100, 50), boxAt(0x11F, 200, 50), writer(8), boxAt(0x11E, 300, 50), writer(9), helperCall(0x258298, {0})};
+    const MenuLayerResult r = buildMenuLayer(frame, player, text, 640.0f);
+    CHECK(r.layer.quads.size() == 1 && r.stats.helpersStateOnly == 4 && r.stats.notDrawn.at(static_cast<std::uint8_t>(view::MenuPrimitive::DirectPacket)) == 2);
+    if (r.layer.quads.size() == 1) CHECK(r.layer.quads[0].x == 103.0f && r.layer.quads[0].y == 54.0f && r.layer.quads[0].width == 64.0f && r.layer.quads[0].texture == kFile8);
+    MenuLayerArt menus = player;   // a menus' own page (no race art): the writer is no batch boundary there and the box row is not drawn
+    menus.race.enabled = false;
+    CHECK(buildMenuLayer(frame, menus, text, 640.0f).layer.quads.empty());
+    // A race-side frame whose writer sends another slot (0x14, as the options' pages do) batches as before: the sprite takes the packet of the switch after it, not the writer's
+    view::MenuCallFrame other;
+    other.calls = {helperCall(0x25B868, {0, 10, 20, kWhite}), writer(0x14), helperCall(0x2583A0, {2})};
+    const MenuLayerResult o = buildMenuLayer(other, player, text, 640.0f);
+    CHECK(o.layer.quads.size() == 1 && o.layer.quads[0].texture == kPacket2);
+  }
+  {   // K8 music player: the help's arrow `0x2A5450(x, y, size, direction, colour)`: one flat triangle written twice, alpha blended, depth 0xFFFFFF; the tip 5 size / 6 above (0) or below (1), size left (2) or
+      // right (3), the base size across through the point; another direction draws nothing
+    const auto arrow = [&](std::uint32_t direction) {
+      view::MenuCallFrame frame;
+      frame.calls = {helperCall(0x2A5450, {320, 200, 12, direction, 0x40FFFFFFu})};
+      return buildMenuLayer(frame, art, text, 640.0f);
+    };
+    const MenuLayerResult left = arrow(2);
+    CHECK(left.stats.notDrawn.empty() && left.layer.triangles.size() == 2 && left.pieces.size() == 1 && left.pieces[0].depth == 0xFFFFFFu);
+    if (left.layer.triangles.size() == 2) {
+      const Triangle2d& t = left.layer.triangles[0];
+      CHECK(t.x0 == 308.0f && t.y0 == 200.0f && t.x1 == 320.0f && t.y1 == 194.0f && t.x2 == 320.0f && t.y2 == 206.0f && t.blend == Blend2d::Alpha && t.colour0.alpha == 0.5f);
+    }
+    const MenuLayerResult up = arrow(0);
+    CHECK(up.layer.triangles.size() == 2 && up.layer.triangles[0].y0 == 190.0f && up.layer.triangles[0].x1 == 314.0f && up.layer.triangles[0].x2 == 326.0f);
+    const MenuLayerResult down = arrow(1), right = arrow(3);
+    CHECK(down.layer.triangles.size() == 2 && down.layer.triangles[0].y0 == 210.0f && down.layer.triangles[0].y1 == 200.0f);
+    CHECK(right.layer.triangles.size() == 2 && right.layer.triangles[0].x0 == 332.0f && right.layer.triangles[0].y1 == 194.0f && right.layer.triangles[0].y2 == 206.0f);
+    CHECK(arrow(4).layer.triangles.empty() && arrow(4).stats.notDrawn.at(static_cast<std::uint8_t>(view::MenuPrimitive::DirectPacket)) == 1);
+  }
 }
 
 // Pieces at the left, the middle and the right, a cover, and a pair that touch and are centred together.

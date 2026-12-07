@@ -16,6 +16,7 @@
 #include "host/hash_chain.h"
 #include "host/prepared_race.h"
 #include "load/disc_game.h"
+#include "sim/demo_clock.h"
 #include "sanitizer_budget.h"
 
 int g_failures = 0;
@@ -131,9 +132,27 @@ int main() {
   CHECK(stage.beginNext().pick.group == 0);   // the wait's plan is the next demo's
   CHECK(stage.beginNext().pick.group == 0);   // a second call before the wait's end changes nothing
   const int uploadsBefore = gpu.uploads;
-  while (!stage.poll()) std::this_thread::sleep_for(std::chrono::milliseconds(100));   // the load runs on its thread; its scene's first slice is submitted when it is done (a poll is a wait's tick: a few, not a spin, so that the wait's slices are not used up)
-  CHECK(gpu.uploads == uploadsBefore + 1 && gpu.committed == 1 && gpu.lastSlices == 144 - host::DemoStage::kSliceMargin);   // one slice a poll, over the wait's ticks less the margin
+  // The load runs on its thread; its scene's first slice is submitted by the first poll after it is done. A poll is a wait's tick, counted from the load's start whether or not the load is done (a slow load, as under
+  // a sanitizer, is a late one): the slices the poll asks for are the rule's of the polls made, not of the wall clock (the wait's ticks 144, less the margin, one slice a poll; past them one slice at a time; past
+  // the wait's last tick, with the wait held, zero: as fast as the copy ring takes them).
+  constexpr std::uint32_t kWaitTicks = 144;
+  const std::uint32_t perWait = kWaitTicks - host::DemoStage::kSliceMargin;
+  const auto slicesAfter = [&](std::uint32_t polls) { return polls > kWaitTicks ? 0u : polls <= perWait ? perWait : 1u; };
+  std::uint32_t polls = 1;
+  while (!stage.poll()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ++polls;
+  }
+  CHECK(gpu.uploads == uploadsBefore + 1 && gpu.committed == 1 && gpu.lastSlices == slicesAfter(polls));   // the slices of the poll that found the load done
   CHECK(stage.poll() && stage.poll() && gpu.uploads == uploadsBefore + 3);   // the GPU never reports its copies done, and the CPU side is ready all the same: the simulation does not wait for it
+  polls += 2;
+  CHECK(gpu.lastSlices == slicesAfter(polls));
+  for (; polls < kWaitTicks + 3; ) {   // the wait's ticks go on with no clock: the slices follow the rule through its three ranges
+    CHECK(stage.poll());
+    ++polls;
+    CHECK(gpu.lastSlices == slicesAfter(polls));
+  }
+  CHECK(gpu.lastSlices == 0);   // the wait's last tick is past and the wait holds its black tick: the copies go as fast as the ring takes them
   stage.setFrameWord(17002);   // the wait's call at the load's `srand`
   CHECK(stage.finish().ok() && gpu.prepared == 2 && gpu.committed == 2);
   CHECK(stage.hasDemo() && stage.plan().pick.group == 0 && stage.session().state().race.carCount == 10);
@@ -164,6 +183,36 @@ int main() {
     idle.release();
     for (int i = 0; i < 600 && counting.live.load() != 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));   // freed on a task: no beginNext, no poll
     CHECK(counting.live.load() == 0 && !idle.hasDemo() && counting.committed == 0);
+  }
+
+  // The music player's preview: asked while the attract's next demo loads, that load is dropped and the preview (class word 1, the preview table's cars, the time of day asked) is loaded and put in place; its
+  // clock has no limit and its one end is the player's answer; its end frees it, and the attract's next wait loads the demo that was next before it (the selector is not stepped).
+  {
+    const auto previewCars = game.value->previewCars();
+    CHECK(previewCars.ok() && previewCars.value[2] > 0);
+    if (previewCars.ok()) {
+      FakeGpu pgpu;
+      host::DemoPlanner withPreview(ramps.value, demoCars.value, previewCars.value);
+      const host::DemoPlan pfirst = withPreview.next();   // the stage's first plan is the planner's first (its next is demo 2)
+      host::DemoStage pv(pfirst, withPreview, options, disc, nullptr, clock, pgpu, true);
+      CHECK(pv.beginNext().pick.group == 3 && pv.finish().ok());
+      CHECK(pv.beginNext().pick.group == 0);   // demo 2's load starts
+      CHECK(pv.beginPreview(2, 1) && pv.beginPreview(2, 1));   // a second ask changes nothing
+      while (!pv.poll()) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      CHECK(pv.finish().ok() && pv.hasDemo());
+      CHECK(pv.plan().classWord == 1 && pv.plan().pick.group == 2 && pv.plan().pick.sub == 1 && pv.session().isPreview());
+      CHECK(pv.session().state().race.carCount == previewCars.value[2]);
+      CHECK(!pv.session().data().sound.enabled);   // the preview skips the cars' sound load (0x2998D0): no car sound, no `rand` of its own
+      for (std::uint32_t tick = 0; tick < 130; ++tick) CHECK(pv.session().stepDemo(host::demoTickInput(tick, 0), tick == 125).ok());   // past the fade in, Start held: no end
+      CHECK(pv.session().demoClock().state == sim::DemoClock::State::Playing);
+      pv.session().endPreview();
+      CHECK(pv.session().demoClock().state == sim::DemoClock::State::FadeOut);
+      pv.endPreview();
+      CHECK(!pv.hasDemo());
+      CHECK(pv.beginNext().pick.group == 0 && pv.beginNext().classWord == 0);   // the attract's next is demo 2 again
+      CHECK(pv.finish().ok() && !pv.session().isPreview() && pv.session().data().sound.enabled);   // an attract demo has its car sound
+      CHECK(!host::DemoStage(first, planner, options, disc, nullptr, clock, pgpu, true).beginPreview(2, 1));   // no preview table: refused
+    }
   }
 
   // A GPU that throws in prepare, in upload or in commit: the wait's `finish` fails and the demo in place is kept whole (its session, its plan), each time.

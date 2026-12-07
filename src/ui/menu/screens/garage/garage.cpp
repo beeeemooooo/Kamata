@@ -326,7 +326,7 @@ void stepDemo(MenuKit& kit, Local& local) {
         kit.word(word::kFlag) = 2;
         ++state;
         kit.word(word::kPrelude) = kPreludeNone;
-        kit.sound(kEngineMusicGo, SoundFn::MusicFadeStop, {});
+        kit.sound(kEngineMusicGo, SoundFn::MusicGo, {});
         kit.sound(kEngineMusicPair, SoundFn::MusicPair, {1});
       }
       loadingLine(kit);

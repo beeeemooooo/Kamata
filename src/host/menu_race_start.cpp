@@ -2,7 +2,9 @@
 
 #include <algorithm>
 
+#include "career/rules/recorded_start.h"
 #include "host/race_modes.h"
+#include "core/race_mode.h"
 #include "sim/record_defaults.h"
 
 namespace kamata::host {
@@ -11,7 +13,6 @@ namespace {
 
 constexpr std::uint32_t kLargestClass = 5, kLargestRound = 3, kLargestGroup = 6, kLargestTimeOfDay = 2, kLargestLaps = 99;   // what the Grand Prix's tables and the loader hold
 constexpr std::int32_t kBattleRoyal = 4;   // the duel's opponent word that is Battle Royal: four computer cars (k6-modes.md 2)
-constexpr std::size_t kCarRowClass = 4, kCarRowVariant = 5;   // the car table's halfwords the car select reads for the builder's class and variant
 constexpr std::int32_t kFirstSpecialClass = 6;                // from this class the car select leaves the emblem and paint words and sets the colour 0
 
 // The `race_modes` entry named `slug`; null for none (a missing one is the caller's failure, never a stand-in).
@@ -82,6 +83,21 @@ core::Outcome<RaceStart> otherModeStart(core::RaceMode mode, const MenuRaceChoic
   return Result::failure("the menus chose a race of mode " + std::to_string(core::word(mode)) + ", which no runner of the menus starts");
 }
 
+// One player's block of the hub (`0x1DBFDA0 + 0x70 * player`) of the VS menu's race, word for word.
+load::PlayerMenu playerMenuOf(const ui::menu::kit::ext::vs::PlayerChoice& p) {
+  load::PlayerMenu out;
+  out.carClass = static_cast<std::int32_t>(p.carClass);
+  out.variant = static_cast<std::int32_t>(p.carVariant);
+  out.manual = p.gearbox;
+  out.bodyVariant = p.emblem;
+  out.partSet = p.paint;
+  out.colour = p.ownColours;
+  out.number = p.number;
+  for (std::size_t line = 0; line < p.colours.size(); ++line)
+    for (std::size_t k = 0; k < 3; ++k) out.ownColours[line][k] = static_cast<std::int32_t>(p.colours[line][k]);
+  return out;
+}
+
 // The record's word every mode's race takes besides the car: the difficulty option (+8).
 void applyRecord(RaceStart& start, const career::Record& record) {
   start.selection.difficulty = std::clamp<std::int32_t>(record.difficulty, 0, 2);
@@ -96,8 +112,8 @@ core::Status applyChosenCar(RaceStart& start, const career::Record& record, cons
   const int row = record.selected_car;
   if (row < 0 || static_cast<std::size_t>(row) >= cars.size()) return core::failed("the record's car " + std::to_string(row) + " is no row of the car table");
   load::PlayerMenu& player = start.selection.players[0];
-  player.carClass = cars[static_cast<std::size_t>(row)][kCarRowClass];
-  player.variant = cars[static_cast<std::size_t>(row)][kCarRowVariant];
+  player.carClass = cars[static_cast<std::size_t>(row)][ui::menu::kit::ext::exe::kCarRowClass];
+  player.variant = cars[static_cast<std::size_t>(row)][ui::menu::kit::ext::exe::kCarRowVariant];
   player.manual = record.car_select_choice;
   if (player.carClass < kFirstSpecialClass) {
     player.bodyVariant = static_cast<std::uint8_t>(record.emblem_index);
@@ -111,8 +127,17 @@ core::Status applyChosenCar(RaceStart& start, const career::Record& record, cons
   return core::done();
 }
 
+// The records the race starts from, as `0x27FCD8` copies them from the career's tables at the race's set-up (the rule is `career::recordedStart`; hub +0x994 the best lap, +0x998 the Time Attack's three sections).
+// A table the record holds as 0 (no record was ever initialised: a bare `career::Record{}`) leaves the recordings' defaults of `sim::recordStartOf`.
+void applyRecordedStart(RaceStart& start, core::RaceMode mode, const MenuRaceChoice& choice, const career::Record& record) {
+  const career::RecordedStart recorded = career::recordedStart(record, mode, choice.classId, choice.round, choice.course, choice.reverse != 0, choice.variant);
+  if (recorded.lap != 0) start.config.bestLap = static_cast<std::int32_t>(recorded.lap);
+  if (recorded.has_sections)
+    for (std::size_t k = 0; k < recorded.sections.size(); ++k) start.config.bestSections[k] = static_cast<std::int32_t>(recorded.sections[k]);
+}
+
 const char* modeName(std::uint32_t mode) {
-  static const char* const kNames[] = {"Grand Prix", "Duel", "Time Attack", "Free Run", "99 Trial", "Pac-Man"};
+  static const char* const kNames[] = {"Grand Prix", "Duel", "Time Attack", "Free Run", "99 Trial", "Pac-Man", "VS"};
   return mode < std::size(kNames) ? kNames[mode] : "mode";
 }
 
@@ -128,10 +153,27 @@ core::Outcome<RaceStart> raceStartOfMenus(const MenuRaceChoice& choice, const ca
   auto start = *mode == core::RaceMode::GrandPrix ? grandPrixStart(choice) : otherModeStart(*mode, choice);
   if (!start.ok()) return start;
   applyRecord(start.value, record);
+  applyRecordedStart(start.value, *mode, choice, record);
   if (const core::Status car = applyChosenCar(start.value, record, cars); !car.ok()) return Result::failure("the menus' race: " + car.error);
   start.value.config.trackChoice = choice.track;   // the card's music: the set-up `0x213D58` copies `0x1DC0040` to the race's track word, and the sound's load reads its stream (`soundWantsOf`)
   if (const core::Status valid = load::validateSelection(start.value.selection); !valid.ok()) return Result::failure("the menus' race: " + valid.error);
   return start;
+}
+
+core::Outcome<RaceStart> raceStartOfVs(const ui::menu::kit::ext::vs::RaceChoice& choice, const career::Record& record, std::int32_t trackChoice) {
+  using Result = core::Outcome<RaceStart>;
+  if (choice.course > kLargestGroup || choice.timeOfDay > kLargestTimeOfDay) return Result::failure("the VS menu chose course group " + std::to_string(choice.course) + " time of day " + std::to_string(choice.timeOfDay));
+  if (!lapsInRange(choice.laps)) return Result::failure("the VS menu chose " + std::to_string(choice.laps) + " laps");
+  const RaceModeEntry* entry = entryOf(choice.carRace ? "two-players-cars" : "two-players");
+  if (entry == nullptr) return Result::failure("the host has no two-player race");
+  RaceStart start = raceStartOfModeAt(*entry, {.classWord = static_cast<std::int32_t>(choice.opponents), .group = static_cast<std::int32_t>(choice.course),
+                                                .sub = static_cast<std::int32_t>(choice.timeOfDay), .reverse = choice.reverse != 0, .laps = static_cast<int>(choice.laps)});
+  applyRecord(start, record);
+  start.config.rubberBandSwitch = choice.rubberBand;   // hub +0x368: the game's `0x2B1058` writes it from the second row's choice, and the two-player set-up `0x213C18` leaves it
+  for (std::size_t player = 0; player < choice.players.size(); ++player) start.selection.players[player] = playerMenuOf(choice.players[player]);
+  start.config.trackChoice = trackChoice;
+  if (const core::Status valid = load::validateSelection(start.selection); !valid.ok()) return Result::failure("the VS menu's race: " + valid.error);
+  return Result::success(start);
 }
 
 std::string describeMenuRace(const MenuRaceChoice& choice) {

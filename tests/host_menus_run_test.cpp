@@ -35,6 +35,9 @@
 #include "menu/trace_reader.h"
 #include "render/menu/menu_text.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
+#include "ui/menu/kit/ext/vs_names.h"
+#include "ui/menu/screens/vs_entry/vs_pool.h"
+#include "ui/menu/kit/ext/vs_frame_race.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/machine/menu_machine.h"
 #include "view/menu_calls.h"
@@ -83,6 +86,15 @@ void padUnit() {
   c.second.right = true;
   w = pads.step(c);
   CHECK(w[1].held == host::kMenuRight);   // a second pad is plugged in when someone presses it
+  c = {};
+  w = pads.step(c);
+  CHECK(pads.pads()[1].scheme == 0xFFFFFFFFu);   // no second gamepad and nobody pressing: port 1 is empty
+  c.second.connected = true;
+  w = pads.step(c);
+  CHECK(pads.pads()[1].connection == sim::kPresentedMode && w[1].held == 0);   // a second gamepad is plugged in: port 1 holds a connected pad with nothing pressed (the VS menu's second player)
+  c.second.confirm = true;
+  w = pads.step(c);
+  CHECK(w[1].pressed == host::kMenuCross);
   host::MenuPadDriver held;
   host::ControlState down;
   down.down = true;
@@ -147,6 +159,50 @@ void browserUnit() {
   CHECK(!wrap.choose("no_such_screen"));
 }
 
+// `0x2B1058` on a filled pool (no disc): the rules' bytes of either rule set, the course split by 7, the variant byte 2 reading the next row, the colour group of a car below 0x12, a car past the table.
+void vsChoiceUnit() {
+  namespace vs = ui::menu::kit::ext::vs;
+  namespace exe = ui::menu::kit::ext::exe;
+  exe::CarRows cars{};
+  cars[3][exe::kCarRowClass] = 1;  cars[3][exe::kCarRowVariant] = 10;
+  cars[4][exe::kCarRowClass] = 2;  cars[4][exe::kCarRowVariant] = 11;
+  cars[0x14][exe::kCarRowClass] = 7;  cars[0x14][exe::kCarRowVariant] = 20;
+  vs::Pool pool{};
+  vs::setByte(pool, vs::kRules, 0);
+  vs::setByte(pool, vs::kPlainCourse, 9);   // course 2 of the second seven: reversed
+  vs::setByte(pool, vs::kPlainTime, 1);
+  vs::setByte(pool, vs::kPlainLaps, 6);
+  vs::setByte(pool, vs::kPlainChoice, 1);
+  const std::uint32_t one = vs::kPlayerBytes, two = vs::kPlayerBytes + vs::kPlayerStride;
+  vs::setByte(pool, one + vs::player_byte::kCar, 3);
+  vs::setByte(pool, one + vs::player_byte::kVariant, 2);   // the next row's variant
+  vs::setByte(pool, one + vs::player_byte::kColourGroup, 1);
+  vs::setByte(pool, one + vs::player_byte::kGearbox, 1);
+  vs::setByte(pool, one + vs::player_byte::kNumber, 7);
+  vs::setWord(pool, vs::playerColourAt(0, 1, 2, 1), 77);
+  vs::setByte(pool, two + vs::player_byte::kCar, 0x14);
+  auto chosen = vs::raceChoiceOf(pool, cars);
+  CHECK(chosen.ok());
+  if (chosen.ok()) {
+    const vs::RaceChoice& c = chosen.value;
+    CHECK(!c.carRace && c.opponents == 0 && c.reverse == 1 && c.course == 2 && c.timeOfDay == 1 && c.laps == 6 && c.rubberBand == 1);
+    CHECK(c.players[0].carClass == 1 && c.players[0].carVariant == 11 && c.players[0].gearbox == 1 && c.players[0].number == 7 && c.players[0].ownColours == -1 && c.players[0].colours[2][1] == 77);
+    CHECK(c.players[1].carClass == 7 && c.players[1].carVariant == 20 && c.players[1].ownColours == 0 && c.players[1].colours[2][1] == 0);
+  }
+  vs::setByte(pool, vs::kRules, 1);   // the car race: its own bytes, three laps, ten on the last course of the class
+  vs::setByte(pool, vs::kClassCourse, 6);
+  vs::setByte(pool, vs::kClassTime, 2);
+  vs::setByte(pool, vs::kClassOpponent, 1);
+  vs::setByte(pool, vs::kClassChoice, 0);
+  chosen = vs::raceChoiceOf(pool, cars);
+  CHECK(chosen.ok() && chosen.value.carRace && chosen.value.opponents == 2 && chosen.value.course == 6 && chosen.value.laps == 10 && chosen.value.timeOfDay == 2 && chosen.value.rubberBand == 0);
+  vs::setByte(pool, vs::kClassCourse, 5);
+  chosen = vs::raceChoiceOf(pool, cars);
+  CHECK(chosen.ok() && chosen.value.laps == 3);
+  vs::setByte(pool, one + vs::player_byte::kCar, 0x1F);   // the next row (0x20) is past the table
+  CHECK(!vs::raceChoiceOf(pool, cars).ok());
+}
+
 // The menus' race choice becomes the race's start words (no disc).
 void raceUnit() {
   career::Record record;
@@ -197,6 +253,53 @@ void raceUnit() {
   CHECK(start.ok() && start.value.config.mode == core::RaceMode::NinetyNineTrial && start.value.config.lapThreshold == 99 && start.value.config.checkpointRace == 1 && start.value.selection.carCount == 14);
   start = host::raceStartOfMenus({.course = 2, .classId = 4, .laps = 3, .mode = 5}, record, kNoCars);
   CHECK(start.ok() && start.value.config.mode == core::RaceMode::PacMan && start.value.selection.group == 2 && start.value.selection.carCount == 5);
+  // The VS menu's race (mode 6, D2009): both players' blocks word for word, the rules from the hub's words, the car race's computer cars when the opponents word is set.
+  {
+    ui::menu::kit::ext::vs::RaceChoice vs;
+    vs.course = 3; vs.timeOfDay = 1; vs.reverse = 1; vs.laps = 5;
+    vs.players[0].carClass = 2; vs.players[0].carVariant = 1; vs.players[0].gearbox = 1; vs.players[0].number = 7; vs.players[0].ownColours = -1;
+    vs.players[0].colours[1] = {10, 20, 30};
+    vs.players[1].carClass = 4; vs.players[1].number = 9;
+    auto two = host::raceStartOfVs(vs, record, 6);
+    CHECK(two.ok() && two.value.selection.mode == core::RaceMode::TwoPlayers && two.value.selection.playerCount == 2 && two.value.selection.computerCars == 0 && two.value.selection.carCount == 2);
+    vs.rubberBand = 1;
+    two = host::raceStartOfVs(vs, record, 6);
+    CHECK(two.ok() && two.value.config.rubberBandSwitch == 1);
+    CHECK(two.ok() && two.value.selection.group == 3 && two.value.selection.courseSub == 1 && two.value.selection.reverse && two.value.config.lapThreshold == 5 && two.value.config.trackChoice == 6);
+    CHECK(two.ok() && two.value.selection.players[0].carClass == 2 && two.value.selection.players[0].variant == 1 && two.value.selection.players[0].manual == 1 && two.value.selection.players[0].number == 7 &&
+          two.value.selection.players[0].colour == -1 && two.value.selection.players[0].ownColours[1][2] == 30 && two.value.selection.players[1].carClass == 4 && two.value.selection.players[1].number == 9);
+    vs.carRace = true; vs.opponents = 2;
+    two = host::raceStartOfVs(vs, record, -1);
+    CHECK(two.ok() && two.value.selection.classWord == 2 && two.value.selection.computerCars == 4 && two.value.selection.carCount == 6);
+    vs.laps = 0;
+    CHECK(!host::raceStartOfVs(vs, record, -1).ok());
+  }
+  // The records the race starts from are the career's tables (`0x27FCD8`): a Time Attack's by the class the runner's variant names and the course kind (its sections too), a Free Run's by class and group, the
+  // Grand Prix's by round (class 0) or course kind, the Duel's by opponent; a table at 0 keeps the recordings' defaults.
+  {
+    career::Record held = record;
+    held.time_attack[1].best_lap[2 + 7][0].value = 61234;
+    held.time_attack[1].lap_sectors[2 + 7] = {1, 2, 3};
+    held.time_attack[1].best_lap[2][0].value = 70000;
+    held.gp_round_best[1].best_lap = 80000;
+    held.gp_course_best[5].best_lap = 90000;
+    held.mode1_best[3].best_lap = 95000;
+    held.mode5_best_lap = 99000;
+    start = host::raceStartOfMenus({.course = 2, .laps = 3, .reverse = 1, .mode = 2, .variant = 1}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 61234 && start.value.config.bestSections[0] == 1 && start.value.config.bestSections[2] == 3);
+    start = host::raceStartOfMenus({.course = 2, .laps = 3, .mode = 3, .variant = 1}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 70000);
+    start = host::raceStartOfMenus({.course = 2, .classId = 0, .round = 1, .laps = 3, .mode = 0}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 80000);
+    start = host::raceStartOfMenus({.course = 5, .classId = 1, .laps = 3, .mode = 0}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 90000);
+    start = host::raceStartOfMenus({.course = 3, .classId = 3, .laps = 3, .mode = 1}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 95000);
+    start = host::raceStartOfMenus({.course = 2, .classId = 4, .laps = 3, .mode = 5}, held, kNoCars);
+    CHECK(start.ok() && start.value.config.bestLap == 99000);
+    start = host::raceStartOfMenus({.course = 2, .laps = 3, .mode = 2, .variant = 2}, held, kNoCars);   // class 2's table is empty: the recording's default stays
+    CHECK(start.ok() && start.value.config.bestLap == 54765);
+  }
   CHECK(!host::raceStartOfMenus({.course = 2, .laps = 0, .mode = 2}, record, kNoCars).ok());   // a Time Attack of no laps: the runner's laps are checked as the Grand Prix's
   CHECK(!host::raceStartOfMenus({.course = 2, .laps = 3, .mode = 6}, record, kNoCars).ok());   // 1P vs 2P is not a runner's race start
   CHECK(!host::raceStartOfMenus({.course = 2, .laps = 3, .mode = 7}, record, kNoCars).ok());   // no mode
@@ -566,12 +669,129 @@ void modeBandUnit() {
   CHECK(!empty.picture({0, 0, false}).ok());
 }
 
+// D2009 item 4 (K8_PLAN 3.4): the hub the host writes for the VS menu's two-player race equals the oracle's block `1DBFCE0:C0` at the race's first tick. The VS choice is rebuilt from the trace's own VS words (the tick
+// before the hand-off), `raceStartOfVs` makes the race from it, and the hub words that race stands for are compared with the trace's. Which words a `RaceSelection` stands for is `v1::selectionOf` (tests/v1/disc_race_data.h).
+// Words the selection does not hold are named, not skipped: +0x04, +0x14 (the loader's own), +0x20 to +0x30 (the course's installers write them at the loader, not the menus), +0x38 to +0xA8 (the race's set-up and the
+// hub's tables, from the sim's own state), +0xB4 to +0xBC. +0x368 (the rubber band, 0x1DC0048) is recorded and compared. The players' blocks (+0xC0 on) are outside the trace's blocks, so this check does not cover them: the unit check above (`raceChoiceOf` on a filled pool) covers the choice.
+struct VsHubRun {
+  const char* trace;
+  std::uint32_t handoffFrom, handoffTo;   // the hand-off's first tick (the machine word 2) and the first race tick (the handler word 0x20000)
+};
+
+int hubCheck(const VsHubRun& run, const std::filesystem::path& discFolder, const std::string& tracesFolder) {
+  const std::string path = tracesFolder + "/" + run.trace;
+  if (!std::ifstream(path).good()) {
+    std::printf("host_menus_run: SKIPPED, no trace %s\n", path.c_str());
+    return 77;
+  }
+  auto game = assets::GameFiles::open(discFolder);
+  if (!game.ok()) {
+    std::printf("host_menus_run: SKIPPED, %s\n", game.error.c_str());
+    return 77;
+  }
+  auto bytes = assets::readWholeFile(game.value->files(), game.value->release().bootExecutable);
+  if (!bytes.ok()) {
+    std::printf("FAIL: the menus' data: %s\n", bytes.error.c_str());
+    return 1;
+  }
+  auto image = assets::ExecutableImage::parse(std::move(bytes.value));
+  if (!image.ok()) {
+    std::printf("FAIL: the menus' data: %s\n", image.error.c_str());
+    return 1;
+  }
+  auto tables = host::MenuTables::make(image.value, game.value->release());
+  if (!tables.ok()) {
+    std::printf("FAIL: the menus' data: %s\n", tables.error.c_str());
+    return 1;
+  }
+  menutest::MenuTrace trace;
+  std::string error;
+  if (!trace.open(path, error)) {
+    std::printf("FAIL: %s\n", error.c_str());
+    return 1;
+  }
+  std::vector<menutest::TraceTick> ticks;
+  menutest::MenuTrace::Before before;
+  if (!trace.readSpan(run.handoffFrom - 1, run.handoffTo, ticks, before, error) || ticks.size() != run.handoffTo - run.handoffFrom + 2) {
+    std::printf("FAIL: the trace's span %u to %u: %s\n", run.handoffFrom - 1, run.handoffTo, error.c_str());
+    return 1;
+  }
+  const auto wordAt = [&](const menutest::TraceTick& at, std::uint32_t address, std::uint32_t& value) {
+    const auto& infos = trace.blockInfo();
+    for (std::size_t b = 0; b < infos.size(); ++b)
+      if (!infos[b].indirect && address >= infos[b].address && address + 4 <= infos[b].address + infos[b].length && at.blocks[b].size() >= address - infos[b].address + 4) {
+        const std::uint8_t* p = at.blocks[b].data() + (address - infos[b].address);
+        value = std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 | std::uint32_t{p[3]} << 24;
+        return true;
+      }
+    return false;
+  };
+  // The VS pool at the end of the tick before the hand-off (the machine word is 2 there): every word the trace holds.
+  namespace vs = ui::menu::kit::ext::vs;
+  vs::Pool pool{};
+  const menutest::TraceTick& machineEnd = ticks.front();
+  for (std::size_t i = 0; i < vs::kPoolAddresses.size(); ++i) wordAt(machineEnd, vs::kPoolAddresses[i], pool[i]);
+  const auto chosen = vs::raceChoiceOf(pool, tables.value->exe().carRows);
+  CHECK(chosen.ok());
+  if (!chosen.ok()) {
+    std::printf("FAIL: the VS choice: %s\n", chosen.error.c_str());
+    return 1;
+  }
+  const vs::RaceChoice& choice = chosen.value;
+  // The difficulty is the menus' option (the record's), which the VS block does not hold: it is read from the hub at the end of the machine's tick, before the hand-off writes anything, and the race's tick must
+  // still hold the same value once `raceStartOfVs` has clamped it.
+  career::Record record;
+  std::uint32_t difficulty = 0;
+  CHECK(wordAt(machineEnd, 0x1DBFCE8, difficulty));
+  record.difficulty = static_cast<std::int32_t>(difficulty);
+  const menutest::TraceTick& race = ticks.back();
+  auto start = host::raceStartOfVs(choice, record, -1);
+  CHECK(start.ok());
+  if (!start.ok()) {
+    std::printf("FAIL: %s\n", start.error.c_str());
+    return 1;
+  }
+  const load::RaceSelection& s = start.value.selection;
+  struct Word { std::uint32_t offset; std::int32_t ours; const char* what; };
+  const Word words[] = {{0x00, static_cast<std::int32_t>(core::word(s.mode)), "mode"}, {0x08, s.difficulty, "difficulty"}, {0x0C, s.classWord, "class (the opponents' choice)"},
+                        {0x10, s.reverse ? 1 : 0, "direction"}, {0x18, s.group, "course group"}, {0x1C, s.courseSub, "time of day"}, {0x2C, start.value.config.lapThreshold, "laps"},
+                        {0x34, s.carCount, "cars"}, {0xAC, s.playerCount, "players"}, {0xB0, s.computerCars, "computer cars"},
+                        {0x368, static_cast<std::int32_t>(start.value.config.rubberBandSwitch), "rubber band (0x1DC0048)"}};
+  for (const Word& w : words) {
+    std::uint32_t theirs = 0;
+    CHECK(wordAt(race, 0x1DBFCE0 + w.offset, theirs));
+    if (static_cast<std::int32_t>(theirs) != w.ours) std::printf("FAIL: %s: hub +0x%X ours %d, oracle %d\n", w.what, w.offset, w.ours, static_cast<std::int32_t>(theirs));
+    CHECK(static_cast<std::int32_t>(theirs) == w.ours);
+  }
+  std::printf("host_menus_run: %s hub words at the first race tick (%u) equal the oracle's\n", run.trace, run.handoffTo);
+  return g_failures != 0 ? 1 : 0;
+}
+
+int vsHubRun() {
+  const char* traces = std::getenv("KAMATA_MENU_TRACES");
+  const char* discFolder = std::getenv("KAMATA_DISC_FOLDER");
+  if (traces == nullptr || discFolder == nullptr) {
+    std::printf("host_menus_run: SKIPPED, KAMATA_MENU_TRACES or KAMATA_DISC_FOLDER is not set\n");
+    return 77;
+  }
+  const VsHubRun runs[] = {{"vs/d1a/menu.kmtr", 1692, 1952}, {"vs/vp1a/menu.kmtr", 1852, 2112}};
+  int worst = 0;
+  for (const VsHubRun& run : runs) {
+    const int code = hubCheck(run, std::filesystem::path(discFolder), traces);
+    if (code == 1) return 1;
+    if (code != 0) worst = code;
+  }
+  return worst;
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--trace") return traceRun();
   if (argc > 1 && std::string(argv[1]) == "--browser") return browserRun();
+  if (argc > 1 && std::string(argv[1]) == "--vs-hub") return vsHubRun();
   modeBandUnit();
   browserUnit();
   raceUnit();
+  vsChoiceUnit();
   padUnit();
   if (g_failures != 0) return 1;
   std::printf("host_menus_run: the pad mapping and driver pass\n");

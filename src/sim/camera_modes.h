@@ -56,6 +56,7 @@ struct ChaseInput {
   const CameraCar& car;
   float positionScale = 0.0f;
   bool frozen = false;       // the pads are held and the pause has run a tick: the filter and the camera's angles stand still (0x1DC0150 not zero and 0x1DC0158 above zero)
+  bool farChase = false;     // OURS: the extra chase camera's framing (`chasePose`); false is the game's camera
   const RaceCameraGround& ground;
   const RaceCameraUntracedWords& untraced;
 };
@@ -64,6 +65,10 @@ struct ChaseResult {
   CameraPose pose;
   SegmentFrameRecord frame;   // the frame record as the call leaves it (the V0 compares it; nothing of ours reads it)
 };
+
+// OURS (the owner's extra chase camera, 2026-12-07, retuned the same day to the owner's reference, the PS2 "Chase Cam Fix" patch `patch=1,EE,00200974,byte,02`): that byte turns the eye offset's
+// `sub.s $f0,$f0,$f2` at 0x200974 into `mul.s`, so the eye stands at the rear footprint corner times the distance behind (pulled in by the ground test as before) instead of the corner minus it. Stock (-2.3, 2.7):
+// 6.21 behind instead of 5.0, at the game's height; the probe and the eye's drop are the game's. Per car, through its own corner.
 
 // The game's pause test of the mode (0x200600): the pads held (0x1DC0150) and the pause's tick count above zero (0x1DC0158).
 inline bool chaseFrozen(std::uint32_t padsHeld, std::int32_t pausedTicks) { return padsHeld != 0 && pausedTicks > 0; }

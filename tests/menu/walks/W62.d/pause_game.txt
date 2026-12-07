@@ -1,0 +1,5 @@
+# The pause `0x25CCC0` over a two-player race that nobody finished (mode 6): the list, the retire fade (state 2), and the two-player results handler (`0x273C98`) with its page "no one finished", up to the tick the pause ends.
+record on
+scope 25CCC0 21FCE8 25F7DC 25F820
+helpers 258220 2581B8 25FFF0 25B868 25B960 25B028 258CD8 2583A0 21E968 2C2FF8 25B2F8 25B588 25B730 2A5E20 2A5E90 2A5FB8 2A5F90 211AA0 2993E0 2993C8 2C2B58 2B6678 2B6720 2B69E8 2B6AA0 2B6AC0 28B990 251240 25C7E8 29A370
+row pause_game 3300 4015

@@ -49,6 +49,29 @@ void DemoStage::release() {
   swap_.freeLater(std::move(current_));
 }
 
+bool DemoStage::beginPreview(std::int32_t group, std::int32_t timeOfDay) {
+  if (previewing_) return true;
+  const std::optional<DemoPlan> preview = planner_.preview(group, timeOfDay);
+  if (!preview) return false;
+  swap_.abandon();   // an attract load under way is not the one wanted now (its plan stays the next: `heldNext_`)
+  heldNext_ = planned_ ? std::optional<DemoPlan>(nextPlan_) : std::nullopt;
+  nextPlan_ = *preview;
+  planned_ = true;
+  launched_ = false;
+  previewing_ = true;
+  prefetch();
+  return true;
+}
+
+void DemoStage::endPreview() {
+  if (!previewing_) return;
+  previewing_ = false;
+  release();   // the preview's race and scene go; the attract loads its next demo behind its own wait
+  planned_ = heldNext_.has_value();
+  if (heldNext_) nextPlan_ = *heldNext_;
+  heldNext_.reset();
+}
+
 const DemoPlan& DemoStage::beginNext() {
   prefetch();
   return nextPlan_;

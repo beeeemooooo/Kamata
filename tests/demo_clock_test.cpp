@@ -81,9 +81,30 @@ void theClockFadesTheRampsThenEndsTheSoundAtTheCounters10() {
   CHECK(!calls.fadeRamps && !calls.endSound);
 }
 
+// The music player's preview (+0xC = 1): neither the clock's limit nor Start ends it; the player's -99 starts the fade out, the music stops at its count 10 (110 ticks on) and the demo ends 10 ticks later
+// (the game measured: -99 at 4771, the music's stop at 4881, the menus' handler at 4891).
+void thePreviewEndsOnlyAtThePlayersAnswer() {
+  DemoClock clock;
+  for (int t = 0; t < 8000; ++t) CHECK(!stepDemoClock(clock, t == 5000, DemoClockMode::Preview).over);
+  CHECK(clock.state == DemoClock::State::Playing);
+  beginDemoFadeOut(clock);
+  CHECK(clock.state == DemoClock::State::FadeOut && clock.counter == kDemoFadeTicks);
+  int stopAt = -1, overAt = -1;
+  for (int t = 1; t <= kDemoFadeTicks && overAt < 0; ++t) {
+    const DemoClock before = clock;
+    const bool over = stepDemoClock(clock, false, DemoClockMode::Preview).over;
+    if (demoFadeReached(before, clock, kDemoStopFade)) stopAt = t;
+    if (over) overAt = t;
+  }
+  CHECK(stopAt == 110 && overAt == 120);
+  beginDemoFadeOut(clock);   // an end already reached is left as it is
+  CHECK(clock.state == DemoClock::State::Over);
+}
+
 }  // namespace
 
 int main() {
+  thePreviewEndsOnlyAtThePlayersAnswer();
   theClockFadesTheRampsThenEndsTheSoundAtTheCounters10();
   theWhiteFadeInRunsDownOverTheFirst120Ticks();
   theDemoPlaysUntilTheClockPasses7079ThenFadesToBlack();

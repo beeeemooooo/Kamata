@@ -137,6 +137,7 @@ class MenuScenePainter final : public MenuCarGate {
   std::unique_ptr<view::ViewFacts> overFacts_;   // the first shot of the turntable's dissolve (O1)
   render::DissolveRecorder dissolve_;            // its picture's scratch target and the blend that lays it over
   render::MenuFloorFrame floor_;   // the tick's floor tiles (rebuilt each picture)
+  std::optional<std::uint32_t> reportedVsCamera_;   // the VS page's car row a missing camera note was made for (D2009)
   std::uint32_t generation_ = 0;   // the set's: a new set is a cut of the whole picture
   MenuPlanMemory planMemory_;   // what the plan of a tick carries from the ticks before it (the last list, the engines and awards asked lately)
   std::optional<MenuCarPlan> failedPlan_;

@@ -1,0 +1,9 @@
+# Walk W60: the Time Attack runner's course list with the rankings pages (`stepRankings`, 0x2781A8) on every tab and on moves of the selection down and up, K8 debt batch lane B (D1949 5). The oracle on card `mc-all2`,
+# scripted pads over W24b's workload `k8-u6-d3.txt` (the Time Attack item, Cross every 120 ticks) kept up to the first Cross (tick 2497: the class page's decision, the course list opens), then Right at 2620, 2680 and 2740 (the tabs
+# 1, 2 and 3: the five best totals, the five best laps, the best lap's summary with the three sector times), Down at 2800 (the next course), Left at 2860 (tab 2), Down at 2920, Right at 2980, 3040 and 3100 (tab 3, then round to 0 and 1),
+# Up at 3160 (a move up: the rows slide the other way), Down at 3220, Right at 3280 and 3340 (the pad table's ticks; the game's counters run 13 less).
+# The trace is the menu trace version 2 over ticks 2300 to 3500 (run `k8-u6-rk1`, workload `k8-u6-rk1.txt` in rrv-oracle; it lives in `race-side/`, see W8.txt). The record's byte `0x1E2F400` (the course index `stepRankings` writes) changes
+# four times in it (0 to 1 at 2787, 1 to 2 at 2907, 2 to 1 at 3147, 1 to 2 at 3207) and is compared with the record block. What it found: the course list's rows 1 and 5 had their blocks swapped on a move up (`course_list.cpp`, the blocks at 0x276E6C and 0x277460).
+trace race-side/k8-u6-rk1/menu.kmtr
+
+# Every screen's rows are in W60.d/<screen>.txt (rows only).

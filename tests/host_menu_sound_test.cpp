@@ -24,6 +24,7 @@
 #include "host/menu_sound.h"
 #include "host/menu_tables.h"
 #include "host/menu_text_bank.h"
+#include "host/music_player_preview.h"
 #include "host/title_flow_screen.h"
 #include "core/library_random.h"
 #include "load/sound_load.h"
@@ -425,6 +426,143 @@ int failedBlockRun() {
   return g_failures == 0 ? 0 : 1;
 }
 
+// The music player (docs/status/k8/music-player.md): the DJ's clips (ids from 0x1F4F, a range of the DJ package each) play on the clip channel and are heard, and the announcer is busy for as long as the
+// oracle measured on k8-music-long (the ticks from the clip's start to the first `0x2A0818` that answers 0); the DJ's pair (the player's banks, set 4) is heard and its query follows it; the set's release puts the
+// menus' groups back.
+int djRun() {
+  Disc disc;
+  std::string why;
+  if (!open(disc, why)) return 77;
+  auto made = host::makeMenuSound(*disc.game, disc.image);
+  if (!made.ok()) {
+    std::printf("host_menu_sound dj: %s\n", made.error.c_str());
+    return 1;
+  }
+  host::MenuSound& sound = *made.value;
+  core::LibraryRandomStream random{0};
+  sound.bind(&random);
+  struct Measured {
+    std::int32_t id, ticks;
+  };
+  for (const Measured m : {Measured{0x1F56, 158}, Measured{0x1F63, 119}, Measured{0x1F6A, 50}, Measured{0x1F81, 21}, Measured{0x1F67, 60}, Measured{0x1F78, 51}, Measured{0x1F71, 90}, Measured{0x1F87, 168}}) {
+    std::vector<std::int16_t> heard;
+    sound.captureInto(&heard);
+    sound.beginTick();
+    const bool started = sound.soundStart(m.id, 0xFFFF, 1);
+    sound.endTick();
+    // Asked between the ticks, as the pair below: the oracle's answer is the stream's state before the tick's callbacks (a screen asks after `beginTick`, so it hears the end one tick later: the design
+    // note's section 4).
+    std::int32_t ticks = 1;
+    for (; ticks < 400 && sound.playing() != 0; ++ticks) {
+      sound.beginTick();
+      sound.endTick();
+    }
+    --ticks;
+    sound.finishBlock();
+    sound.captureInto(nullptr);
+    const std::size_t blocks = heard.size() / (800 * 2);
+    std::printf("host_menu_sound dj clip 0x%X: busy %d ticks (oracle %d), loud blocks %zu of %zu\n", static_cast<unsigned>(m.id), ticks, m.ticks, loudBlocksOf(heard, 0, blocks), blocks);
+    CHECK(started && sound.failure().empty());
+    CHECK(ticks == m.ticks + 1);   // one tick longer than the oracle, every clip alike (the design note's section 4: the memory clip's start is heard in its own tick's block; open)
+    CHECK(loudBlocksOf(heard, 0, blocks) > static_cast<std::size_t>(m.ticks) / 2);
+  }
+  for (const std::int32_t bank : {0x3DF, 0x3E1, 0x3E7, 0x3E9}) sound.bankSetIn(bank, 4);
+  std::vector<std::int16_t> heard;
+  sound.captureInto(&heard);
+  sound.beginTick();
+  sound.startPair(0x32, 0x33, 0xFFFF, 0xFFFF, 1);
+  sound.endTick();
+  std::int32_t ticks = 1;
+  for (; ticks < 1200 && sound.pairPlaying() != 0; ++ticks) {
+    sound.beginTick();
+    sound.endTick();
+  }
+  --ticks;
+  sound.finishBlock();
+  sound.captureInto(nullptr);
+  const std::size_t blocks = heard.size() / (800 * 2);
+  std::printf("host_menu_sound dj intro pair: plays %d ticks, loud blocks %zu of %zu, mixer ignored %llu\n", ticks, loudBlocksOf(heard, 0, blocks), blocks, static_cast<unsigned long long>(sound.ignoredByMixer()));
+  CHECK(ticks == 988 && loudBlocksOf(heard, 0, blocks) > 60);   // k8-w3-c1: started at 2257, `0x2A0580` first answers 0 at 3245
+  CHECK(sound.ignoredByMixer() == 0 && sound.failure().empty());
+  sound.bankSetOut(4);
+  CHECK(sound.failure().empty());
+  sound.bind(nullptr);
+  return g_failures == 0 ? 0 : 1;
+}
+
+// A preview source with nothing to load: ready at the first poll, or after `busyPolls` busy ones (`MusicPlayerPreview` reads no race of it).
+class ReadyPreview final : public host::DemoSource {
+ public:
+  explicit ReadyPreview(int busyPolls = 0) : busy_(busyPolls) {}
+  const host::DemoPlan& beginNext() override { return plan_; }
+  bool poll() override { return busy_-- <= 0; }
+  core::Status finish() override { return core::done(); }
+  void setFrameWord(std::uint32_t) override {}
+  const host::DemoPlan& plan() const override { return plan_; }
+  host::RaceSession& session() override { std::abort(); }
+  host::FrameBuilder& frames() override { std::abort(); }
+  bool beginPreview(std::int32_t, std::int32_t) override { return true; }
+
+ private:
+  host::DemoPlan plan_{};
+  int busy_;
+};
+
+// D1773: the preview's steps in the game's order (`0x217678` reaches the player's step `0x2A4858` once the race is loaded, k8-w3-c1 2157): while the race loads the music's ramp keeps its level; then it falls
+// to 0 over 0x28 frames and only then is the preview done.
+int previewOrderRun() {
+  Disc disc;
+  std::string why;
+  if (!open(disc, why)) return 77;
+  auto made = host::makeMenuSound(*disc.game, disc.image);
+  if (!made.ok()) return 1;
+  host::MenuSound& sound = *made.value;
+  constexpr int kLoadPolls = 10;
+  ReadyPreview source(kLoadPolls);
+  host::MusicPlayerPreview preview(source, &sound);
+  const std::int32_t level = sound.rampLevelOf(2);
+  CHECK(level != 0);
+  int polls = 0, rampPolls = 0;
+  host::MusicPlayerPreview::Poll poll = host::MusicPlayerPreview::Poll::Busy;
+  for (; polls < 200 && poll == host::MusicPlayerPreview::Poll::Busy; ++polls) {
+    sound.beginTick();
+    poll = preview.poll(2, 0);
+    sound.endTick();
+    if (polls < kLoadPolls) CHECK(sound.rampLevelOf(2) == level);   // the race is loading: no ramp yet
+    else ++rampPolls;
+  }
+  sound.finishBlock();
+  std::printf("host_menu_sound preview order: %d polls (%d loading, %d ramp and done), ramp level %d before\n", polls, kLoadPolls, rampPolls, level);
+  CHECK(poll == host::MusicPlayerPreview::Poll::Ready && sound.rampLevelOf(2) == 0 && rampPolls > 1);
+  return g_failures == 0 ? 0 : 1;
+}
+
+// Review round 2: a menus' sound made without the player's banks (`playerRefused`) is not asked for them at the preview's end: it keeps its sound (no failure), and the player's banks stay out. With them, they come in.
+int refusedPlayerRun() {
+  Disc disc;
+  std::string why;
+  if (!open(disc, why)) return 77;
+  for (const bool refused : {false, true}) {
+    auto made = host::makeMenuSound(*disc.game, disc.image);
+    if (!made.ok()) return 1;
+    host::MenuSound& sound = *made.value;
+    if (refused) sound.refusePlayer("test: the player's banks were refused");
+    ReadyPreview source;
+    host::MusicPlayerPreview preview(source, &sound);
+    host::MusicPlayerPreview::Poll poll = host::MusicPlayerPreview::Poll::Busy;
+    for (int tick = 0; tick < 200 && poll == host::MusicPlayerPreview::Poll::Busy; ++tick) {   // the music's ramp falls over 0x28 frames first
+      sound.beginTick();
+      poll = preview.poll(2, 0);
+      sound.endTick();
+    }
+    sound.finishBlock();
+    std::printf("host_menu_sound preview, player %s: poll %d, %zu banks in set 4, failure \"%s\"\n", refused ? "refused" : "given", static_cast<int>(poll), sound.banksInSet(4), sound.failure().c_str());
+    CHECK(poll == host::MusicPlayerPreview::Poll::Ready && sound.failure().empty());
+    CHECK(sound.banksInSet(4) == (refused ? 0u : 4u));
+  }
+  return g_failures == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -434,5 +572,8 @@ int main() {
   const int logo = logoRun();
   const int results = resultsMusicRun();
   const int failed = failedBlockRun();
-  return path != 0 ? path : title != 0 ? title : logo != 0 ? logo : results != 0 ? results : failed;
+  const int dj = djRun();
+  const int refused = refusedPlayerRun();
+  const int order = previewOrderRun();
+  return path != 0 ? path : title != 0 ? title : logo != 0 ? logo : results != 0 ? results : failed != 0 ? failed : dj != 0 ? dj : refused != 0 ? refused : order;
 }

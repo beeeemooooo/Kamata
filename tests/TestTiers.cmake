@@ -5,7 +5,7 @@
 #
 #   tier-quick  unit tests over made-up data and the source checks: seconds in total, run on every build.
 #   tier-data   needs the disc, the GPU, oracle data or a long run: run when the change can reach its area.
-#   tier-gate   only the final full run needs it: equality passes, timing, long gates.
+#   tier-gate   only a gate's check needs it (release_check.ps1 -Gate; owner 2026-12-06): equality passes, timing, long gates. A pull request's check leaves it out.
 #
 # A new test needs no edit here: its name decides. A data or gate test that matches no area rule gets area-any and a
 # configure-time warning, so it runs in every "changed" selection until someone adds a rule.
@@ -121,6 +121,16 @@ set(KAMATA_NO_ASAN_RULES
   "no-asan ^(camera|demo_camera|select|wheel)_lockstep"        # the simulation against the oracle's traces: the host race tests run the same code under ASan
 )
 
+# ASan at gates only (owner, 2026-12-06: the per-PR check took 20 to 30 minutes, half of it ASan running whole races 8-10x slower). Each of these drives a whole race through the
+# host, the same race code host_race_loop runs under ASan in every pull request's check; they keep running in msvc-release and clangcl-release per pull request, and under
+# ASan in the gate's check (release_check.ps1 -Gate). Costs are the msvc-asan ones of 2026-12-06.
+set(KAMATA_ASAN_GATE_RULES
+  "asan-gate ^host_game_results$|^host_dev_win$|^host_player_stage$"                 # 192 s, 174 s, 152 s
+  "asan-gate ^host_demo_cycle$|^host_race_modes$|^host_game_pause_race$"             # 136 s, 129 s, 115 s
+  "asan-gate ^host_owner_best_lap$|^host_race_volumes$|^host_replay_record$"         # 105 s, 105 s, 82 s
+  "asan-gate ^host_shot_smoke$"                                                      # 99 s
+)
+
 # What a second compiler cannot change: integer and byte surveys, the passes that only repeat a survey on another thread count or source, the menus' state machines, pixels, windowed
 # runs and stage checks without float output of their own. The float hashes (lockstep, v4_*, v7_*, host_split_hash, host_race_*) stay.
 set(KAMATA_NO_CLANG_RULES
@@ -135,7 +145,7 @@ set(KAMATA_NO_CLANG_RULES
 )
 
 # The pass runs from the top directory, which does not see this directory's variables: hand the tables over as global properties.
-foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_NO_CLANG_RULES)
+foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_ASAN_GATE_RULES KAMATA_NO_CLANG_RULES)
   set_property(GLOBAL PROPERTY ${_table} "${${_table}}")
 endforeach()
 
@@ -169,7 +179,7 @@ endfunction()
 
 # Runs deferred from the top directory, after every test of every directory exists. Appends labels; keeps the existing ones.
 function(kamata_declare_test_tiers)
-  foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_NO_CLANG_RULES)
+  foreach(_table KAMATA_TIER_DATA_LABELS KAMATA_TIER_GATE_LABELS KAMATA_TIER_GATE_RULES KAMATA_TIER_DATA_RULES KAMATA_AREA_RULES KAMATA_SMOKE_RULES KAMATA_NO_ASAN_RULES KAMATA_ASAN_GATE_RULES KAMATA_NO_CLANG_RULES)
     get_property(${_table} GLOBAL PROPERTY ${_table})
   endforeach()
   _kamata_tier_directories(${CMAKE_SOURCE_DIR} _dirs)
@@ -218,6 +228,10 @@ function(kamata_declare_test_tiers)
       _kamata_rule_match("${KAMATA_NO_ASAN_RULES}" ${_t} _hit)
       if(_hit)
         list(APPEND _add no-asan)
+      endif()
+      _kamata_rule_match("${KAMATA_ASAN_GATE_RULES}" ${_t} _hit)
+      if(_hit)
+        list(APPEND _add asan-gate)
       endif()
       _kamata_rule_match("${KAMATA_NO_CLANG_RULES}" ${_t} _hit)
       if(_hit)

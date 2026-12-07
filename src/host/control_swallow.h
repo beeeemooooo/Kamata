@@ -22,6 +22,7 @@ class ControlSwallow {
     masked_.r1 = masked_.r1 && down.r1;
     masked_.triangle = masked_.triangle && down.triangle;
     masked_.square = masked_.square && down.square;
+    masked_.circle = masked_.circle && down.circle;
     masked_.select = masked_.select && down.select;
     masked_.lookBack = masked_.lookBack && down.lookBack;
     masked_.second = {masked_.second.start && down.second.start, masked_.second.confirm && down.second.confirm, masked_.second.back && down.second.back,
@@ -35,6 +36,7 @@ class ControlSwallow {
     state.r1 = raw.r1 && !masked_.r1;
     state.triangle = raw.triangle && !masked_.triangle;
     state.square = raw.square && !masked_.square;
+    state.circle = raw.circle && !masked_.circle;
     state.select = raw.select && !masked_.select;
     state.lookBack = raw.lookBack && !masked_.lookBack;
     state.second.start = raw.second.start && !masked_.second.start;
@@ -51,11 +53,11 @@ class ControlSwallow {
     bool start = false, confirm = false, back = false, l1 = false, r1 = false, lookBack = false;
   };
   struct Buttons {
-    bool start = false, confirm = false, back = false, escape = false, l1 = false, r1 = false, triangle = false, square = false, select = false, lookBack = false;
+    bool start = false, confirm = false, back = false, escape = false, l1 = false, r1 = false, triangle = false, square = false, select = false, lookBack = false, circle = false;
     SecondButtons second;
   };
   static Buttons buttonsOf(const ControlState& s) {
-    return {s.start, s.confirm, s.back, s.escape, s.l1, s.r1, s.triangle, s.square, s.select, s.lookBack, {s.second.start, s.second.confirm, s.second.back, s.second.l1, s.second.r1, s.second.lookBack}};
+    return {s.start, s.confirm, s.back, s.escape, s.l1, s.r1, s.triangle, s.square, s.select, s.lookBack, s.circle, {s.second.start, s.second.confirm, s.second.back, s.second.l1, s.second.r1, s.second.lookBack}};
   }
 
   Buttons masked_;

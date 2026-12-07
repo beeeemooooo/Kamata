@@ -1,0 +1,9 @@
+# Walk W61: the results of a finished two-player race (race mode 6, player 1 or 2 the winner), K8 debt batch lane B (D1947 7). The oracle can start a two-player race without the VS menu: the K6 study's workload `r4p2.txt` (port 1 gets port
+# 0's samples) with `RRV_ORACLE_LOAD_KEEP=1` and `RRV_ORACLE_LOAD_SET=w=1DBFCE0:6;1DBFCEC:0;1DBFCF0:0;1DBFCF4:0;1DBFD0C:3;1DBFD14:2` forces the loader's mode word to 6 (the same words as the K6 run `k6-two-finish`, D2009 stays: the VS menu
+# is not ported). The race starts at 2440; the lap threshold `1DBFD0C:0` is poked at 3150 and every 60 ticks from 3400 to 5140 (the replay restores the start state): the race ends at 4112 (handler word 0x20003; player 1 wins; the lap threshold 0 is a forced state, a two-player race without the VS menu), its replay runs from 4113
+# (0x20004), the results open at 4992 (0x20002; `0x212DA8` calls the dispatcher `0x274018`, which runs the mode's handler `0x273C98` and its page `0x273840`) and the pads of r4 leave the page at 5516 (0x20000). Card `mc-r4-replay`.
+# The trace is the menu trace version 2 over ticks 3000 to 5600 (run `k8-u6-t1`, script `local/u6_walk_runs.sh` in rrv-oracle; it lives in `race-side/`, see W8.txt). What it found: the page's four labels are a stack copy of the executable's
+# 0x32CCC8 (ten bytes apart), not inline constants (`results_two_players.cpp`).
+trace race-side/k8-u6-t1/menu.kmtr
+
+# Every screen's rows are in W61.d/<screen>.txt (rows only).

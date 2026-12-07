@@ -1,12 +1,15 @@
 #include "assets/hud/hud_art_build.h"
 
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <string>
 #include <utility>
 
 #include "assets/hud/hud_sheets.h"
+#include "assets/hud/hud_sweep.h"
 #include "assets/image_string.h"
+#include "assets/menu/menu_colours.h"
 #include "assets/texture/cpu_texture.h"
 #include "assets/texture/register_texture.h"
 
@@ -25,7 +28,7 @@ struct Memories {
   gs::ImageMemory signPanel{0x00}, signPanelOnes{0xFF};   // the common file's section that is the picture behind a sign
 };
 
-enum class Memory : std::uint32_t { Panels, Common, Map, LitPanels, Text, SignPanel };   // the memories a picture is read from (a picture is named by its memory and its register)
+enum class Memory : std::uint32_t { Panels, Common, Map, LitPanels, Text, SignPanel, Tachometer };   // the memories a picture is read from (a picture is named by its memory and its register)
 using KnownSheets = std::map<std::pair<Memory, std::uint64_t>, std::int32_t>;
 
 // The picture of a font: the glyph cells and the palette are both written by one section of the common file (the text's: `commonTextSection`); the cells of the characters it uses must be
@@ -155,6 +158,69 @@ core::Status readFonts(GameFiles& game, const ExecutableImage& image, const HudR
   return core::done();
 }
 
+// The kind's own files and the common race sheet played into their memories, in both fills and in both light orders.
+core::Status composeKindFiles(GameFiles& game, const HudRelease& release, const HudFiles& files, Memories& memories) {
+  for (HudSheets* sheets : {&memories.panels, &memories.panelsOnes}) {
+    if (const core::Status s = composeHudSheets(game.archive(), files, *sheets, HudLight::Unlit); !s.ok()) return s;
+  }
+  for (HudSheets* sheets : {&memories.litPanels, &memories.litPanelsOnes}) {
+    if (const core::Status s = composeHudSheets(game.archive(), files, *sheets, HudLight::Lit); !s.ok()) return s;
+  }
+  for (gs::ImageMemory* common : {&memories.common, &memories.commonOnes}) {
+    if (const core::Status s = composeHudCommonSheet(game.archive(), release, *common); !s.ok()) return s;
+  }
+  return core::done();
+}
+
+// Each sprite of the table cut from the memory whose block it names: its sheet and its lit sheet. A sprite no memory wrote keeps no sheet.
+core::Status cutSprites(const std::vector<HudSprite>& table, const HudRelease& release, const Memories& memories, HudArt& art, KnownSheets& known) {
+  struct Candidate {
+    Memory memory;
+    std::uint32_t baseBlock;   // the block this memory's sheets are on: a sprite on another block is not cut from it
+    const gs::ImageMemory* zeros;
+    const gs::ImageMemory* ones;
+    const gs::ImageMemory* litZeros;   // the same files in the lit order (the panel files only)
+    const gs::ImageMemory* litOnes;
+  };
+  const Candidate candidates[] = {{Memory::Panels, release.panelBaseBlock, &memories.panels.panels, &memories.panelsOnes.panels, &memories.litPanels.panels, &memories.litPanelsOnes.panels},
+                                  // The tachometer file's pictures (the kinds with no needle file: the sweep sprite, the face's palettes): after the panel files, so that a cell they overwrite is theirs (the end of the frame's uploads), a cell
+                                  // only the tachometer file writes is the tachometer's. For a needle kind this memory is untouched and writes no cell.
+                                  {Memory::Tachometer, release.panelBaseBlock, &memories.panels.tachometer, &memories.panelsOnes.tachometer, &memories.litPanels.tachometer, &memories.litPanelsOnes.tachometer},
+                                  {Memory::Common, release.commonBaseBlock, &memories.common, &memories.commonOnes, nullptr, nullptr},
+                                  {Memory::Map, release.mapBaseBlock, &memories.map, &memories.mapOnes, nullptr, nullptr}};
+  constexpr std::size_t kTachometerCandidate = 1;   // the second of the candidates, after the panels'
+  art.sprites.resize(table.size());
+  for (std::size_t i = 0; i < table.size(); ++i) {
+    const HudSprite& sprite = table[i];
+    HudArtSprite& out = art.sprites[i];
+    out.x = sprite.x;
+    out.y = sprite.y;
+    out.u = sprite.u;
+    out.v = sprite.v;
+    out.width = sprite.width;
+    out.height = sprite.height;
+    // A sweep sprite is the tachometer file's even where a panel file wrote texels of the same blocks (kind 9's bar is the example: the panel file's reading of them is noise): the oracle's frames show the whole bar.
+    const bool sweepSprite = static_cast<std::int32_t>(i) >= kFirstSweepSprite && static_cast<std::int32_t>(i) < kFirstSweepSprite + kSweepSpriteCount;
+    for (std::size_t order = 0; order < std::size(candidates); ++order) {
+      const std::size_t at = sweepSprite && order <= kTachometerCandidate ? kTachometerCandidate - order : order;   // the tachometer's memory first, then the panels'
+      const Candidate& candidate = candidates[at];
+      if (parseTextureRegister(sprite.texture).texelBlock != candidate.baseBlock) continue;
+      CpuTexture picture;
+      if (!cellWritten(*candidate.zeros, *candidate.ones, sprite, picture)) continue;
+      out.sheet = internSheet(art.sheets, known, {candidate.memory, sprite.texture}, picture);
+      out.litSheet = out.sheet;
+      if (candidate.litZeros != nullptr) {
+        CpuTexture litPicture;
+        // Both orders play the same files, so a cell one wrote the other wrote too: a failure here is a bug of the files or of the order, not a sprite without a lit picture.
+        if (!cellWritten(*candidate.litZeros, *candidate.litOnes, sprite, litPicture)) return core::failed("the sprite " + std::to_string(i) + " is written in the unlit order of the panel files and not in the lit one");
+        out.litSheet = internLitSheet(art.sheets, known, sprite.texture, out.sheet, litPicture);
+      }
+      break;
+    }
+  }
+  return core::done();
+}
+
 }  // namespace
 
 core::Outcome<HudArt> buildHudArt(GameFiles& game, const ExecutableImage& image, std::int32_t kind, std::uint32_t mapIndex, std::uint32_t rankEntry) {
@@ -162,7 +228,6 @@ core::Outcome<HudArt> buildHudArt(GameFiles& game, const ExecutableImage& image,
   const HudRelease& release = game.release().hud;
   const auto files = hudFilesOfKind(image, release, kind);
   if (!files.ok()) return Result::failure(files.error);
-  if (files.value.first == FirstFile::Tachometer) return Result::failure("the HUD art of the kind " + std::to_string(kind) + " (a tachometer file) is not built yet");
 
   HudArt art;
   art.kind = kind;
@@ -191,17 +256,13 @@ core::Outcome<HudArt> buildHudArt(GameFiles& game, const ExecutableImage& image,
   auto fade = readHudFadeTable(image, release);
   if (!fade.ok()) return Result::failure(fade.error);
   art.fade = fade.value;
+  auto colours = readMenuColours(game.archive(), game.release().menu);   // (the table the menus read: `0x257E28` loads it for both)
+  if (!colours.ok()) return Result::failure("the HUD's colour table: " + colours.error);
+  if (colours.value.words.size() != kHudColourWords) return Result::failure("the HUD's colour table holds " + std::to_string(colours.value.words.size()) + " words, not " + std::to_string(kHudColourWords));
+  art.colours = std::move(colours.value.words);
 
   Memories memories;
-  for (HudSheets* sheets : {&memories.panels, &memories.panelsOnes}) {
-    if (const core::Status s = composeHudSheets(game.archive(), files.value, *sheets, HudLight::Unlit); !s.ok()) return Result::failure(s.error);
-  }
-  for (HudSheets* sheets : {&memories.litPanels, &memories.litPanelsOnes}) {
-    if (const core::Status s = composeHudSheets(game.archive(), files.value, *sheets, HudLight::Lit); !s.ok()) return Result::failure(s.error);
-  }
-  for (gs::ImageMemory* common : {&memories.common, &memories.commonOnes}) {
-    if (const core::Status s = composeHudCommonSheet(game.archive(), release, *common); !s.ok()) return Result::failure(s.error);
-  }
+  if (const core::Status s = composeKindFiles(game, release, files.value, memories); !s.ok()) return Result::failure(s.error);
 
   for (gs::ImageMemory* memory : {&memories.textSection, &memories.textSectionOnes}) {
     if (const core::Status s = composeHudCommonSection(game.archive(), release, release.commonTextSection, *memory); !s.ok()) return Result::failure(s.error);
@@ -219,42 +280,7 @@ core::Outcome<HudArt> buildHudArt(GameFiles& game, const ExecutableImage& image,
   if (const core::Status fonts = readFonts(game, image, release, kind, memories, art, known); !fonts.ok()) return Result::failure(fonts.error);
   if (const core::Status sign = readHudSign(image, release, art, rankEntry); !sign.ok()) return Result::failure(sign.error);
   if (const core::Status panel = readHudSignPanelArt(memories, image, release, art, known); !panel.ok()) return Result::failure(panel.error);
-  art.sprites.resize(table.value.size());
-  for (std::size_t i = 0; i < table.value.size(); ++i) {
-    const HudSprite& sprite = table.value[i];
-    HudArtSprite& out = art.sprites[i];
-    out.x = sprite.x;
-    out.y = sprite.y;
-    out.u = sprite.u;
-    out.v = sprite.v;
-    out.width = sprite.width;
-    out.height = sprite.height;
-    struct Candidate {
-      Memory memory;
-      std::uint32_t baseBlock;   // the block this memory's sheets are on: a sprite on another block is not cut from it
-      const gs::ImageMemory* zeros;
-      const gs::ImageMemory* ones;
-      const gs::ImageMemory* litZeros;   // the same files in the lit order (the panel files only)
-      const gs::ImageMemory* litOnes;
-    };
-    const Candidate candidates[] = {{Memory::Panels, release.panelBaseBlock, &memories.panels.panels, &memories.panelsOnes.panels, &memories.litPanels.panels, &memories.litPanelsOnes.panels},
-                                    {Memory::Common, release.commonBaseBlock, &memories.common, &memories.commonOnes, nullptr, nullptr},
-                                    {Memory::Map, release.mapBaseBlock, &memories.map, &memories.mapOnes, nullptr, nullptr}};
-    for (const Candidate& candidate : candidates) {
-      if (parseTextureRegister(sprite.texture).texelBlock != candidate.baseBlock) continue;
-      CpuTexture picture;
-      if (!cellWritten(*candidate.zeros, *candidate.ones, sprite, picture)) continue;
-      out.sheet = internSheet(art.sheets, known, {candidate.memory, sprite.texture}, picture);
-      out.litSheet = out.sheet;
-      if (candidate.litZeros != nullptr) {
-        CpuTexture litPicture;
-        // Both orders play the same files, so a cell one wrote the other wrote too: a failure here is a bug of the files or of the order, not a sprite without a lit picture.
-        if (!cellWritten(*candidate.litZeros, *candidate.litOnes, sprite, litPicture)) return Result::failure("the sprite " + std::to_string(i) + " is written in the unlit order of the panel files and not in the lit one");
-        out.litSheet = internLitSheet(art.sheets, known, sprite.texture, out.sheet, litPicture);
-      }
-      break;
-    }
-  }
+  if (const core::Status cut = cutSprites(table.value, release, memories, art, known); !cut.ok()) return Result::failure(cut.error);
   return Result::success(std::move(art));
 }
 

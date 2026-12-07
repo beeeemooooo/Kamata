@@ -11,6 +11,7 @@ struct FlowData {
   assets::LoadingArt loading;
   std::array<std::int32_t, assets::kDemoRampWords> demoRamps{};   // the demo selector's table
   std::array<std::int32_t, sim::kDemoRampGroups> demoCars{};      // the car count of the demo of each course group (its class table's count)
+  std::array<std::int32_t, sim::kDemoRampGroups> previewCars{};   // the same of the music player's preview (class word 1); 0: no preview of that group
 };
 
 }  // namespace kamata::host

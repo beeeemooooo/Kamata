@@ -338,6 +338,33 @@ void aStreamedFeedDecodesTheSameInPieces() {
   streamedFeedMatchesWhole(2, 3, 0x10, 3);              // a read-ahead smaller than a row still reads one row at a time
 }
 
+// A range of an entry (the music player's DJ clips inside their package): the blocks are the whole decode of those bytes alone, the reads stay inside the range, and a range past the entry's end is cut there.
+void aStreamedRangeDecodesItsBytesAlone() {
+  const Bytes entry = makeStream(1, 30);
+  const Bytes part(entry.begin() + 5 * 0x100, entry.begin() + 17 * 0x100);
+  const assets::StreamPcm whole = assets::decodeWholeStream(part, 1).value;
+  auto reader = std::make_shared<CountingReader>(entry);
+  auto feed = openStreamedRange(reader, 1, 5 * 0x100, 12 * 0x100, 1, 0x400);
+  CHECK(feed != nullptr && openStreamedRange(reader, 1, 30 * 0x100, 0x100, 1) == nullptr && openStreamedRange(reader, 2, 0, 0x100, 1) == nullptr);
+  if (!feed) return;
+  std::vector<std::int16_t> got;
+  for (;;) {
+    const auto pulled = feed->next(assets::kStreamBlocksPerRun);
+    CHECK(pulled.ok());
+    if (!pulled.ok() || pulled.value.frames.empty() || pulled.value.frames[0].empty()) break;
+    got.insert(got.end(), pulled.value.frames[0].begin(), pulled.value.frames[0].end());
+  }
+  CHECK(got == whole.frames[0] && reader->bytesRead == part.size());
+  auto cut = openStreamedRange(reader, 1, 25 * 0x100, 20 * 0x100, 1);   // 5 rows are left in the entry
+  std::size_t frames = 0;
+  for (; cut;) {
+    const auto pulled = cut->next(assets::kStreamBlocksPerRun);
+    if (!pulled.ok() || pulled.value.frames.empty() || pulled.value.frames[0].empty()) break;
+    frames += pulled.value.frames[0].size();
+  }
+  CHECK(cut != nullptr && frames == 5 * assets::kStreamBlocksPerRun * assets::kSampleBlockFrames);
+}
+
 void aStreamedFeedWhoseReadFailsReportsIt() {
   auto reader = std::make_shared<CountingReader>(makeStream(2, 40));
   reader->failFrom = 2;
@@ -408,6 +435,7 @@ int main() {
   aFeedThatFailsEndsItsSlotAndIsCounted();
   badBytesAndANullSourceAreRefused();
   aStreamedFeedDecodesTheSameInPieces();
+  aStreamedRangeDecodesItsBytesAlone();
   aStreamedFeedWhoseReadFailsReportsIt();
   aFailedStartDoesNotMarkTheReverbUsed();
   theMixedStreamHashIsStable();

@@ -139,6 +139,7 @@ kamata_add_test(assets_prop_placements_unit kamata_assets_prop_placements_tests 
 kamata_add_test(assets_sound_sample_unit kamata_assets_sound_sample_tests SOURCES assets_sound_sample_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_sound_bank_unit kamata_assets_sound_bank_tests SOURCES assets_sound_bank_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_sound_stream_unit kamata_assets_sound_stream_tests SOURCES assets_sound_stream_test.cpp LIBS kamata_core kamata_assets)
+kamata_add_test(assets_dj_package_unit kamata_assets_dj_package_tests SOURCES assets_dj_package_test.cpp LIBS kamata_core kamata_assets)   # the music player's DJ package head
 kamata_add_test(assets_sound_engine_table_unit kamata_assets_sound_engine_table_tests SOURCES assets_sound_engine_table_test.cpp LIBS kamata_core kamata_assets)
 # The mixer (src/audio): pitch, loop, one-shot end, envelope lengths, levels, the voice read-back and the output hash, over made-up samples (K4 M1).
 kamata_add_test(audio_mixer_unit kamata_audio_mixer_tests SOURCES audio_mixer_test.cpp LIBS kamata_core kamata_assets kamata_audio)
@@ -187,6 +188,7 @@ kamata_add_test(assets_render_assets_unit kamata_assets_render_assets_tests SOUR
 kamata_add_test(assets_car_paint_unit kamata_assets_car_paint_tests SOURCES assets_car_paint_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_record_initialiser_unit kamata_assets_record_initialiser_tests SOURCES assets_record_initialiser_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_car_extra_hinges_unit kamata_assets_car_extra_hinges_tests SOURCES assets_car_extra_hinges_test.cpp LIBS kamata_core kamata_assets)
+kamata_add_test(assets_vs_camera_rows_unit kamata_assets_vs_camera_rows_tests SOURCES assets_vs_camera_rows_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_car_lod_chains_unit kamata_assets_car_lod_chains_tests SOURCES assets_car_lod_chains_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_hud_unit kamata_assets_hud_tests SOURCES assets_hud_test.cpp LIBS kamata_core kamata_assets)
 # The menus' readers over made-up data (docs/formats/MENU_ART.md).
@@ -516,7 +518,7 @@ set_tests_properties(host_menu_park PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 L
   add_test(NAME host_load_time COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DCONFIG=$<CONFIG> ${_sanitized_flag} -P ${CMAKE_CURRENT_SOURCE_DIR}/host_load_time.cmake)
   set_tests_properties(host_load_time PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS "disc;timing")
   # The two-player race as a split screen, headless: the replay, facts and stream hashes (K6 H1a; two compilers and 1 and 8 threads, BASELINES). Needs the disc.
-  add_test(NAME host_split_hash COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DREPLAY=2f5a47530fcdeb82 -DFACTS=bd153c50cfcc710c -DSTREAM=1a654c6afbd4b18f -P ${CMAKE_CURRENT_SOURCE_DIR}/host_split_hash.cmake)
+  add_test(NAME host_split_hash COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DREPLAY=2f5a47530fcdeb82 -DFACTS=bd153c50cfcc710c -DSTREAM=adbc02d7ba85daad -P ${CMAKE_CURRENT_SOURCE_DIR}/host_split_hash.cmake)
   set_tests_properties(host_split_hash PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS disc PROCESSORS 8)
   # The inputs of the temporal resolve hold on every picture of a run (K3 gate: first-frame TAA inputs).
   add_test(NAME host_check_inputs COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -P ${CMAKE_CURRENT_SOURCE_DIR}/host_check_inputs.cmake)
@@ -882,6 +884,8 @@ if(TARGET kamata_menu_trace)   # the menus' module is in the tree: both tests (t
   target_compile_definitions(kamata_host_menus_run_tests PRIVATE _CRT_SECURE_NO_WARNINGS KAMATA_MENU_WALKS_DIR="${CMAKE_SOURCE_DIR}/tests/menu/walks")
   add_test(NAME host_menus_run_trace COMMAND kamata_host_menus_run_tests --trace)
   set_tests_properties(host_menus_run_trace PROPERTIES SKIP_RETURN_CODE 77 LABELS oracle-data TIMEOUT 300)
+  add_test(NAME host_menus_run_vs_hub COMMAND kamata_host_menus_run_tests --vs-hub)   # D2009: the hub of the VS menu's two-player race equals the oracle's at the first race tick
+  set_tests_properties(host_menus_run_vs_hub PROPERTIES SKIP_RETURN_CODE 77 LABELS oracle-data TIMEOUT 300)
   # K8 menus V5 (D1334, docs/status/k8/menus-v5.md): Kamata's picture of each sampled screen at its walk's tick (the port's frame, drawn through the host's picture path), made by this tool and set against the
   # oracle's frame dumps by tools/study/k8/menus_v5_gate.py (the ctest `menus_v5`: skipped, 77, without KAMATA_MENU_TRACES, the disc or a GPU).
   if(TARGET kamata AND TARGET kamata_render_menu_support AND TARGET kamata_host_live)

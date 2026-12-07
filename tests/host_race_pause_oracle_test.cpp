@@ -69,7 +69,7 @@ std::vector<std::int32_t> readCounters(std::uint32_t first) {
 }
 
 // The view facts hash of the pressed race over its 3,771 ticks (see the end of `main`).
-constexpr std::uint64_t kPausingFactsHash = 0xe2c95a46f309aa12ull;   // playtest 6 (2026-11-27): cars always at level 0 moved it from 0xe5ba28dd65acce91 to 0x5c61d8944498090d, then the scenery path jumps cut (not blended) to this (msvc-release; docs/BASELINES.md "Playtest 6"); before: ViewFacts 34 (D75: the version and one mix moved it; 0x08f0a6c9d459b8a1 at 32 and 33, same ticks, same replay; value at 34 measured on msvc-release, clang-cl and v0, see docs/BASELINES.md); version 32 first measured 2026-11-25 (msvc-release), also checked on clang-cl and in v0 (the facts do not depend on the compiler)
+constexpr std::uint64_t kPausingFactsHash = 0x24771b7804bc9ce2ull;   // 2026-12-07 (PR 616's pause-tick fix: the views run on the tick that begins the pause, as the game's frame handler does; the 172 oracle pause ticks still match): moved from 0xe2c95a46f309aa12 (msvc-release; docs/BASELINES.md "Pause-tick views"). Before: playtest 6 (2026-11-27): cars always at level 0 moved it from 0xe5ba28dd65acce91 to 0x5c61d8944498090d, then the scenery path jumps cut (not blended) to this (msvc-release; docs/BASELINES.md "Playtest 6"); before: ViewFacts 34 (D75: the version and one mix moved it; 0x08f0a6c9d459b8a1 at 32 and 33, same ticks, same replay; value at 34 measured on msvc-release, clang-cl and v0, see docs/BASELINES.md); version 32 first measured 2026-11-25 (msvc-release), also checked on clang-cl and in v0 (the facts do not depend on the compiler)
 
 constexpr std::uint16_t kStart = 0x800;   // the pad word's Start bit
 

@@ -17,8 +17,9 @@ namespace kamata::render::menu {
 enum class RaceHelperKind : std::uint8_t {
   Drawing,      // a helper this file draws (`drawRaceHelper`)
   Letter,       // `0x258CD8`, the flat 3D letter: drawn from its scene request (`view::MenuSceneKind::RaceLetter`), which carries the pose the call cannot
-  Switch,       // `0x2583A0(n)`: closes the batch drawn since the last switch with the common file's packet n (`racePacketOf`); `0x21F980` (K8 R7) the same with the upload its slot holds; no picture of its own
-  StateOnly,    // a register write with no picture (`0x2581B8` the alpha, `0x258220` the texture filter)
+  Switch,       // `0x2583A0(n)`: closes the batch drawn since the last switch with the common file's packet n (`racePacketOf`); `0x21F980` (K8 R7) the same with the upload its slot holds; `0x258350(n)` (the music
+                // player) with the file of the writer's slot n (`writerUploadOf`); no picture of its own
+  StateOnly,    // a register write with no picture (`0x2581B8` the alpha, `0x258220` and `0x258298` the texture filter)
   NotDrawing,   // a helper that draws nothing at all (the sound driver's volumes, the music table, the generator, the animation table, the history and award calls, the leave page's marker)
   Unknown,      // not a helper of the race-side screens (the front end's own packets, a helper not drawn yet such as the box `0x252CC0`)
 };
@@ -38,6 +39,9 @@ std::optional<std::uint32_t> racePacketOf(const view::MenuCall& call);
 std::optional<std::uint32_t> raceUploadOf(const view::MenuCall& call);
 // Whether the call is a recorded send (`0x21F980`): a frame with one records its sends, and its batches are modelled exactly (r7.md 2).
 bool isRaceSend(const view::MenuCall& call);
+// K8 music player: what the packet writer `0x258350(n)` uploads on a race-side page (`kRaceUploadWriter | n`); nothing for another call. A boundary of the race-side builder only: the menus' own pages send it
+// too, and their pictures follow `MenuLayers`' residency (`filesSentBy`), not batches. The call is read by `view::packet_writer::slotOf`.
+std::optional<std::uint32_t> writerUploadOf(const view::MenuCall& call);
 
 // What one packet draws: its quads and triangles and the depth it writes.
 struct RaceDraw {
@@ -48,7 +52,7 @@ struct RaceDraw {
   bool coversLaterCalls = false;   // a whole-screen fill (`0x259D98`, `0x21E968`): over what its frame calls after it, under what it called before (`MenuPiece::coversLaterCalls`)
 };
 
-// Draws the helper call `c` (of kind `Drawing`) into `out`. `packet` is the common file's packet uploaded with its batch (the cells' pictures), `text` the string a text helper's `extra[0]` names (resolved by the
+// Draws the helper call `c` (of kind `Drawing`) into `out`. `packet` is the common file's packet uploaded with its batch (the cells' pictures; in an exact frame the batch's upload, `raceUploadOf`), `text` the string a text helper's `extra[0]` names (resolved by the
 // caller). False, and nothing added, when the art cannot show it (no picture for the packet, no table, a glyph past the tables).
 bool drawRaceHelper(const view::MenuCall& c, const MenuRaceArt& art, std::uint32_t packet, const std::string& text, RaceDraw& out);
 

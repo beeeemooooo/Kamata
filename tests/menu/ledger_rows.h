@@ -75,6 +75,7 @@ inline constexpr LedgerRow kLedgerRows[] = {
     {"RP", "replay_offer", kamata::ui::menu::ScreenKind::RaceSide, 255, 255, 0},
     {"E0", "ending_setup", kamata::ui::menu::ScreenKind::Ending, 255, 255, 0},
     {"E1", "ending_credits", kamata::ui::menu::ScreenKind::Ending, 255, 255, 0},
+    {"MP", "music_room", kamata::ui::menu::ScreenKind::RaceSide, 255, 255, 0},
 };
 
 // The ledger rows that are not screens: the mode handlers of list 5 (the loader, the menu tick = `stepMenu`, the title wait ported in ui/title) and what each is.

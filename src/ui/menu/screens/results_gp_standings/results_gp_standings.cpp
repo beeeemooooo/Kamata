@@ -3,10 +3,12 @@
 #include <algorithm>
 
 #include "career/rules/awards.h"
+#include "career/rules/course_kind.h"
 #include "career/rules/gp_class_clear.h"
 #include "career/rules/history.h"
 #include "core/convert.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/resource_load.h"
 #include "ui/menu/kit/ext/results_bank.h"
 #include "ui/menu/kit/ext/results_history.h"
@@ -24,9 +26,13 @@ namespace runner = kit::ext::runner;
 namespace {
 
 constexpr std::uint32_t kStateResult = 0xB, kStateQuitAsk = 0xC, kStateLeave = 0xD, kStateStandings = 0xE, kStatePoints = 0xF, kStateSaveAsk = 0x10, kStateRoundsDone = 0x11;
-constexpr std::uint32_t kRoundLimits = 0x3054B8, kHistoryCars = 0x304A48;
+constexpr std::uint32_t kRoundLimits = 0x3054B8;
 constexpr std::uint32_t kRectResults = 0x1D6AC70;   // the results' fills use a rectangle in the game's data (not a stack address)
-constexpr int kResultStay = 1, kResultRetry = 2, kResultReplay = 3, kResultLeave = 4, kResultNext = 5;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultNextRound;
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 constexpr Site kSiteReplayFade = 0x26C3F8;
 constexpr std::int32_t kStandingsTrack = 0x15;   // the standings' music
 constexpr std::uint32_t kNoSuchState = 16, kNoSuchClass = 17;   // the reasons an `Unported` tick names (12 and 13, REPLAY of a finished race and the Grand Prix over, are ported)
@@ -78,57 +84,44 @@ std::int32_t bestLap(const RaceFacts& race) {
 
 // The history entry the results push (`0x28B990` with the round's place); the fourth argument is the register's stale value in the game's three-argument calls (the trace shows 0 in round 0 and the round after: it holds the round).
 void pushHistory(MenuKit& kit, Site site, std::int32_t place, std::uint32_t detail) {
-  career::Record& record = kit.record();
-  const std::int32_t combined = record.difficulty * 5 + static_cast<std::int16_t>(runner::prefixHalf(kit, 0x1E2D14A));
-  race::helper(kit, site, 0x28B990, {0, static_cast<std::uint32_t>(combined), static_cast<std::uint32_t>(place), detail});
-  career::HistoryPush push;
-  push.mode_kind = 0;
-  push.mode_code = static_cast<std::uint8_t>(combined);
-  push.result = static_cast<std::uint8_t>(place);
-  push.detail = detail;
-  push.car = static_cast<std::uint8_t>(kit.exeHalf(kHistoryCars + static_cast<std::uint32_t>(static_cast<std::int32_t>(record.selected_car)) * 12));
-  push.course = static_cast<std::uint8_t>(kit.state().race.course);
-  push.direction = static_cast<std::uint8_t>(kit.state().race.direction);
-  push.time_word = career::history_time_word(kit.state().outside[outside_word::kRaceMode], kit.state().race.modeSub, 0, kit.state().race.raceTime);
-  career::push_history(record, push);
+  const std::int32_t combined = kit.record().difficulty * 5 + static_cast<std::int16_t>(runner::prefixHalf(kit, 0x1E2D14A));
+  race::pushHistory(kit, site, race::kHistoryKindGrandPrix, static_cast<std::uint32_t>(combined), static_cast<std::uint32_t>(place), detail);
 }
 
 // The last round of a class passed (`0x26C030`'s decision on NEXT, `career/rules/gp_class_clear`): the win, its award, the car of a first win, and, for the class that is the career's progress, the courses it opens,
 // their awards, the chances the places are worth and the progress that moves on. The places are the four halfwords `0x1E2D150` on (the last was just stored).
 void completeClass(MenuKit& kit, std::int32_t classWord) {
-  career::Record& record = kit.record();
   career::RoundPlaces places{};
   for (std::size_t i = 0; i < places.size(); ++i) places[i] = static_cast<std::int16_t>(runner::prefixHalf(kit, 0x1E2D150 + static_cast<std::uint32_t>(i) * 2));
   const bool retried = runner::prefixHalf(kit, 0x1E2D142) != 0;
-  const std::int32_t difficulty = record.difficulty;
-  career::recordClassWin(record, classWord, places, retried);
+  const career::ClassClearPlan plan = career::clearClass(kit.record(), classWord, places, retried);   // the career changes at once; the awards and the helpers follow in the game's order
+  const std::int32_t difficulty = plan.difficulty;
   if (classWord == 5) race::raiseAward(kit, 0x26C6AC, 8, 0, 0, 0);
   else race::raiseAward(kit, 0x26C6D4, 7, classWord != 0 ? 1 : 0, difficulty * 5 + classWord, 0);
-  const career::NewCar car = career::claimNewCar(record, classWord);
-  if (car == career::NewCar::Fourth) race::raiseAward(kit, 0x26C7A0, 0x33, 0, 0, 0);
-  else if (car == career::NewCar::Standard) race::raiseAward(kit, 0x26C778, 0x32, 0, 0, 0);
-  if (classWord != record.gp_progress) return;
-  if (classWord == 0) {
-    race::raiseAward(kit, 0x26C7E0, 0x1C, difficulty * 5 + 1, 0, 0);
-    race::raiseAward(kit, 0x26C7F4, 0x1D, 0, 0, 0);
-    race::raiseAward(kit, 0x26C808, 0x36, 0, 0, 0);
-  } else {
-    career::unlockCoursesOfClass(record, classWord);
-    if (classWord < 4) {
+  if (plan.new_car == career::NewCar::Fourth) race::raiseAward(kit, 0x26C7A0, 0x33, 0, 0, 0);
+  else if (plan.new_car == career::NewCar::Standard) race::raiseAward(kit, 0x26C778, 0x32, 0, 0, 0);
+  if (!plan.progress_class) return;
+  switch (plan.opens) {
+    case career::ClassOpens::FirstClass:
+      race::raiseAward(kit, 0x26C7E0, 0x1C, difficulty * 5 + 1, 0, 0);
+      race::raiseAward(kit, 0x26C7F4, 0x1D, 0, 0, 0);
+      race::raiseAward(kit, 0x26C808, 0x36, 0, 0, 0);
+      break;
+    case career::ClassOpens::Middle:
       race::raiseAward(kit, 0x26C8DC, classWord * 2 + 0x1D, difficulty * 5 + classWord + 1, 0, 0);
       race::raiseAward(kit, 0x26C8F8, classWord * 2 + 0x1E, 0, 0, 0);
-    } else if (classWord == 4) {
+      break;
+    case career::ClassOpens::Fourth:
       race::raiseAward(kit, 0x26C920, 0x25, 0, 0, 0);
       race::raiseAward(kit, 0x26C934, 0x26, 0, 0, 0);
       race::raiseAward(kit, 0x26C948, 0x27, 0, 0, 0);
       if (difficulty == 2) race::raiseAward(kit, 0x26C970, 0x28, 0, 0, 0);
-    }
+      break;
+    case career::ClassOpens::Nothing: break;
   }
-  const career::ChanceBonus chances = career::chancesOfClass(classWord, places, retried);
   const Site firstSite = classWord == 2 ? 0x26CA5C : classWord == 4 ? 0x26CA78 : classWord == 5 ? 0x26CA94 : 0x26C9D8;
-  race::takePoints(kit, firstSite, chances.first);
-  if (chances.has_second) race::takePoints(kit, 0x26CA14, chances.second);
-  career::advanceProgress(record);
+  race::takePoints(kit, firstSite, plan.chances.first);
+  if (plan.chances.has_second) race::takePoints(kit, 0x26CA14, plan.chances.second);
 }
 
 // State 0xB, sub 0: the fade in; at its end the round's records (class 0 keeps them by round, the other classes by the course's kind: the course and 7 for a reverse run).
@@ -139,7 +132,7 @@ void listFadeIn(MenuKit& kit, Words& w, const Round& r) {
     w.counter = 0x14;
     w.sub = 1;
     const bool byRound = r.classWord == 0;
-    career::LapAndTotal& best = byRound ? kit.record().gp_round_best[static_cast<std::size_t>(r.round)] : kit.record().gp_course_best[static_cast<std::size_t>(racef.direction * 7 + racef.course) % career::kCourseKinds];
+    career::LapAndTotal& best = byRound ? kit.record().gp_round_best[static_cast<std::size_t>(r.round)] : kit.record().gp_course_best[static_cast<std::size_t>(career::course_kind(racef.course, racef.direction)) % career::kCourseKinds];
     if (static_cast<std::int32_t>(racef.raceTime) < static_cast<std::int32_t>(best.best_total)) best.best_total = racef.raceTime;
     race::helper(kit, byRound ? 0x26C220 : 0x26C284, 0x27FC88, {});
     if (bestLap(racef) < static_cast<std::int32_t>(best.best_lap)) {
@@ -176,7 +169,7 @@ int listNextOrRetry(MenuKit& kit, Words& w, const Round& r) {
   w.state = static_cast<std::uint32_t>(-3);
   runner::setPrefixHalf(kit, 0x1E2D14E, static_cast<std::uint32_t>(r.round + 1));
   w.sub = 0;
-  return kResultNext;
+  return kResultNextRound;
 }
 
 // The kind the event log's awards 9 and 10 carry: 0 the first class, 1 the others, 2 the last (class 5).
@@ -282,8 +275,7 @@ int stepLeave(MenuKit& kit, Words& w, std::int32_t classWord) {
     } else {
       const std::int32_t kind = leaveKind(classWord);
       const std::int32_t combined = kit.record().difficulty * 5 + classWord;
-      race::helper(kit, 0x26CCE4, 0x251240, {9, static_cast<std::uint32_t>(kind), static_cast<std::uint32_t>(combined), 0});
-      career::raise_award(kit.record(), 9, kind, combined, 0);
+      race::raiseAward(kit, 0x26CCE4, 9, kind, combined, 0);
       result = kResultLeave;
       w.state = kStateRoundsDone;
       kit.word(blockIndex(0x1E30870)) = 1;

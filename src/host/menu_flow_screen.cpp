@@ -7,12 +7,17 @@
 #include <utility>
 
 #include "career/rules/options.h"
+#include "core/race_mode.h"
 #include "host/menu_live_pads.h"
 #include "host/menu_pad_words.h"
 #include "host/menu_sound.h"
 #include "host/record_sound_steps.h"
+#include "ui/loading/loading_look.h"
 #include "ui/menu/kit/menu_pads.h"
+#include "ui/menu/screens/vs_entry/vs_entry.h"
 #include "ui/menu/machine/menu_screen.h"
+#include "ui/menu/screens/music_player/music_player.h"
+#include "ui/menu/screens/music_room/music_room.h"
 #include "ui/menu/screens/runner_grand_prix/runner_grand_prix.h"
 #include "ui/menu/screens/select_course/select_course.h"
 namespace kamata::host {
@@ -61,6 +66,11 @@ void overlayText(view::MenuCallFrame& frame, int x, int y, const std::string& te
 MenuFlowScreen::MenuFlowScreen(Parts parts) : parts_(std::move(parts)), state_(std::make_unique<ui::menu::MenuState>()), record_(parts_.record), quiet_(parts_.quiet) {
   services_.quiet(parts_.quiet);
   services_.useSound(parts_.sound);
+  services_.useHeapMark(parts_.heapMark);
+  if (parts_.demos != nullptr) {   // the music player's preview is the attract's source's
+    preview_.emplace(*parts_.demos, parts_.sound);
+    services_.useRaceLoad([this] { return pollPreview(); });
+  }
   // K8: `--screen` naming one of the ending's handlers (an attract-list screen, not the dispatcher's) leaves the menus for the ending at their first tick, as the Grand Prix runner does when the career is complete.
   if (ui::menu::isEndingScreen(parts_.screen)) {
     endingFirst_ = true;
@@ -124,10 +134,12 @@ flow::ScreenStatus MenuFlowScreen::step(const flow::ScreenInput& input, flow::Sc
   // race, the ending or a failed load they go on where they were.
   const bool entry = !started_ || context.tick != lastTick_ + 1;
   lastTick_ = context.tick;
+  loadingShown_ = false;   // (a step that returns early shows the menus' layer, never a stale loading frame)
   if (entry) {
     const bool fromRace = started_ && (context.entered == flow::ScreenExit::Finished || context.entered == flow::ScreenExit::RoundFinished || context.entered == flow::ScreenExit::Left ||
                                        context.entered == flow::ScreenExit::Restart || context.entered == flow::ScreenExit::Replay);
     afterRace_ = fromRace;
+    if (context.entered == flow::ScreenExit::MusicPlayer) endMusicPlayer();
     if (!started_ || context.entered == flow::ScreenExit::Menus) {
       reset();
       started_ = true;
@@ -168,7 +180,8 @@ flow::ScreenStatus MenuFlowScreen::step(const flow::ScreenInput& input, flow::Sc
     services_.bind(&context.random);
     services_.startTick();
     parts_.tables.bindPool(&frame_.textPool);
-    ui::menu::MenuContext menu{frame_, services_, parts_.tables.kit(), calls_, record_, parts_.store, &livePads_};
+    // The one career file is the card in both ports (`storePort1`: the VS players' load of player 2 reads port 1).
+    ui::menu::MenuContext menu{frame_, services_, parts_.tables.kit(), calls_, record_, parts_.store, &livePads_, parts_.store};
     const std::uint32_t frameScreen = state_->block[ui::menu::word::kGroup] << 16 | state_->block[ui::menu::word::kScreen];   // the screen this tick's frame is of: the step may enter another
     const bool firstTick = state_->block[ui::menu::word::kGroup] == kMenusFirstTickGroup;
     std::optional<career::Record> held;   // the career before the first tick's rebuild: `--save`'s at the run's start, the session's (a race's odometer, a sound page's levels, a save) on a later first tick
@@ -202,7 +215,21 @@ flow::ScreenStatus MenuFlowScreen::step(const flow::ScreenInput& input, flow::Sc
     parts_.sound->bind(nullptr);
   }
   makeOverlay();
+  showLoading();
   return status;
+}
+
+void MenuFlowScreen::showLoading() {
+  if (parts_.loading == nullptr) return;
+  for (const view::MenuCall& c : frame_.calls) {
+    const std::optional<std::uint32_t> counter = view::loading_draw::counterOf(c);
+    if (!counter) continue;
+    loadingFrame_ = view::LoadingFrame{};
+    loadingFrame_.tick = *counter > 0 ? *counter - 1 : 0;   // the counter is 1 on the wait's first tick
+    ui::fillLoadingPicture(loadingFrame_, *parts_.loading, *counter);
+    loadingShown_ = true;
+    break;   // (a screen draws it once a tick)
+  }
 }
 
 flow::ScreenStatus MenuFlowScreen::finish(const ui::menu::MenuResult& result) {
@@ -219,8 +246,12 @@ flow::ScreenStatus MenuFlowScreen::finish(const ui::menu::MenuResult& result) {
       const MenuRaceChoice choice{result.payload[ui::menu::race_start::kCourse], result.payload[ui::menu::race_start::kTimeOfDay], result.payload[ui::menu::race_start::kClass],
                                   result.payload[ui::menu::race_start::kRound],  result.payload[ui::menu::race_start::kLaps],      result.payload[ui::menu::race_start::kReverse],
                                   result.payload[ui::menu::race_start::kCar],    result.payload[ui::menu::race_start::kPoints],
-                                  static_cast<std::int32_t>(result.payload[ui::menu::race_start::kTrack]), result.payload[ui::menu::race_start::kMode]};
-      auto start = raceStartOfMenus(choice, record_, parts_.tables.exe().carRows);
+                                  static_cast<std::int32_t>(result.payload[ui::menu::race_start::kTrack]), result.payload[ui::menu::race_start::kMode],
+                                  result.payload[ui::menu::race_start::kVariant]};
+      // The VS menu's race (mode 6) is the VS machine's pool, not the runner's words: the rules and both players' cars (D2009).
+      auto start = choice.mode == core::word(core::RaceMode::TwoPlayers)
+                       ? raceStartOfVs(ui::menu::vsRaceChoice(*state_, parts_.tables.exe().carRows), record_, choice.track)
+                       : raceStartOfMenus(choice, record_, parts_.tables.exe().carRows);
       if (!start.ok()) {   // a choice no race can have: said on the overlay and the log, and the main menu again, as an unported screen (the runner would ask for the same race every tick; the run never fails for a menu)
         refuseRace(start.error);
         return flow::ScreenStatus::Running;
@@ -248,6 +279,18 @@ flow::ScreenStatus MenuFlowScreen::finish(const ui::menu::MenuResult& result) {
       if (result.code == ui::menu::kMenuExitEnding) {
         exit_ = flow::ScreenExit::Ending;
         return flow::ScreenStatus::Done;
+      }
+      if (result.code == ui::menu::kMenuExitMusicPlayer && preview_ && preview_->ready()) {   // the options' MUSIC PLAYER: its preview is in place, the flow's player follows
+        exit_ = flow::ScreenExit::MusicPlayer;
+        return flow::ScreenStatus::Done;
+      }
+      if (result.code == ui::menu::kMenuExitMusicPlayer) {   // with no player to run: the menus go on into the options' loading state, where the game returns from it
+        if (preview_) {   // a preview that failed: dropped (and the music's level given back), so the next hand-off tries again
+          endMusicPlayer();
+          return flow::ScreenStatus::Running;
+        }
+        if (exitCodesSeen_.insert(result.code).second) note("the music player is not running in this run; back to the options menu");
+        return flow::ScreenStatus::Running;
       }
       if (exitCodesSeen_.insert(result.code).second) note("the menus' exit code " + std::to_string(result.code) + " is not one the host knows; the menus go on");
       return flow::ScreenStatus::Running;
@@ -286,6 +329,7 @@ void MenuFlowScreen::writeInputs() {
   o[out::kLayoutGarage] = layoutHandle(kSectionGarage);
   o[out::kLayoutRecords] = layoutHandle(kSectionRecords);
   o[out::kLayoutFactory] = layoutHandle(kSectionFactory);
+  o[out::kLayoutVs] = layoutHandle(kSectionVs);
   o[out::kGameRngSeed] = static_cast<std::uint32_t>(ticks_ * 0x4B0000u + ((ticks_ * 2654435761u) >> 12));   // a counter that moves a tick's worth of cycles a tick and is not a multiple of 65536 (D1422)
   o[out::kTurntableFrames] = turntableFrames();
 }
@@ -374,7 +418,7 @@ ui::menu::MenuResult MenuFlowScreen::runScreenTick(std::size_t row, const std::a
   services_.bind(&context.random);
   services_.startTick();
   parts_.tables.bindPool(&frame_.textPool);
-  ui::menu::MenuContext menu{frame_, services_, parts_.tables.kit(), calls_, record_, parts_.store, &livePads_};
+  ui::menu::MenuContext menu{frame_, services_, parts_.tables.kit(), calls_, record_, parts_.store, &livePads_, parts_.store};   // the one career file in both card ports
   ui::menu::MenuKit kit(*state_, menuPads, menu);
   const ui::menu::MenuResult result = ui::menu::screenRegistry()[row].step(kit, row);
   parts_.tables.bindPool(nullptr);
@@ -397,12 +441,54 @@ ui::menu::MenuResult MenuFlowScreen::stepRaceSide(std::size_t row, const std::ar
     state_->outside[out::kRaceTouch] = 0;
     state_->outside[out::kRaceLetters] = kLettersHandle;
     state_->race = race;
+    if (raceMode != static_cast<std::uint32_t>(core::word(core::RaceMode::Demo))) previewGroup_ = race.course;   // the hub's course group is the last race's (the music player's preview takes it)
     if (parts_.textBank != nullptr) parts_.textBank->useRace(raceMode);   // K8 R7: the race's loader installed the mode's text file as the layout block (`0x25AA78` state 7)
   });
 }
 
 ui::menu::MenuResult MenuFlowScreen::stepHandler(std::size_t row, const std::array<flow::PadWords, 2>& pads, std::uint32_t handler, flow::ScreenContext& context) {
   return runScreenTick(row, pads, context, parts_.sound, [&] { state_->outside[ui::menu::outside_word::kFlowHandler] = handler; });
+}
+
+ui::menu::MenuResult MenuFlowScreen::stepMusicRoom(std::size_t row, const std::array<flow::PadWords, 2>& pads, bool soundEnd, flow::ScreenContext& context) {
+  return runScreenTick(row, pads, context, parts_.sound, [&] {
+    state_->outside[ui::menu::outside_word::kFlowHandler] = kMusicPlayerHandler;
+    if (soundEnd && parts_.sound != nullptr) parts_.sound->musicStop();   // `0x219070` at the fade's count 10, before the player's call (`0x29A4E0` ends a race sound the preview does not have)
+  });
+}
+
+// The hand-off's poll (screen 0B state 3, `0x217678`): what is loaded is what the hub's words the page wrote say (its pool words: the mode `0x1DBFCE0` and class `0x1DBFCEC`, 8 and 1 for the player's preview,
+// the only load this loader makes) at the time of day `0x1DBFCFC`.
+std::int32_t MenuFlowScreen::pollPreview() {
+  namespace player = ui::menu::music_player;
+  const int pickerRow = ui::menu::findScreenByName("music_player");
+  const int roomRow = ui::menu::findScreenByName("music_room");
+  if (pickerRow < 0 || roomRow < 0) return 1;
+  const auto& hub = state_->screen[static_cast<std::size_t>(pickerRow)];
+  // Defensive until the hub record is shared (D1777): today only screen 0B's state 1 writes these words, so this cannot fail.
+  if (core::raceModeOfWord(static_cast<std::int32_t>(hub[player::kHubMode])) != core::RaceMode::Demo || hub[player::kHubClass] != player::kPreviewClass) {
+    if (!previewNoted_) note("the race loader was asked for mode " + std::to_string(hub[player::kHubMode]) + " class " + std::to_string(hub[player::kHubClass]) + ", not the music player's preview; back to the options menu");
+    previewNoted_ = true;
+    return 1;
+  }
+  const std::uint32_t timeOfDay = hub[player::kTimeOfDay];
+  switch (preview_->poll(static_cast<std::int32_t>(previewGroup_), static_cast<std::int32_t>(timeOfDay))) {
+    case MusicPlayerPreview::Poll::Busy: return 0;
+    case MusicPlayerPreview::Poll::Failed:
+      if (!previewNoted_) note(preview_->failure() + "; back to the options menu");
+      previewNoted_ = true;
+      return 1;
+    case MusicPlayerPreview::Poll::Ready: break;
+  }
+  const ui::menu::kit::ext::exe::ExeReader* image = parts_.tables.exe().image;
+  if (image != nullptr) ui::menu::music_room::prepareVisit(*state_, static_cast<std::size_t>(roomRow), *image);   // 0x2A4858's reset of the player's words (with no reader the player's step is unported)
+  return 1;
+}
+
+void MenuFlowScreen::endMusicPlayer() {
+  if (preview_) preview_->end();
+  previewNoted_ = false;
+  services_.reloadMenusAfterEnding();   // the options' state -1 polls `0x24C838` 93 times, as after the ending [observed: k8-w3-c1 4892 to 4990]
 }
 
 // A race the menus chose that the host cannot make (`raceStartOfMenus` refused it): the line on the overlay for three seconds and once in the log, and the main menu again (playtest 3: the runner stayed at its race

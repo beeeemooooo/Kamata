@@ -7,7 +7,8 @@ rem   changed        (default) the quick tier plus the data tests of the areas t
 rem                  and the working tree), no gate tests
 rem   quick          the quick tier only (unit tests and source checks): seconds, between edits
 rem   area:a+b       (or "area:a,b", quoted: cmd splits at a comma) the quick tier plus the data tests of those areas (assets load sim sound ui render rhi host tools)
-rem   full           every test the preset runs: once per pull request, on the final tree
+rem   pr             every test the preset runs but the gate tier (and, under ASan, asan-gate): once per pull request, on the final tree
+rem   full           every test the preset runs: a gate's or release's check (release_check.ps1 -Gate)
 rem   build          configure and build, no tests
 rem Extra ctest arguments: a third argument or the variable KAMATA_CTEST_ARGS, for example "-LE gpu" while the GPU is in use.
 rem The selection is made, and ctest started, by scripts\select_tests.py: no "|" of a label regex goes through this shell.

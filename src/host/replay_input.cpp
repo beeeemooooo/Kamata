@@ -17,6 +17,7 @@ core::Outcome<PadDriverReplay> openPadDriverReplay(std::span<const std::uint8_t>
     return Result::failure("replay: a tick's own record of " + std::to_string(h.tick_record_size) + " bytes is not the pad driver's (none, " + std::to_string(kPauseChoiceBytes) + ": the pause menu's choice, or " + std::to_string(kPauseAndStepsBytes) + ": the choice and the volume steps)");
   if (h.tick_record_size == kPauseAndStepsBytes && h.version < core::kReplayVersionSteps) return Result::failure("replay: a tick record with volume steps is version 4's, the file says version " + std::to_string(h.version));
   if (h.race_start.size() == 4u * kRaceStartWordsWithSteps && h.version < core::kReplayVersionSteps) return Result::failure("replay: a start block with volume steps is version 4's, the file says version " + std::to_string(h.version));
+  if (h.race_start.size() == 4u * kRaceStartWordsWithCamera && h.version < core::kReplayVersionCamera) return Result::failure("replay: a start block with camera options is version 5's, the file says version " + std::to_string(h.version));
   if (h.record_size != sim::kPadSampleBytes || h.port_count != sim::kPadCount) return Result::failure("replay: the records are not the pad driver's (" + std::to_string(h.port_count) + " ports of " + std::to_string(h.record_size) + " bytes)");
   auto start = decodeRaceStart(h.race_start);
   if (!start.ok()) return Result::failure(start.error);

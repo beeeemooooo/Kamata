@@ -20,9 +20,12 @@ struct ClipPlace {
 
 // The archive entries a race wants in memory: sound banks (decoded to samples) and clips, in the order of the race's table (`SoundData::clips`: clip `n` is the key `streamKeyOfClip(n)`). The music streams are
 // not here: any stream entry can start at any time and is read from the disc as it plays (2026-12-04, `MixerStreams`).
+// `clipPackage`: the archive entry whose ranges the package clips' keys name (the menus' sound: the music player's DJ package), `kNoClipPackage` for a race.
+inline constexpr std::uint32_t kNoClipPackage = 0xFFFFFFFFu;
 struct SoundWants {
   std::vector<std::uint32_t> banks;
   std::vector<ClipPlace> clips;
+  std::uint32_t clipPackage = kNoClipPackage;
 };
 
 // The banks of every group in use (a group whose sample names a bank other than the archive's first entry; the unused records are zero), each once, in order; the clips in the order of `data.clips`.

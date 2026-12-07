@@ -34,4 +34,17 @@ ChanceBonus chancesOfClass(int grand_prix_class, const RoundPlaces& places, bool
 // The progress moves on (`gp_progress`), and `gp_milestones` with it the first time and at the last class of the hardest difficulty.
 void advanceProgress(Record& record);
 
+// The whole block as a plan (D1947 4): the career is changed in the game's order and the plan says what the screen replays around it, the awards and the chances helpers in their places.
+// `difficulty` is the one before the progress moved on; `opens` is what the class gave when it was the career's progress (`progress_class`), `chances` follows it.
+enum class ClassOpens { Nothing, FirstClass, Middle, Fourth };
+struct ClassClearPlan {
+  int grand_prix_class = 0;
+  int difficulty = 0;
+  NewCar new_car = NewCar::None;
+  bool progress_class = false;
+  ClassOpens opens = ClassOpens::Nothing;
+  ChanceBonus chances;
+};
+ClassClearPlan clearClass(Record& record, int grand_prix_class, const RoundPlaces& places, bool retried);
+
 }  // namespace kamata::career

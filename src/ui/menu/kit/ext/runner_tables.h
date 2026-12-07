@@ -11,4 +11,8 @@ std::uint32_t tableWord(MenuKit& kit, std::uint32_t address);
 std::int32_t tableHalf(MenuKit& kit, std::uint32_t address);   // signed, as the game's `lh`
 float tableReal(MenuKit& kit, std::uint32_t address);
 
+// The Grand Prix's tables (D1949 8, one home for the runner, the car select and the class and round list): the course of (class row, round), its time of day (four words a class row, class rows of 0x10 bytes),
+// and the class's laps (a word a class). The class row is the class, except past the fourth milestone where the classes 1 to 3 share row 6 (`runner_grand_prix.cpp`).
+inline constexpr std::uint32_t kCourseByRound = 0x305368, kTimeByRound = 0x3053D8, kLapsByClass = 0x305518;
+
 }  // namespace kamata::ui::menu::kit::ext::runner

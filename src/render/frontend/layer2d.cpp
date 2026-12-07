@@ -21,12 +21,14 @@ std::uint64_t mixRgba(std::uint64_t h, const Rgba& colour) {
 
 static_assert(sizeof(Quad2d) == 68);
 std::uint64_t mixQuad(std::uint64_t h, const Quad2d& quad) {
-  const auto& [x, y, width, height, u0, v0, u1, v1, angle, pivotX, pivotY, texture, colour, blend, filter] = quad;
+  const auto& [x, y, width, height, u0, v0, u1, v1, angle, pivotX, pivotY, texture, colour, blend, filter, alphaTest, alphaRef] = quad;
   h = mixValue(mixValue(mixValue(mixValue(h, x), y), width), height);
   h = mixValue(mixValue(mixValue(mixValue(h, u0), v0), u1), v1);
   h = mixValue(mixValue(mixValue(h, angle), pivotX), pivotY);
   h = mixValue(h, texture);
-  return mixValue(mixValue(mixRgba(h, colour), blend), filter);
+  h = mixValue(mixValue(mixRgba(h, colour), blend), filter);
+  if (alphaTest != AlphaTest2d::Off) h = mixValue(mixValue(h, alphaTest), alphaRef);   // version 7: a quad without the test hashes as it did
+  return h;
 }
 
 static_assert(sizeof(Triangle2d) == 108);

@@ -10,7 +10,6 @@ inline constexpr std::uint32_t kStateList = 0xB, kStateName = 0xC, kStateChoice 
 // The handler's globals the page reads too: the places the run took in the total and the lap table (-1 for none), and the leave word (2 for YES at the confirm, 0 for NO).
 inline constexpr std::uint32_t kPlaceWordTotal = 0x1E30854, kPlaceWordLap = 0x1E30858, kLeaveWord = 0x1E30870;
 
-inline std::int32_t asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
 
 // What the handler and the page ask of the run: the class word (`0x1E2D14C`, the Time Attack class block), the course kind (course + 7 * direction) and whether all three laps were run (the lap word is 4).
 struct Run {

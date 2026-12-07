@@ -186,6 +186,19 @@ const std::string& Window::setFullScreenMode(FullScreenMode mode) {
   return report;
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> Window::fullScreenSizes() const {
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> sizes;
+  int count = 0;
+  SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(impl_->window), &count);
+  if (modes == nullptr) return sizes;
+  for (int i = 0; i < count; ++i) {
+    const std::pair<std::uint32_t, std::uint32_t> size{static_cast<std::uint32_t>(modes[i]->w), static_cast<std::uint32_t>(modes[i]->h)};
+    if (std::find(sizes.begin(), sizes.end(), size) == sizes.end()) sizes.push_back(size);   // one entry a size: the modes differ by rate and density too
+  }
+  SDL_free(modes);
+  return sizes;
+}
+
 void* Window::nativeHandle() const { return SDL_GetPointerProperty(SDL_GetWindowProperties(impl_->window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr); }
 
 // Opens the gamepads in the free places: `added` (a device that was just plugged in) first, then the others still plugged in that no place holds. A place is the first or the second player's.
@@ -309,6 +322,15 @@ std::optional<OverlayKey> overlayKeyOfButton(const SDL_Event& event) {
   }
 }
 
+// Whether a gamepad event (a button or an axis) comes from `first`, the first player's gamepad; any other event is not a gamepad's and is let through.
+bool firstPadEvent(const SDL_Event& event, SDL_Gamepad* first) {
+  SDL_JoystickID from = 0;
+  if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) from = event.gbutton.which;
+  else if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) from = event.gaxis.which;
+  else return true;
+  return first != nullptr && SDL_GetGamepadID(first) == from;
+}
+
 constexpr int kStickPush = 16384, kStickRelease = 8192;   // half and a quarter of the stick's travel
 
 // A push of the left stick past half its travel is one press of the direction (until it is back under a quarter), so that the menu can be worked with the stick alone (the Steam Deck's).
@@ -332,8 +354,12 @@ bool Window::pump(bool escapeQuits) {
   SDL_Event event;
   while (SDL_PollEvent(&event)) {
     if (const auto key = overlayKeyOfKeyboard(event, impl_->browserOwnsF1)) impl_->overlayKeys.push_back(*key);
-    if (const auto key = overlayKeyOfButton(event)) impl_->overlayKeys.push_back(*key);
-    noteStick(event, impl_->stick, impl_->overlayKeys);
+    // The settings menu is the first player's: only the first place's gamepad works it. A remapper (DS4Windows, Steam) shows one controller as two gamepads, and a press read from both would count twice
+    // (Select opening and closing the menu at once, a direction moving two rows).
+    if (firstPadEvent(event, impl_->pads[0])) {
+      if (const auto key = overlayKeyOfButton(event)) impl_->overlayKeys.push_back(*key);
+      noteStick(event, impl_->stick, impl_->overlayKeys);
+    }
     if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
     if (escapeQuits && event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) running = false;
     // Alt+Enter or F11 switches between full screen and a window; the run follows the new size as it follows a resize (the swap chain and the recorders are made again).
@@ -410,6 +436,7 @@ ControlState Window::controls() const {
   state.confirm = state.start;
   state.escape = keys[SDL_SCANCODE_ESCAPE];
   state.back = state.escape;
+  state.circle = state.escape;   // the music player's exit (the game's Circle); no other screen reads it
   state.l1 = keys[SDL_SCANCODE_Q];   // gear down
   state.r1 = keys[SDL_SCANCODE_E];   // gear up
   state.triangle = keys[SDL_SCANCODE_V];   // the view
@@ -431,7 +458,10 @@ ControlState Window::controls() const {
   second.l1 = keys[SDL_SCANCODE_U];
   second.r1 = keys[SDL_SCANCODE_O];
   second.lookBack = keys[SDL_SCANCODE_N];
-  if (SDL_Gamepad* pad = impl_->pads[1]) applySecondGamepad(readingOf(pad), impl_->padLayout, second);
+  if (SDL_Gamepad* pad = impl_->pads[1]) {
+    second.connected = true;   // the menus see the pad at port 1 while it is plugged in
+    applySecondGamepad(readingOf(pad), impl_->padLayout, second);
+  }
   if (SDL_Gamepad* pad = impl_->pads[0]) applyFirstGamepad(readingOf(pad), impl_->padLayout, state);   // the player's layout (gamepad_mapping.h): by default the game's, L2 and R2 the look back
   return state;
 }

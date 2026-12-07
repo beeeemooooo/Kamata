@@ -54,11 +54,4 @@ void insertTrialRun(Record& record, int place, std::int32_t laps, std::int32_t t
   copy_game_string(record.trial_rank[at].name, record.name_short);
 }
 
-void trimTypedName(Record& record) {
-  auto& name = record.name_short;
-  if (name[kShortNameMax - 1] != ' ') return;
-  name[kShortNameMax - 1] = 0;
-  for (std::size_t i = kShortNameMax - 2; i >= 1 && name[i] == ' '; --i) name[i] = 0;
-}
-
 }  // namespace kamata::career

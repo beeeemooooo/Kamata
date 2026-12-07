@@ -21,12 +21,32 @@ enum class MenuResultKind : std::uint8_t {
 enum MenuExit : std::uint32_t {
   kMenuExitBack = 0,         // the title
   kMenuExitEnding = 1,       // the ending (the handler word 0x60003)
+  kMenuExitMusicPlayer = 2,  // the options' music player (the handler word 0x20000, the demo handler's preview mode): `payload[0]` is the time of day (0 to 2)
 };
+
+// The words of `MenuResult::payload` of the `RaceStart` result a mode runner returns on the tick its state word reaches the game's Now Loading (and on every later tick it is asked to step, which the flow does not do).
+// `code` is 5 (the runners' group).
+namespace race_start {
+inline constexpr std::size_t kCourse = 0;       // 0x1DBFCF8: the course's index (the course letter is 'A' + it)
+inline constexpr std::size_t kTimeOfDay = 1;    // 0x1DBFCFC: 0 day, 1 evening, 2 night
+inline constexpr std::size_t kClass = 2;        // 0x1DBFCEC = the record's class `0x1E2D14A` (the game's "GP level")
+inline constexpr std::size_t kRound = 3;        // the record's round `0x1E2D14E` (the game's "gp_no" is set by the loader from it)
+inline constexpr std::size_t kLaps = 4;         // 0x1DBFD0C: the class's lap count, from the table at 0x305518
+inline constexpr std::size_t kReverse = 5;      // 0x1DBFCF0: 1 when the class is 3 (the course is run backwards)
+inline constexpr std::size_t kCar = 6;          // the record's selected car (`selected_car`), chosen by the car select
+inline constexpr std::size_t kPoints = 7;       // 0x1E2D1E3, the record's `points_to_unlock` (slot offset 0x83), which state 6 copies into 0x1DBFDBC for the race's set-up
+// K8 U6 (additive): what the other runners add. The Grand Prix leaves both at 0.
+inline constexpr std::size_t kMode = 8;      // 0x1DBFCE0: the mode (0 Grand Prix, 1 Duel, 2 Time Attack ... the runner's row)
+inline constexpr std::size_t kVariant = 9;   // the mode's variant: the record's mode half `0x1E2D14C` (Duel: 2 is the royal; Time Attack: the class)
+// Playtest 3 (docs/status/k8/playtest-3-loading.md): the course card's music choice, `0x1DC0040` (the track's index, a signed word: -1 none), which the race's set-up `0x213D58` copies to `0x1DC0B74` (the
+// race's `trackChoice`: stream id 6 + it). The Grand Prix's card writes it; a runner without the card leaves 0.
+inline constexpr std::size_t kTrack = 10;
+}  // namespace race_start
 
 struct MenuResult {
   MenuResultKind kind = MenuResultKind::Stay;
   std::uint32_t code = 0;
-  std::array<std::uint32_t, 11> payload{};   // 11 words: a race start's are `race_start::` (runner_grand_prix.h): the Grand Prix's eight, the mode and its variant (K8 U6), the course card's music (playtest 3)
+  std::array<std::uint32_t, 11> payload{};   // 11 words: a race start's are `race_start::`: the Grand Prix's eight, the mode and its variant (K8 U6), the course card's music (playtest 3)
 };
 
 // One tick of one screen. `row` is the screen's registry row, which names its private pool in `MenuState::screen`.

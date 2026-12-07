@@ -1,1 +1,1 @@
-target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/select_class_round.cpp)
+target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/select_class_round.cpp ${CMAKE_CURRENT_SOURCE_DIR}/select_class_round_common.cpp ${CMAKE_CURRENT_SOURCE_DIR}/class_list.cpp ${CMAKE_CURRENT_SOURCE_DIR}/round_list.cpp ${CMAKE_CURRENT_SOURCE_DIR}/course_roll.cpp)

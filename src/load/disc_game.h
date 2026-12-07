@@ -89,6 +89,9 @@ class DiscGame {
   // The car count of the demo of each course group: the class count (first word) of the class table the demo's line-up reads (0x21A3A8 case 8 makes it the race's car count; the table depends on the group only,
   // `classTableEntry`). Groups 0 to 6 only (the selector's list); group 7 is never picked and holds 0. Fails for a group whose table is missing or whose count is not 10 or 12 (the only counts whose wait was measured, `host::planDemo`).
   core::Outcome<std::array<std::int32_t, sim::kDemoRampGroups>> demoCars();
+  // The car count of the music player's preview of each course group (the demo with class word 1: the class table `0x2F282C`'s entry plus the group plus 0x23, docs/behaviour/menus/music_player_room.md 1).
+  // Groups 0 to 6; a group whose table holds no count is 0 (no preview). Fails when a table cannot be read.
+  core::Outcome<std::array<std::int32_t, sim::kDemoRampGroups>> previewCars();
 
  private:
   DiscGame(std::unique_ptr<assets::GameFiles> files, assets::ExecutableImage image) : files_(std::move(files)), image_(std::move(image)) {}

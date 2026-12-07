@@ -108,6 +108,12 @@ struct CoursePack {
   std::vector<std::uint32_t> flags;
 
   [[nodiscard]] std::size_t nodeCount() const { return nodes.size(); }
+
+  // The class row `0x215E58` points hub +0x394 at: row `row` of the direction's half, read at the address the original computes (section 4 + direction * 0x1B0 +
+  // row * 16) with no bound, as the original reads it. A row number of `kCourseClassRows` or more therefore reads on into the next half (the forwards run's rows
+  // 27 and up are the other direction's rows 0 and up) and, past the second half, into the first bytes of section 5, the draw packet, which follows section 4 in
+  // the original's heap (docs/formats/COURSE.md 6). Fails for a negative row, a direction that is not 0 or 1, and an address past section 5.
+  [[nodiscard]] core::Outcome<CourseClassRow> classRowAt(std::size_t direction, std::int32_t row) const;
 };
 
 // The eight sections of a pack as byte ranges of it, cut by the pack's own header (a count of 8, nine offsets and two zero words). The spans

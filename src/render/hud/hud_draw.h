@@ -14,8 +14,8 @@
 
 namespace kamata::render::hud {
 
-// A colour the original names: a word of its colour table (`0x258048(index)`) or an immediate word. The table is built at run time by code this program does not port
-// yet; the second stage resolves a table index to a designed colour (ours, hud.md 7).
+// A colour the original names: a word of its colour table (`0x258048(index)`) or an immediate word. The second stage resolves a table index to the word of the art's colour table
+// (`HudArt::colours`, archive entry 510) for the ids it reads, and to a designed colour (ours, hud.md 7) for the rest.
 struct ColourRef {
   bool fromTable = false;
   std::uint32_t value = 0;   // the table index, or the immediate word (alpha in the top byte, 0x80 opaque)

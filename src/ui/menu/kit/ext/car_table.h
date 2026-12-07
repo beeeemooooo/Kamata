@@ -12,6 +12,8 @@
 namespace kamata::ui::menu::kit::ext::car_table {
 
 inline constexpr std::uint32_t kTable = 0x304A48, kRowBytes = 12, kNames = 0x304B90, kNameBytes = 0x18;
+// The second table `0x304D89`, 0x2E bytes a row: the class's text at +0, its name kind +0xA, its class +0xB, ... and the three ratings (signed bytes: acceleration, speed, handling) at +0x29.
+inline constexpr std::uint32_t kSpecTable = 0x304D89, kSpecRowBytes = 0x2E, kSpecRatings = 0x29;
 inline constexpr int kListedRows = 0x12;   // the rows the garage's car view and the factory's car page list (the specials after them are not listed)
 // A row's halfwords (`ExeTables::carRows`): 0 the model, 1 the engine, 2 the team (its voice bank).
 inline constexpr std::size_t kModelColumn = 0, kEngineColumn = 1, kTeamColumn = 2;

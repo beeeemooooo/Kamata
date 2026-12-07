@@ -21,13 +21,15 @@ namespace kamata::host {
 
 // The game's button bits the menus read (docs/behaviour/menus.md 2 and sim/pad_input.h): the four directions, Start, Cross (the decision) and Triangle (the cancel).
 inline constexpr std::uint16_t kMenuSquare = 0x0080;   // the pause's sound page (edit mode)
+inline constexpr std::uint16_t kMenuCircle = 0x0020;   // the music player's exit (no other screen reads it)
 inline constexpr std::uint16_t kMenuUp = 0x1000, kMenuRight = 0x2000, kMenuDown = 0x4000, kMenuLeft = 0x8000, kMenuStart = 0x0800, kMenuCross = 0x0040, kMenuTriangle = 0x0010;
 
 namespace menu_pad_detail {
 
-inline std::uint16_t buttonsOf(bool up, bool down, bool left, bool right, bool start, bool confirm, bool back, bool square = false) {
+inline std::uint16_t buttonsOf(bool up, bool down, bool left, bool right, bool start, bool confirm, bool back, bool square = false, bool circle = false) {
   std::uint16_t buttons = 0;
   if (square) buttons |= kMenuSquare;
+  if (circle) buttons |= kMenuCircle;
   if (up) buttons |= kMenuUp;
   if (down) buttons |= kMenuDown;
   if (left) buttons |= kMenuLeft;
@@ -65,15 +67,16 @@ inline sim::PadSample menuSampleOf(const ControlState& controls, bool withSquare
   sim::PadSample pad;
   pad.present = true;
   pad.type = controls.gamepad ? kMenuAnalogPadType : 0;
-  pad.buttons = menu_pad_detail::buttonsOf(controls.up, controls.down, controls.left, controls.right, controls.start, controls.confirm, controls.back, withSquare && controls.square);
+  pad.buttons = menu_pad_detail::buttonsOf(controls.up, controls.down, controls.left, controls.right, controls.start, controls.confirm, controls.back, withSquare && controls.square, controls.circle);
   return pad;
 }
 
-// The second player's, when someone is at the second port (a key or button of `second` is down): a digital pad at port 1; otherwise the port is empty.
+// The second player's, when someone is at the second port (a second gamepad is plugged in, or a key or button of `second` is down): a digital pad at port 1; otherwise the port is empty (as the reference machine's
+// records have it in every walk but the VS menu's).
 inline sim::PadSample menuSecondSampleOf(const SecondPad& second) {
   sim::PadSample pad;
   const bool any = second.left || second.right || second.up || second.down || second.start || second.confirm || second.back;
-  if (!any) return pad;
+  if (!any && !second.connected) return pad;
   pad.present = true;
   pad.buttons = menu_pad_detail::buttonsOf(second.up, second.down, second.left, second.right, second.start, second.confirm, second.back);
   return pad;

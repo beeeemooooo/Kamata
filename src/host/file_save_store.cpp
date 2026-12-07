@@ -1,5 +1,6 @@
 #include "host/file_save_store.h"
 
+#include <cstdio>
 #include <filesystem>
 
 #include "career/icon_set.h"
@@ -65,6 +66,24 @@ core::Status FileSaveStore::save(std::size_t slot, const career::Record& record)
 std::uint8_t FileSaveStore::iconSetFlag() const {
   const Current c = read();
   return c.unreadable ? 0 : c.careers.icon_set_flag;
+}
+
+bool FileSaveStore::hasFolder() const {
+  const Current c = read();
+  return c.unreadable || c.present;
+}
+
+core::Status FileSaveStore::createFolder() {
+  const Current current = read();
+  core::Status made = core::done();
+  if (current.unreadable) made = core::failed("the career file cannot be read, so the folder is not made: " + current.reason);
+  else if (!current.present) made = write(current, Careers{});
+  // The menu goes on as if the card had made the folder (the game's failure message is not ported, D2040): the log says why the career file is not there.
+  if (!made.ok() && !saidFolderRefused_) {
+    saidFolderRefused_ = true;
+    std::fprintf(stderr, "career: the empty folder is not kept (%s); the memory card's menu goes on without it\n", made.error.c_str());
+  }
+  return made;
 }
 
 core::Status FileSaveStore::replaceAll(const Careers& careers) {

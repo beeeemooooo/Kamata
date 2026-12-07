@@ -1,6 +1,9 @@
 #include "ui/menu/kit/ext/draw_primitives.h"
 
 #include <cstring>
+#include <string>
+
+#include "ui/menu/kit/text_ref.h"
 
 namespace kamata::ui::menu {
 
@@ -43,6 +46,16 @@ void timeFormat(MenuKit& kit, Site site, std::int32_t milliseconds) {
 void hintSet(MenuKit& kit, Site site, int set) {
   kit.append(MenuPrimitive::HintSet, site, {asWord(set)});
   kit.state().kit.strip.wanted = asWord(set);
+}
+
+void labelWithDigit(MenuKit& kit, const LabelDigitSites& sites, const LabelDigitData& data, int colour, char digit) {
+  constexpr std::uint32_t kBackMode = 0xB300, kFrontMode = 0xB600;
+  constexpr float kBackX = 511.0f, kBackY = 218.0f, kFrontY = 223.0f;
+  kit.text(sites.text, 2, 0x1C0, 0x7D, exeText(data.label), kit.colour(sites.colour, colour));
+  const float scale = kit.exeReal(data.scale);
+  const std::uint32_t text = runtimeText(kit.context().frame, std::string(1, digit));
+  letters3d(kit, sites.back, text, kBackMode, kBackX, kBackY, scale);
+  letters3d(kit, sites.front, text, kFrontMode, kit.exeReal(data.frontX), kFrontY, scale);
 }
 
 }  // namespace kamata::ui::menu

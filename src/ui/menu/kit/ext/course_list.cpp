@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "ui/menu/kit/ext/course_pictures.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/race_helpers.h"
 #include "ui/menu/kit/ext/runner_draw.h"
@@ -28,8 +29,8 @@ constexpr std::uint32_t kCourseSlots = 0x1E30798;   // the course file's texture
 constexpr std::uint32_t kSubFadeIn = 0, kSubChoose = 1, kSubConfirm = 2, kSubCancel = 3;
 constexpr int kFadeSteps = 0x12;
 
-int asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
-std::uint32_t asWord(int v) { return static_cast<std::uint32_t>(v); }
+using cast::asInt;
+using cast::asWord;
 std::uint32_t bitsOf(float v) {
   std::uint32_t bits;
   std::memcpy(&bits, &v, sizeof bits);
@@ -37,13 +38,7 @@ std::uint32_t bitsOf(float v) {
 }
 
 // The courses the record has unlocked, in order (the game's stack list of 14 words, zero where unused).
-std::array<int, 16> unlocked(MenuKit& kit) {
-  std::array<int, 16> list{};
-  int n = 0;
-  for (int k = 0; k < 14; ++k)
-    if (runner::slotByte(kit, kCourseFlags + static_cast<std::uint32_t>(k)) != 0) list[static_cast<std::size_t>(n++)] = k;
-  return list;
-}
+std::array<int, 16> unlocked(MenuKit& kit) { return unlockedCourses(runner::SlotBytes(kit)); }
 
 void resetSelections(MenuKit& kit) {   // 0x24D368
   kit.word(word::kSelVPrev) = 0;
@@ -81,6 +76,14 @@ constexpr int kBarLeft = 100, kBarEnd = 0x70;
 }  // namespace
 
 // ---- 0x279D10 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+std::array<int, 16> unlockedCourses(const runner::SlotBytes& slot) {
+  std::array<int, 16> list{};
+  int n = 0;
+  for (int k = 0; k < 14; ++k)
+    if (slot.at(kCourseFlags + static_cast<std::uint32_t>(k)) != 0) list[static_cast<std::size_t>(n++)] = k;
+  return list;
+}
+
 void courseListControl(MenuKit& kit, std::uint32_t mode, CourseWords& words) {
   const std::array<int, 16> list = unlocked(kit);
   std::uint32_t& subMode = kit.word(word::kSubMode);
@@ -220,15 +223,15 @@ void drawWindowRow0(const Row& r) {
 // The window's row 1.
 void drawWindowRow1(const Row& r) {
   MenuKit& kit = r.kit;
-  if (r.below) {
-    kit.colourSave(kRow[81], 0, 0xFB);
-    kit.colourFade(kRow[83], 0xFB, r.faded(kRow[82], r.counter - 6, 0xC, 0x7F));
-    const int w = kit.textWidth(kRow[84], 6, r.text);
-    const int grow = r.faded(kRow[85], r.counter, 6, w / 2);
+  if (r.below) {   // the block at 0x276E6C
+    kit.colourSave(kRow[29], 0, 0xFB);
+    kit.colourFade(kRow[31], 0xFB, r.faded(kRow[30], r.counter - 6, 0xC, 0x7F));
+    const int w = kit.textWidth(kRow[32], 6, r.text);
+    const int grow = r.faded(kRow[33], r.counter, 6, w / 2);
     const int y = r.rowY + r.slide + 0x90;
-    r.barAt(kRow[87], kRow[86], kRow[88], kRow[89], 0x53, kBarLeft - grow, y, grow * 2 + 0xC, 0x57, grow + 0x70);
-    kit.colourRestore(kRow[90], 0, 0xFB);
-    kit.textFaded(kRow[92], 6, r.textX, r.rowY + r.slide + 0x94, r.text, 0xFB, static_cast<int>(127.0f - kit.gauge(kRow[91], r.counter - 6, 0xC, 0x7F)));
+    r.barAt(kRow[35], kRow[34], kRow[36], kRow[37], 0x53, kBarLeft - grow, y, grow * 2 + 0xC, 0x57, grow + 0x70);
+    kit.colourRestore(kRow[38], 0, 0xFB);
+    kit.textFaded(kRow[92], 6, r.textX, r.rowY + r.slide + 0x94, r.text, 0xFB, static_cast<int>(127.0f - kit.gauge(kRow[39], r.counter - 6, 0xC, 0x7F)));
   } else {
     drawPlainRow(r);
   }
@@ -278,14 +281,14 @@ void drawWindowRow4(const Row& r) {
 // The window's row 5.
 void drawWindowRow5(const Row& r) {
   MenuKit& kit = r.kit;
-  if (r.below) {
-    kit.colourSave(kRow[29], 0, 0xFB);
-    kit.colourFade(kRow[31], 0xFB, static_cast<int>(127.0f - kit.gauge(kRow[30], r.counter, 0xC, 0x7F)));
-    const int w = kit.textWidth(kRow[32], 6, r.text);
-    const int grow = w / 2 - r.faded(kRow[33], r.counter - 0xC, 6, w / 2);
-    r.barAt(kRow[35], kRow[34], kRow[36], kRow[37], 0x53, kBarLeft - grow, r.slide + 0x100, grow * 2 + 0xC, 0x57, grow + 0x70);
-    kit.colourRestore(kRow[38], 0, 0xFB);
-    kit.textFaded(kRow[92], 6, r.textX, r.slide + 0x104, r.text, 0xFB, r.faded(kRow[39], r.counter - 6, 1, 0x7F));
+  if (r.below) {   // the block at 0x277460
+    kit.colourSave(kRow[81], 0, 0xFB);
+    kit.colourFade(kRow[83], 0xFB, static_cast<int>(127.0f - kit.gauge(kRow[82], r.counter, 0xC, 0x7F)));
+    const int w = kit.textWidth(kRow[84], 6, r.text);
+    const int grow = w / 2 - r.faded(kRow[85], r.counter - 0xC, 6, w / 2);
+    r.barAt(kRow[87], kRow[86], kRow[88], kRow[89], 0x53, kBarLeft - grow, r.slide + 0x100, grow * 2 + 0xC, 0x57, grow + 0x70);
+    kit.colourRestore(kRow[90], 0, 0xFB);
+    kit.textFaded(kRow[92], 6, r.textX, r.slide + 0x104, r.text, 0xFB, r.faded(kRow[91], r.counter - 6, 1, 0x7F));
   } else {
     r.barAt(kRow[94], kRow[93], kRow[95], kRow[96], 0x53, kBarLeft, r.slide + 0x100, 0xC, 0x57, kBarEnd);
   }
@@ -413,6 +416,45 @@ constexpr Site kGlyphA = 0x279AA4, kGlyphFadeMid = 0x279AB0, kGlyphB = 0x279AE0,
 constexpr Site kWashColourA = 0x279B60, kWashColourB = 0x279B6C, kWashLine = 0x279B90, kWashGauge = 0x279BC0, kWashSpriteA = 0x279BF8, kWashSendA = 0x279C48, kWashGaugeB = 0x279C60, kWashSpriteB = 0x279C94, kWashSendB = 0x279CCC;
 constexpr std::uint32_t kSlideX[5] = {0, 0x56, 0xD4, 0x152, 0x1A8};
 
+// One of the five time-of-day glyphs (`id` at `slot`): the chosen one fades in, the one left fades out, the others rest; the glyph's 3D mesh, then its sprite.
+void timeGlyph(MenuKit& kit, int step, std::int64_t id, std::uint32_t slot, int selectedId, int previousId) {
+  kit.colourSave(kGlyphSave, 0, 0xF3);
+  std::uint32_t tint;
+  if (id == selectedId) {
+    kit.colourFade(kGlyphFadeSel, 0xF3, static_cast<int>(96.0f - kit.gauge(kGlyphGaugeSel, step, 0x14, 0x60)));
+    tint = (static_cast<std::uint32_t>(static_cast<int>(kit.gauge(kGlyphGaugeSelB, step, 0x14, 0x60))) << 24) + 0x20808080u;
+  } else if (id == previousId) {
+    kit.colourFade(kGlyphFadePrev, 0xF3, static_cast<int>(kit.gauge(kGlyphGaugePrev, step, 0x14, 0x60)));
+    tint = (static_cast<std::uint32_t>(static_cast<int>(kit.gauge(kGlyphGaugePrevB, step, 0x14, -0x60))) << 24) + 0x80808080u;
+  } else {
+    kit.colourFade(kGlyphFadeIdle, 0xF3, 0x60);
+    tint = 0x20808080u;
+  }
+  const float x = static_cast<float>(kSlideX[slot < 5 ? slot : 0]) + 107.0f;
+  const std::uint32_t paint = kit.state().kit.colours[0xF3];
+  runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphA, {3, 0xB300, bitsOf(x), bitsOf(204.0f), bitsOf(1.0f), paint});
+  kit.colourFade(kGlyphFadeMid, 0xF3, 0x1A);
+  runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphB, {3, 0xB300, bitsOf(x), bitsOf(204.0f), kit.exeWord(0x33373C), kit.state().kit.colours[0xF3]});
+  runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphC, {3, 0xB300, bitsOf(x), bitsOf(204.0f), kit.exeWord(0x333740), kit.state().kit.colours[0xF3]});
+  kit.colourRestore(kGlyphRestore, 0, 0xF3);
+  kit.sprite(kGlyphSprite, static_cast<int>(id) + 0x2C, static_cast<int>(kSlideX[slot < 5 ? slot : 0]) + 0x1C, 0xBF, 0xFFFFFF, 1, tint);
+}
+
+// The wash over the page (a gradient of lines) and the two course pictures fading in and out.
+void timeWash(MenuKit& kit, int step, int selectedId, int previousId) {
+  for (int y = 0; y < 0x1C0; y += 4) {
+    const std::uint32_t a = kit.colour(kWashColourA, 0x80);
+    const std::uint32_t b = kit.colour(kWashColourB, 0x80);
+    gradientLine(kit, kWashLine, 0, y, 0x280, y, a, b, 0xFFFFFF);
+  }
+  int alpha = static_cast<int>(kit.gauge(kWashGauge, step, 0x14, 0x50));
+  kit.sprite(kWashSpriteA, 0x2B, 0, 0, 0xFFFFFF, 1, (static_cast<std::uint32_t>(alpha) << 24) | 0x808080u);
+  race::send(kit, kWashSendA, kCourseSlots + static_cast<std::uint32_t>(selectedId + 0x15) * 4u);
+  alpha = static_cast<int>(80.0f - kit.gauge(kWashGaugeB, step, 0x14, 0x50));
+  kit.sprite(kWashSpriteB, 0x2B, 0, 0, 0xFFFFFF, 1, (static_cast<std::uint32_t>(alpha) << 24) | 0x808080u);
+  race::send(kit, kWashSendB, kCourseSlots + static_cast<std::uint32_t>(previousId + 0x15) * 4u);
+}
+
 }  // namespace
 
 void timeOfDayDraw(MenuKit& kit, const CourseWords& words) {
@@ -461,43 +503,14 @@ void timeOfDayDraw(MenuKit& kit, const CourseWords& words) {
       draw = true;
     }
     if (draw) {
-      kit.colourSave(kGlyphSave, 0, 0xF3);
-      std::uint32_t tint;
-      if (id == selectedId) {
-        kit.colourFade(kGlyphFadeSel, 0xF3, static_cast<int>(96.0f - kit.gauge(kGlyphGaugeSel, step, 0x14, 0x60)));
-        tint = (static_cast<std::uint32_t>(static_cast<int>(kit.gauge(kGlyphGaugeSelB, step, 0x14, 0x60))) << 24) + 0x20808080u;
-      } else if (id == previousId) {
-        kit.colourFade(kGlyphFadePrev, 0xF3, static_cast<int>(kit.gauge(kGlyphGaugePrev, step, 0x14, 0x60)));
-        tint = (static_cast<std::uint32_t>(static_cast<int>(kit.gauge(kGlyphGaugePrevB, step, 0x14, -0x60))) << 24) + 0x80808080u;
-      } else {
-        kit.colourFade(kGlyphFadeIdle, 0xF3, 0x60);
-        tint = 0x20808080u;
-      }
-      const float x = static_cast<float>(kSlideX[slot < 5 ? slot : 0]) + 107.0f;
-      const std::uint32_t paint = kit.state().kit.colours[0xF3];
-      runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphA, {3, 0xB300, bitsOf(x), bitsOf(204.0f), bitsOf(1.0f), paint});
-      kit.colourFade(kGlyphFadeMid, 0xF3, 0x1A);
-      runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphB, {3, 0xB300, bitsOf(x), bitsOf(204.0f), kit.exeWord(0x33373C), kit.state().kit.colours[0xF3]});
-      runner::sceneWords(kit, view::kindOf(view::MenuSceneKind::ClassMesh), kGlyphC, {3, 0xB300, bitsOf(x), bitsOf(204.0f), kit.exeWord(0x333740), kit.state().kit.colours[0xF3]});
-      kit.colourRestore(kGlyphRestore, 0, 0xF3);
-      kit.sprite(kGlyphSprite, static_cast<int>(id) + 0x2C, static_cast<int>(kSlideX[slot < 5 ? slot : 0]) + 0x1C, 0xBF, 0xFFFFFF, 1, tint);
+      timeGlyph(kit, step, id, slot, selectedId, previousId);
       ++u;
     } else if (!skipIncrement) {
       ++u;
     }
     if (u > 4) break;
   }
-  for (int y = 0; y < 0x1C0; y += 4) {
-    const std::uint32_t a = kit.colour(kWashColourA, 0x80);
-    const std::uint32_t b = kit.colour(kWashColourB, 0x80);
-    gradientLine(kit, kWashLine, 0, y, 0x280, y, a, b, 0xFFFFFF);
-  }
-  int alpha = static_cast<int>(kit.gauge(kWashGauge, step, 0x14, 0x50));
-  kit.sprite(kWashSpriteA, 0x2B, 0, 0, 0xFFFFFF, 1, (static_cast<std::uint32_t>(alpha) << 24) | 0x808080u);
-  race::send(kit, kWashSendA, kCourseSlots + static_cast<std::uint32_t>(selectedId + 0x15) * 4u);
-  alpha = static_cast<int>(80.0f - kit.gauge(kWashGaugeB, step, 0x14, 0x50));
-  kit.sprite(kWashSpriteB, 0x2B, 0, 0, 0xFFFFFF, 1, (static_cast<std::uint32_t>(alpha) << 24) | 0x808080u);
-  race::send(kit, kWashSendB, kCourseSlots + static_cast<std::uint32_t>(previousId + 0x15) * 4u);
+  timeWash(kit, step, selectedId, previousId);
 }
 
 }  // namespace kamata::ui::menu::kit::ext::course_list

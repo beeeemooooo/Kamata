@@ -12,6 +12,7 @@
 #include "assets/hud/hud_files.h"
 #include "assets/hud/hud_message.h"
 #include "assets/hud/hud_sheets.h"
+#include "assets/hud/hud_sweep.h"
 #include "assets/hud/hud_font.h"
 #include "assets/hud/map_marker_row.h"
 #include "assets/hud/needle_file.h"
@@ -91,6 +92,33 @@ void testFiles() {
   CHECK(hudFilesOfKind(image, kRelease, 26).value.hasFirstFile());
   const auto bands = readHudRevBands(image, kRelease);
   CHECK(bands.ok() && bands.value[0] == 6000 && bands.value[23] == 6023 && bands.value[24] == 0x1B58 && bands.value[25] == 0x2134);   // the two words the function stores itself
+}
+
+// The kind of a car (`0x21AAB8`): `class * 3 + variant` under class 6, else `class + 12`; every kind of the 27 is drawn.
+void testKindOfCar() {
+  CHECK(hudKindOfCar(0, 0).ok() && hudKindOfCar(0, 0).value == 0);   // the owner's race's car
+  CHECK(hudKindOfCar(0, 2).value == 2 && hudKindOfCar(1, 0).value == 3 && hudKindOfCar(5, 2).value == 17);
+  CHECK(hudKindOfCar(6, 0).value == 18 && hudKindOfCar(6, 1).value == 18 && hudKindOfCar(14, 0).value == kLargestHudKind);   // a special car: the variant is not read
+  CHECK(!hudKindOfCar(0, 3).ok() && !hudKindOfCar(-1, 0).ok() && !hudKindOfCar(0, -1).ok() && !hudKindOfCar(15, 0).ok());
+  CHECK(hudKindOfCar(0, 3).error.find("variant 3") != std::string::npos);
+}
+
+// The palette-sweep gauges (`0x251E78` at `0x25204C`, formats/HUD.md 7): the kinds with a tachometer file, the sprite each takes and the alpha test's reference at the revs.
+void testSweep() {
+  for (std::int32_t kind = 0; kind <= kLargestHudKind; ++kind) CHECK(hasSweepGauge(kind) == !loadsNeedleFile(kind));   // the tachometer-file kinds are the sweep kinds
+  CHECK(!hasSweepGauge(-1) && !hasSweepGauge(kTwoPlayerHudKind) && !hudSweepOf(0, 1000).ok() && !hudSweepOf(20, 1000).ok());
+  const auto sweep = [](std::int32_t kind, std::int32_t revs) { return hudSweepOf(kind, revs).value; };
+  // The sprite of each kind: 0xE1 plus 0 to 5 for kinds 6 to 11, then 6 to 11 for kinds 19 and 22 to 26.
+  const std::int32_t sprites[][2] = {{6, 0}, {7, 1}, {8, 2}, {9, 3}, {10, 4}, {11, 5}, {19, 6}, {22, 7}, {23, 8}, {24, 9}, {25, 10}, {26, 11}};
+  for (const auto& row : sprites) CHECK(sweep(row[0], 0).sprite == kFirstSweepSprite + row[1]);
+  // The three stages of kinds 6 and 7: below 1000 revs `revs / 0x98 + 0x1F`, below 7000 `(revs - 1000) / 0x53 + 0x25`, then `(revs - 7000) / 0x69 + 0x6D` (the integer divisions truncate).
+  CHECK(sweep(6, 0).reference == 0x1F && sweep(6, 999).reference == 0x25 && sweep(6, 1000).reference == 0x25 && sweep(6, 6999).reference == 0x25 + 5999 / 0x53 && sweep(6, 7000).reference == 0x6D && sweep(6, 9000).reference == 0x6D + 2000 / 0x69);
+  CHECK(sweep(8, 2999).reference == 2999 / 0xA2 + 0x1F && sweep(8, 3000).reference == 0x32 && sweep(8, 8000).reference == 0x6D);
+  // The two-stage kinds: the second stage starts where the first ends.
+  CHECK(sweep(9, 6999).reference == 6999 / 0x7D + 0x1B && sweep(9, 7000).reference == 0x54 && sweep(11, 7999).reference == 7999 / 0x7D + 0x13 && sweep(11, 8000).reference == 0x54);
+  CHECK(sweep(19, 9999).reference == 9999 / 0x5E && sweep(19, 10000).reference == 0x6A && sweep(22, 6749).reference == 6749 / 0x3E && sweep(22, 6750).reference == 0x6F);
+  CHECK(sweep(23, 8000).reference == 0x44 && sweep(24, 7000).reference == 0x44 && sweep(26, 8000).reference == 0x44 + 1000 / 0x81 && sweep(25, 8499).reference == 8499 / 0x7D && sweep(25, 8500).reference == 0x44);
+  CHECK(sweep(24, 5000).reference == sweep(26, 5000).reference && sweep(24, 9000).reference == sweep(26, 9000).reference);   // kinds 24 and 26 share their arithmetic
 }
 
 void testSprites() {
@@ -463,6 +491,8 @@ int main() {
   testMapMarkerRows();
   testFont();
   testFiles();
+  testKindOfCar();
+  testSweep();
   testSprites();
   testTexture();
   testPack();

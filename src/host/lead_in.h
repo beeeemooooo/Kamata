@@ -95,8 +95,8 @@ class LeadIn final : public RaceControls {
       input.l1 = controls->l1;
       input.r1 = controls->r1;
     }
-    // The game's menus read the pad's words (K8 H0): the pad driver runs over the controls of the tick while they or the game's results (K8 H4, the same words) are in front.
-    if (flow_.mode() == flow::Mode::Menus || flow_.mode() == flow::Mode::Results) input.pads = menuPads_.step(controls);
+    // The game's menus read the pad's words (K8 H0): the pad driver runs over the controls of the tick while they, the game's results (K8 H4, the same words) or the music player (its row is the menus') are in front.
+    if (flow_.mode() == flow::Mode::Menus || flow_.mode() == flow::Mode::Results || flow_.mode() == flow::Mode::MusicPlayer) input.pads = menuPads_.step(controls);
     flow_.step(input);
   }
 
@@ -108,7 +108,8 @@ class LeadIn final : public RaceControls {
     if (flow_.mode() == flow::Mode::Loading && flow::waitsForPlayersRace(flow_.entered())) return false;   // the wait for a race the player chose (the menus' or a retire): three seconds, not a way out
     const flow::Mode mode = flow_.mode();
     // The Replay uses Escape as the race does: it ends the replay. The menus read it as their cancel (the pad's Triangle, `ControlState::back`), and so does the ending (K8 H0, u0c2.md 3.6).
-    return mode != flow::Mode::Race && mode != flow::Mode::Results && mode != flow::Mode::Replay && mode != flow::Mode::Menus && mode != flow::Mode::Ending;
+    return mode != flow::Mode::Race && mode != flow::Mode::Results && mode != flow::Mode::Replay && mode != flow::Mode::Menus && mode != flow::Mode::Ending &&
+           mode != flow::Mode::MusicPlayer;   // (the music player's pads are the menus')
   }
 
   // At the race's first tick: the library's random state the screens left becomes the race's (but for a race whose sound loader sets it: `RaceSession::handOverLibraryRandom`).

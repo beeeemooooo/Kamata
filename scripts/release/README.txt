@@ -35,11 +35,13 @@ Settings worth knowing (kamata.ini; every key has its own comment there)
 - [display] adapter = Intel   picks a graphics card by name or number; empty, the default, takes the best card that can run Kamata.
 - [graphics] lighting = rt   the experimental ray-traced look: the course lit by the sun, the sky and every street lamp (needs a card with ray queries).
 - [graphics] ray_shadows and ray_reflections = on   the experimental ray-traced sun shadows and reflections.
+- [display] extra_chase_camera = true   adds a farther chase camera to the view button: from the car, chase, far chase (also on the settings menu's Display page).
 
 More
 - kamata.exe --help lists every option; kamata.exe --version says the version.
 - Select on the controller or F1 on the keyboard opens the settings menu anywhere; the game pauses while it is open. It opens by itself on the first start.
 - Alt+Enter or F11 switches between full screen and a window.
+- Two players (VS): the second player uses a second controller, or the keyboard's right half: I J K L to steer and drive, U and O the gears, P is Start, N looks back.
 - Licences of the libraries inside Kamata: THIRD_PARTY_NOTICES.txt.
 
 Licence and source

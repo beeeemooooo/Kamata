@@ -2,6 +2,8 @@
 
 #include "ui/menu/kit/ext/course_type_page.h"
 #include "ui/menu/kit/ext/runner_support.h"
+#include "ui/menu/kit/ext/runner_flow.h"
+#include "ui/menu/machine/race_start.h"
 #include "ui/menu/screens/duel_pairing/duel_pairing.h"
 #include "ui/menu/screens/runner_grand_prix/runner_grand_prix.h"
 #include "ui/menu/screens/select_car/select_car.h"
@@ -18,14 +20,13 @@ namespace {
 constexpr Site kCueHead = 0x282A54, kCueSound = 0x282A64, kLayoutCarDone = 0x282B68;
 constexpr Site kMusicQuery = 0x282CEC, kMusicStart = 0x282CFC, kEnterStatus = 0x282D40, kEnterRecords = 0x282D64;
 
-constexpr std::uint32_t kRunnerGroup = 5;
 constexpr std::uint32_t kModeDuel = 1;
 constexpr std::uint32_t kStateReport = 0xF;   // the results hand back here
 constexpr std::uint32_t kCueSoundId = 0x229;
 constexpr int kCueCounter = 0x1E;
-constexpr std::uint32_t kRoyalMode = 2, kLaps = 3, kLeaveMusicTrack = 4;
+constexpr std::uint32_t kRoyalMode = 2, kLaps = 3;
 constexpr std::uint32_t kPrefixMode = 0x1E2D14C, kPrefixIntro = 0x1E2D144;
-constexpr std::size_t kCueCounterWord = blockIndex(0x1E30858), kLeaveTo = blockIndex(0x1E30870);
+constexpr std::size_t kLeaveTo = blockIndex(0x1E30870);
 constexpr std::uint32_t kCourseTypeCount = 2;
 
 // The runner's own words: which sub-screens it has entered (they keep their state in their own pools, so the runner enters each once).
@@ -36,25 +37,20 @@ struct DuelRunnerPool {
 
 MenuResult raceStart(MenuKit& kit, std::size_t pairingRow) {
   const DuelChoice choice = duelChoice(kit.state(), pairingRow);
-  MenuResult result;
-  result.kind = MenuResultKind::RaceStart;
-  result.code = kRunnerGroup;
-  result.payload[race_start::kCourse] = choice.course;
-  result.payload[race_start::kTimeOfDay] = choice.timeOfDay;
-  result.payload[race_start::kClass] = choice.opponent;
-  result.payload[race_start::kRound] = 0;
-  result.payload[race_start::kLaps] = kLaps;
-  result.payload[race_start::kReverse] = choice.reverse;
-  result.payload[race_start::kCar] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().selected_car));
-  result.payload[race_start::kPoints] = static_cast<std::uint32_t>(static_cast<std::int32_t>(kit.record().points_to_unlock));
-  result.payload[race_start::kMode] = kModeDuel;
-  result.payload[race_start::kVariant] = runner::prefixHalf(kit, kPrefixMode);
-  return result;
+  runner_start::RaceStartWords words;
+  words.course = choice.course;
+  words.timeOfDay = choice.timeOfDay;
+  words.classWord = choice.opponent;
+  words.laps = kLaps;
+  words.reverse = choice.reverse;
+  words.mode = kModeDuel;
+  words.variant = runner::prefixHalf(kit, kPrefixMode);
+  return runner_start::raceStart(kit, words);
 }
 
 // State 0xF: the results hand back here. The loader is done at once (the host keeps the menus' art loaded across the race, D1724); the music goes back to track 4 unless it is playing; the leave is by `0x1E30870`.
 void leaveAfterResults(MenuKit& kit) {
-  if (kit.sound(kMusicQuery, SoundFn::MusicQuery, {}) != static_cast<std::int32_t>(kLeaveMusicTrack)) kit.sound(kMusicStart, SoundFn::MusicStart, {static_cast<std::int32_t>(kLeaveMusicTrack), 0});
+  runner::restoreMenuMusic(kit, kMusicQuery, kMusicStart);
   const std::uint32_t to = kit.word(kLeaveTo);
   if (to == 1) {
     kit.word(word::kPrelude) = kPreludeProfileAndHelp;
@@ -70,6 +66,66 @@ void leaveAfterResults(MenuKit& kit) {
   }
 }
 
+// State 2: the course type page (the Royal mode goes back to the pairing). False when the tick ends here (the hint waits for its text).
+bool stepCourseTypeState(MenuKit& kit) {
+  std::uint32_t& state = kit.word(word::kState);
+  if (runner::prefixHalf(kit, kPrefixMode) == kRoyalMode) {
+    state = 1;
+    return true;
+  }
+  kit::ext::courseTypeControl(kit, kCourseTypeCount);
+  kit::ext::courseTypeDraw(kit, kCourseTypeCount);
+  if (kit.word(word::kSubMode) == 0) {
+    kit.word(word::kTextId) = 9;
+  } else {
+    if (kit.word(word::kCounter) != 0x78 && kit.word(word::kTextId) < 10) return false;
+    kit.word(word::kTextId) = kit.word(word::kSelV) + 10;
+  }
+  return true;
+}
+
+// State 3: the car select, entered once. False when the tick ends here (the select hands up another result).
+bool stepCarState(MenuKit& kit, DuelRunnerPool& pool, std::size_t pairingRow, MenuResult& result) {
+  const std::size_t carRow = static_cast<std::size_t>(findScreenByName("select_car"));
+  result = runner::stepEntered(
+      pool.carEntered,
+      [&] {
+        const DuelChoice choice = duelChoice(kit.state(), pairingRow);
+        SelectCarArgs args;
+        args.mode = kModeDuel;
+        args.course = choice.course;
+        args.reverse = choice.reverse;
+        enterSelectCar(kit, carRow, args);
+      },
+      [&] { return stepSelectCar(kit, carRow); });
+  if (result.kind != MenuResultKind::Stay) return false;
+  if (kit.word(word::kFlag) == 0xB) runner::finishCarSelect(kit, kLayoutCarDone, outside_word::kLayoutDuel);   // the car select hands over: the runner's layout block follows
+  if (kit.word(word::kState) == 2) kit.word(word::kSelV) = 1;   // the car select went back
+  return true;
+}
+
+// State 4: the course select, entered once. False when the tick ends here.
+bool stepCourseState(MenuKit& kit, DuelRunnerPool& pool, std::size_t pairingRow, MenuResult& result) {
+  const std::size_t courseRow = static_cast<std::size_t>(findScreenByName("select_course"));
+  result = runner::stepEntered(
+      pool.cardEntered,
+      [&] {
+        const DuelChoice choice = duelChoice(kit.state(), pairingRow);
+        SelectCourseArgs args;
+        args.skipSite = 0x282B9C;
+        args.mode = kModeDuel;
+        args.course = choice.course;
+        args.timeOfDay = choice.timeOfDay;
+        args.classId = choice.opponent;
+        args.reverse = choice.reverse;
+        enterSelectCourse(kit, courseRow, args);
+      },
+      [&] { return stepSelectCourse(kit, courseRow); });
+  if (result.kind != MenuResultKind::Stay) return false;
+  if (selectCourseFinished(kit.state(), courseRow)) ++kit.word(word::kState);
+  return true;
+}
+
 }  // namespace
 
 MenuResult stepRunnerDuel(MenuKit& kit, std::size_t row) {
@@ -79,12 +135,7 @@ MenuResult stepRunnerDuel(MenuKit& kit, std::size_t row) {
   if (state != 3) pool.carEntered = 0;
   if (state != 4) pool.cardEntered = 0;
 
-  std::uint32_t& cue = kit.word(kCueCounterWord);
-  ++cue;
-  if (static_cast<int>(cue) == kCueCounter && state < 3) {
-    kit.sound(kCueHead, SoundFn::Fn2A0898, {});
-    kit.sound(kCueSound, SoundFn::SoundStart, {static_cast<std::int32_t>(kCueSoundId), 0xFFFF, 3});
-  }
+  runner::selectCue(kit, {kCueHead, kCueSound}, kCueSoundId, kCueCounter, 3);
 
   MenuResult result;
   if (state == 0) {   // the mode word is the runner's: 1 is the Duel
@@ -92,71 +143,20 @@ MenuResult stepRunnerDuel(MenuKit& kit, std::size_t row) {
     kit.word(word::kSelV) = 0;
     kit.word(word::kSelVPrev) = 0;
   }
+  bool goOn = true;   // false: the tick ends here, with the result the state handed up
   if (state == 1) {
     result = stepDuelPairing(kit, pairingRow);
   } else if (state == 2) {
-    if (runner::prefixHalf(kit, kPrefixMode) == kRoyalMode) {
-      state = 1;
-    } else {
-      kit::ext::courseTypeControl(kit, kCourseTypeCount);
-      kit::ext::courseTypeDraw(kit, kCourseTypeCount);
-      if (kit.word(word::kSubMode) == 0) {
-        kit.word(word::kTextId) = 9;
-      } else {
-        if (kit.word(word::kCounter) != 0x78 && kit.word(word::kTextId) < 10) {
-          writePool(kit.state(), row, pool);
-          return result;
-        }
-        kit.word(word::kTextId) = kit.word(word::kSelV) + 10;
-      }
-    }
+    goOn = stepCourseTypeState(kit);
   } else if (state == 3) {
-    const std::size_t carRow = static_cast<std::size_t>(findScreenByName("select_car"));
-    if (pool.carEntered == 0) {
-      const DuelChoice choice = duelChoice(kit.state(), pairingRow);
-      SelectCarArgs args;
-      args.mode = kModeDuel;
-      args.course = choice.course;
-      args.reverse = choice.reverse;
-      enterSelectCar(kit, carRow, args);
-      pool.carEntered = 1;
-    }
-    result = stepSelectCar(kit, carRow);
-    if (result.kind != MenuResultKind::Stay) {
-      writePool(kit.state(), row, pool);
-      return result;
-    }
-    if (kit.word(word::kFlag) == 0xB) {   // the car select hands over: the runner's layout block again, the flag cleared
-      kit.layoutBlock(kLayoutCarDone, kit.state().outside[outside_word::kLayoutDuel]);
-      kit.word(word::kFlag) = 0;
-      kit.word(word::kSelHPrev) = kit.word(word::kSelH);
-      kit.word(word::kCounter) = 0;
-    }
-    if (state == 2) kit.word(word::kSelV) = 1;   // the car select went back
+    goOn = stepCarState(kit, pool, pairingRow, result);
   } else if (state == 4) {
-    const std::size_t courseRow = static_cast<std::size_t>(findScreenByName("select_course"));
-    if (pool.cardEntered == 0) {
-      const DuelChoice choice = duelChoice(kit.state(), pairingRow);
-      SelectCourseArgs args;
-      args.skipSite = 0x282B9C;
-      args.mode = kModeDuel;
-      args.course = choice.course;
-      args.timeOfDay = choice.timeOfDay;
-      args.classId = choice.opponent;
-      args.reverse = choice.reverse;
-      enterSelectCourse(kit, courseRow, args);
-      pool.cardEntered = 1;
-    }
-    result = stepSelectCourse(kit, courseRow);
-    if (result.kind != MenuResultKind::Stay) {
-      writePool(kit.state(), row, pool);
-      return result;
-    }
-    if (selectCourseFinished(kit.state(), courseRow)) ++state;
+    goOn = stepCourseState(kit, pool, pairingRow, result);
   } else if (state == kStateReport) {
     leaveAfterResults(kit);
   }
   writePool(kit.state(), row, pool);
+  if (!goOn) return result;
   // State 5 on: the game's Now Loading is the flow's loading screen (as the Grand Prix runner's).
   if (state >= 5 && state < kStateReport) return raceStart(kit, pairingRow);
   return result;

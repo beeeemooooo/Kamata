@@ -433,14 +433,94 @@ void whatIsNotLaidOutIsRefused() {
   hud.raceMode = core::RaceMode::TwoPlayers;
   CHECK(!layoutHud(hud, 14, kLayoutArt).ok());
   hud = raceFacts();
-  hud.kind = 0x13;
-  CHECK(!layoutHud(hud, 14, kLayoutArt).ok());
-  hud = raceFacts();
   hud.lapRowCount = 6;
   CHECK(!layoutHud(hud, 14, kLayoutArt).ok());
+  for (const std::int32_t kind : {-1, assets::kLargestHudKind + 1, assets::kTwoPlayerHudKind}) {   // only the game's 27 kinds are one-player kinds
+    hud = raceFacts();
+    hud.kind = kind;
+    CHECK(!layoutHud(hud, 14, kLayoutArt).ok());
+  }
+  for (std::int32_t kind = 0; kind <= assets::kLargestHudKind; ++kind) {   // every one of them is laid out, the sweep and reel kinds too
+    hud = raceFacts();
+    hud.kind = kind;
+    CHECK(layoutHud(hud, 14, kLayoutArt).ok());
+  }
+}
+
+// Kinds 0x13 and 0x14 differ from the plain digits (`0x2524E0`, formats/HUD.md 7).
+std::vector<draw::Sprite> spritesOf(const view::HudFacts& hud) {
+  std::vector<draw::Sprite> out;
+  const auto layout = layoutHud(hud, 14, kLayoutArt);
+  if (!layout.ok()) return out;
+  for (const HudDraw& call : layout.value) {
+    if (const auto* s = std::get_if<draw::Sprite>(&call)) out.push_back(*s);
+  }
+  return out;
+}
+
+void theSweepAndReelKindsAreLaidOutAsTheOriginalDoes() {
+  view::HudFacts hud = raceFacts();
+  hud.kind = 0x13;
+  hud.player = 0;
+  hud.revs = 12345;
+  hud.shownSpeed = 17;   // speed 17 * 0x3E = 1054: hundreds 0, tens 1 (1054 / 1000 % 10), units 0 (1054 / 100 % 10)
+  const std::vector<draw::Sprite> sweep = spritesOf(hud);
+  const std::int32_t digitSprite = 0x13 * 8 + 6;
+  std::vector<draw::Sprite> revDigits, speedDigits;
+  for (const draw::Sprite& s : sweep) {
+    if (s.index != digitSprite) continue;
+    (s.y == -0x2E ? revDigits : speedDigits).push_back(s);
+  }
+  // The revs 12345 from the units: 5, 4, 3, 2 at x 0x22, 0x16, 0xA, -2 (12 apart), then the 1 at -0xD (the fifth digit is 0x2F left of the first, not 0x30).
+  CHECK(revDigits.size() == 5);
+  if (revDigits.size() == 5) {
+    const std::int32_t xs[] = {0x22, 0x16, 0xA, -2, -0xD}, digits[] = {5, 4, 3, 2, 1};
+    for (std::size_t i = 0; i < 5; ++i) CHECK(revDigits[i].x == xs[i] && revDigits[i].column == digits[i] % 5 && revDigits[i].row == digits[i] / 5);
+  }
+  // The speed digits are 0xD apart; the hundreds are blank at 0, the tens shown once the hundreds or tens are not zero, the units always.
+  CHECK(speedDigits.size() == 2);
+  if (speedDigits.size() == 2) CHECK(speedDigits[0].x == 0xD && speedDigits[1].x == 0x1A);
+  const auto skipsKindBit = [](const std::vector<draw::Sprite>& list, std::int32_t kind) {
+    for (const draw::Sprite& s : list) {
+      if (s.index == (kind * 8 | 1)) return false;
+    }
+    return true;
+  };
+  // Kind 0x13 does not draw the sprite `kind | 1` with the tachometer but before the pointer's call (`0x2538F0`), once, with the lit panel packets after it.
+  const auto layout = layoutHud(hud, 14, kLayoutArt);
+  CHECK(layout.ok());
+  if (layout.ok()) {
+    std::size_t kindBit = 0, pointer = 0, drawn = 0;
+    for (std::size_t i = 0; i < layout.value.size(); ++i) {
+      if (std::holds_alternative<draw::Pointer>(layout.value[i])) pointer = i;
+      if (const auto* s = std::get_if<draw::Sprite>(&layout.value[i]); s != nullptr && s->index == (0x13 * 8 | 1)) {
+        kindBit = i;
+        ++drawn;
+      }
+    }
+    CHECK(drawn == 1 && kindBit < pointer);
+  }
+  hud.revs = 0;
+  CHECK(spritesOf(hud).size() + 5 == sweep.size());   // no revs, no digits
+  // A kind with the plain tachometer draws it after the pointer, with the face.
+  hud.kind = 0;
+  CHECK(!skipsKindBit(spritesOf(hud), 0));
+
+  // Kind 0x14: the gear is a reel, the column gear + 1 at (gear + 1) * 0xD rows above, and the hundreds and tens are drawn at zero.
   hud = raceFacts();
-  hud.kind = 6;   // a kind with a tachometer file, not a needle file
-  CHECK(!layoutHud(hud, 14, kLayoutArt).ok());
+  hud.kind = 0x14;
+  hud.player = 0;
+  hud.gear = 2;
+  hud.shownSpeed = 0;
+  const std::vector<draw::Sprite> reel = spritesOf(hud);
+  bool gear = false;
+  std::int32_t speedDigitsDrawn = 0;
+  for (const draw::Sprite& s : reel) {
+    if (s.index == 0x14 * 8 + 5) gear = s.y == -3 * 0xD && s.column == 3 && s.row == 0;
+    if (s.index == 0x14 * 8 + 6) ++speedDigitsDrawn;
+  }
+  CHECK(gear);
+  CHECK(speedDigitsDrawn == 3);
 }
 
 }  // namespace
@@ -553,6 +633,7 @@ int runHudLayoutUnit() {
   theTwoPlayerRaceHasItsRulesTimerPanelAndPlayerRows();
   theLapOnlyRaceStopsAfterTheTachometer();
   whatIsNotLaidOutIsRefused();
+  theSweepAndReelKindsAreLaidOutAsTheOriginalDoes();
   if (g_failures != 0) std::printf("%d check(s) failed\n", g_failures);
   return g_failures == 0 ? 0 : 1;
 }

@@ -8,6 +8,7 @@
 #include "career/rules/trial_rank.h"
 #include "core/convert.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/ext/entry_text.h"
 #include "ui/menu/kit/ext/race_helpers.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
@@ -29,7 +30,7 @@ constexpr std::uint32_t kRatioToSpeed = 0x3336D4;   // the executable's float th
 constexpr std::uint32_t kHelperLetter = 0x258CD8, kMarkModelWord = 0x1E30880;   // the letter helper; the word that holds the cursor mark's model
 constexpr int kNameLength = 8;
 
-std::int32_t asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
+using kit::ext::cast::asInt;
 
 // A text line of the page: the colour call, then the text call (the game's order).
 void line(MenuKit& kit, Site colourSite, int colourId, Site textSite, int font, int x, int y, std::uint32_t text) {

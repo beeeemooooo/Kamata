@@ -1,9 +1,11 @@
 #pragma once
 // More kit additions of piece U1b-runner (K8 wave 2), free functions over `MenuKit&` in the runner's namespace (docs/status/k8/requests/u1b-runner-support.md): the game's own random generator `0x211AA0`
 // (not the library's `rand`: it logs no draw), halfwords of the record's prefix below the slot (class, round and the music choice live there), and scene requests that carry the words that say what to show.
+#include <array>
 #include <cstdint>
 #include <initializer_list>
 
+#include "career/codec.h"
 #include "ui/menu/kit/menu_kit.h"
 
 namespace kamata::ui::menu::kit::ext::runner {
@@ -24,6 +26,19 @@ std::uint32_t prefixByte(MenuKit& kit, std::uint32_t address);
 // K8 U6 (additive): a whole word of the prefix, and a byte of the record's slot (the game's addresses 0x1E2D160 to 0x1E4F49F: slot 0 is the record the menus work on), read from the record as the game's bytes.
 std::uint32_t prefixWord(MenuKit& kit, std::uint32_t address);
 std::uint32_t slotByte(MenuKit& kit, std::uint32_t address);
+
+// The record's slot as the game's bytes, encoded once: a caller that reads several bytes (a list of flags, a table) takes one `SlotBytes` and reads from it (`slotByte` encodes the whole record for each byte it
+// answers, D1947 5). It holds the encoded slot (about 140 KB) in an array on the stack, as the encoding did before: make one per tick, not per byte. `at` takes the game's RAM address (0x1E2D160 to 0x1E4F49F); an address outside the slot reads 0.
+class SlotBytes {
+ public:
+  explicit SlotBytes(MenuKit& kit);
+  std::uint32_t at(std::uint32_t address) const;
+  // The slot's bytes, indexed by the offset into the slot (not by an address), for the table readers that index them.
+  const std::array<std::uint8_t, career::kSlotSize>& bytes() const { return bytes_; }
+
+ private:
+  std::array<std::uint8_t, career::kSlotSize> bytes_;
+};
 
 // The site of a request of ours with no call of the game's behind it (a set the host builds, the team's paint).
 inline constexpr Site kSiteAddition = 0;

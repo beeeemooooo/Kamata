@@ -37,6 +37,10 @@ class LiveSettings {
   // The controller's rumble (kamata.ini `[controls] rumble`): off silences the motors at once and keeps them silent; on lets the race's levels through again from the next tick. Refused when the race was made with the
   // game's vibration switch off (the pad setup is fixed at the race's creation; the simulation then asks for none): the setting is for the next start.
   virtual core::Status setRumble(bool on) = 0;
+
+  // The extra chase camera (kamata.ini `[display] extra_chase_camera`, ours): the races the run loads from now on start with it or without it (`RaceStart::extraChaseCamera`); the race in place keeps what it started with. Refused
+  // in a run that loads no races of the player's (the loop's own race).
+  virtual core::Status setExtraChaseCamera(bool on) = 0;
 };
 
 }  // namespace kamata::host

@@ -20,12 +20,14 @@
 
 namespace kamata::render {
 
+// Version 7 (K8, the gauges): a quad's alpha test (`Quad2d::alphaTest`, `alphaRef`), the chip's "alpha at most the reference" with the failing pixels discarded, and `Blend2d::AddColour`; a layer whose quads leave
+// the test off and use no new blend hashes as before but for the version (the two members are mixed in only when the test is on).
 // Version 6 (K8, the ending): `Blend2d::Scale`, a blend that multiplies what lies under (the graphics chip's `Cd * As` blend: the staff roll's lit grid and the beams' brightening); a layer without it hashes as before
 // but for the version.
 // Version 5 (K8 U6): a quad or triangle may name a bound picture (`kBoundPicture0`, `kBoundPicture1`, texture_id.h), a picture another pass drew this frame and handed to the HUD pass (the course card's
 // trail buffers; only the menus' recorder binds them), and `kMaxTriangles2d` is 16,384 (2,048 before). Version 4 (K8 U0b): textured triangles and triangles between the quads (`Triangle2d::texture`, its corners' texture coordinates, `filter` and `quadsBefore`); version 3 (K3 R5, k3-hud2):
 // `Layer2d::width`, the virtual space's width (the producer builds the layer for the output's aspect); version 2 added the triangle list (below), drawn after the quads; version 1 had quads only.
-constexpr std::uint32_t kLayer2dVersion = 6;
+constexpr std::uint32_t kLayer2dVersion = 7;
 
 // The virtual space the quads are placed in (render-layer2d.md 2): the game's own screen (a Fukami frame and the K3 plan's `--shot` are 640 x 448) at its height, and a width the
 // producer chooses (`Layer2d::width`: 640 for the 4:3 screen, 480 times the aspect for a wider output, so that an element keeps the original's size and its margin to the edge it is
@@ -49,6 +51,15 @@ enum class Blend2d : std::uint8_t {
   Additive,  // colour * a + under (glows, flashes)
   Scale,     // version 6: under * (2 * a), `a` the quad's alpha times the texture's: 0.5 leaves what lies under as it is, 0 blacks it, 1 doubles it (a factor above 2 is two draws); the colour is not read and
              // the alpha channel under is left as it was (the chip's `Cd * As`, K8 ending)
+  AddColour, // version 7: colour + under, the alpha not read by the blend (the chip's `Cs * 0x80 / 128 + Cd`, a fixed factor of one): the sweep gauges' lit arc, whose palette alpha is only the alpha test's
+};
+
+// The graphics chip's alpha test on a quad's pixels (version 7, K8 gauges: the palette-sweep tachometers draw their lit arc with "alpha at most the reference", the reference growing with the revs).
+// The pixel's alpha is the quad's colour alpha times the texture's, counted in the chip's steps (`round(alpha * 128)`, 0x80 opaque); a pixel that fails is discarded (nothing is written, the chip's
+// "fail: keep"). A quad with the test off draws every pixel, as before.
+enum class AlphaTest2d : std::uint8_t {
+  Off,
+  LessEqual,   // keeps the pixels whose alpha is at most `Quad2d::alphaRef`
 };
 
 struct Rgba {
@@ -74,6 +85,8 @@ struct Quad2d {
   Rgba colour;
   Blend2d blend = Blend2d::Alpha;
   Filter2d filter = Filter2d::Linear;
+  AlphaTest2d alphaTest = AlphaTest2d::Off;   // version 7
+  std::uint8_t alphaRef = 0;                  // version 7: the reference of `alphaTest`, in the chip's alpha steps (0x80 is opaque); not read while the test is off
 };
 
 // `Triangle2d::quadsBefore` of a triangle drawn after every quad of its layer (the default, and the only rule before version 4).

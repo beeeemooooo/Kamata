@@ -58,7 +58,11 @@ constexpr std::uint32_t kReturnToStatus = 2;
 constexpr int kScreenStatusReport = 0x14, kScreenCarousel = 0x15;
 constexpr std::uint32_t kStatusPrelude = kPreludeHelpStrip, kCarouselPrelude = kPreludeProfileAndHelp, kCarouselCardItem = 4;
 
-bool anySaved(MenuKit& kit) { return cardHoldsSave(kit.context().store); }
+// The card has the game's folder: a save is in it, or it was made with none in it (D1642). No store lent: no folder.
+bool folderOnCard(MenuKit& kit) {
+  const career::SaveStore* store = kit.context().store;
+  return store != nullptr && store->hasFolder();
+}
 
 // State 0x13: "SAVE COMPLETE." with its sweeping line; the decision button ends the step. 1 when it does.
 int complete(MenuKit& kit, Local& local, bool& fill) {
@@ -78,7 +82,7 @@ int complete(MenuKit& kit, Local& local, bool& fill) {
 
 // The YES / NO question (`0x2AA908`), its hint set and its text with the sweeping line, as states 6 and 0x11 draw them: the answer (1 YES, 0 NO, -1 undecided).
 int question(MenuKit& kit, Local& local, const QuestionSites& sites, std::uint32_t words) {
-  const int answer = card::yesNo(kit, local.dialogStep, local.dialogAnswer);
+  const int answer = card::yesNo(kit, local.dialogStep, local.dialogAnswer, 0);
   hintSet(kit, sites.hint, kHintSetQuestion);
   card::centredText(kit, kit::ext::u1b::bufferText(kit.context().frame, words), 0x6D, sites.width, sites.colour, sites.text);
   card::sweepingLine(kit, local.line, sites.gauge, sites.lineColourA, sites.lineColourB, sites.line);
@@ -265,11 +269,11 @@ void drawTitle(MenuKit& kit, const Local& local) {
 }  // namespace
 
 int machine(MenuKit& kit, Local& local, std::uint32_t stackRect, bool& unported) {
-  if (local.initialised == 0) {   // the data section starts `busy` at 3 and `ticks` at -1; the folder is there when the store holds a career
+  if (local.initialised == 0) {   // the data section starts `busy` at 3 and `ticks` at -1; the folder is there when the card has it (the store's: a career in it, or made empty)
     local.initialised = 1;
     local.busy = kInitialBusy;
     local.ticks = -1;
-    local.folder = anySaved(kit) ? 1u : 0u;
+    local.folder = folderOnCard(kit) ? 1u : 0u;
   }
   int result = 0;
   bool fill = false;
@@ -283,7 +287,7 @@ int machine(MenuKit& kit, Local& local, std::uint32_t stackRect, bool& unported)
   drawTitle(kit, local);
   if (fill) kit.fill(kFill, stackRect, 0, 0, 0x280, 0x1C0, kRectColour, 0xFFFFFF, 1);
   if (local.body == 1) {
-    card::drawFileList(kit, local.header, local.directory, local.selected, local.ticks);
+    card::drawFileList(kit, local.header, local.directory, local.selected, local.ticks, false);
     card::saveSlotsScene(kit, kScene, local.header, local.directory, local.selected, local.ticks, local.angle);
   }
   return result;

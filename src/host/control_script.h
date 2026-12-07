@@ -12,7 +12,8 @@
 namespace kamata::host {
 
 // `View` is the race's view button (the pad's Triangle, `ControlState::triangle`). The menus read none, so it means something only in a race: the paused-race shot's `--race-press` hands it to the race (`--race-press view@T` of `--race` is not this script: `RaceOptions::viewPressTicks`).
-enum class ScriptedButton : std::uint8_t { Start, Confirm, Back, Escape, Up, Down, Left, Right, Square, View };
+// `Circle` is the menus' Circle alone (the music player's exit; the keyboard's Escape presses it with the cancel, the script's `escape` does not).
+enum class ScriptedButton : std::uint8_t { Start, Confirm, Back, Escape, Up, Down, Left, Right, Square, View, Circle };
 
 struct ScriptedPress {
   ScriptedButton button = ScriptedButton::Start;
@@ -22,7 +23,7 @@ struct ScriptedPress {
 // How long a press is held: long enough for a menu that reads edges to see it, short enough that a second press of the button a few ticks after the first is a second press.
 inline constexpr std::uint64_t kPressTicks = 3;
 
-// The button a name stands for (`start`, `confirm`, `back`, `escape`, `up`, `down`, `left`, `right`, `square`, `view`), or none.
+// The button a name stands for (`start`, `confirm`, `back`, `escape`, `up`, `down`, `left`, `right`, `square`, `circle`, `view`), or none.
 inline std::optional<ScriptedButton> scriptedButtonOf(std::string_view name) {
   struct Named {
     std::string_view name;
@@ -30,7 +31,7 @@ inline std::optional<ScriptedButton> scriptedButtonOf(std::string_view name) {
   };
   static constexpr Named kNames[] = {{"start", ScriptedButton::Start}, {"confirm", ScriptedButton::Confirm}, {"back", ScriptedButton::Back}, {"escape", ScriptedButton::Escape},
                                      {"up", ScriptedButton::Up},       {"down", ScriptedButton::Down},       {"left", ScriptedButton::Left}, {"right", ScriptedButton::Right},
-                                     {"square", ScriptedButton::Square},
+                                     {"square", ScriptedButton::Square}, {"circle", ScriptedButton::Circle},
                                      {"view", ScriptedButton::View}};   // the game's Square (D1622: the pause's sound page edit mode); the race's view button
   for (const Named& named : kNames) {
     if (named.name == name) return named.button;
@@ -55,6 +56,7 @@ inline ControlState scriptedControls(std::span<const ScriptedPress> presses, std
       case ScriptedButton::Right: controls.right = true; break;
       case ScriptedButton::Square: controls.square = true; break;
       case ScriptedButton::View: controls.triangle = true; break;
+      case ScriptedButton::Circle: controls.circle = true; break;
     }
   }
   return controls;

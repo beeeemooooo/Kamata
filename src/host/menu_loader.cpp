@@ -79,7 +79,8 @@ core::Outcome<const MenuParts*> MenuLoader::arrive() {
                            .textBank = data.textBank.get(),
                            .logStates = options_.logStates,
                            .carGate = gate.value,
-                           .turntableFrames = data.turntableFrames.get()});   // K8 G2: the garage's car loads wait for the painter's set
+                           .turntableFrames = data.turntableFrames.get(),
+                           .heapMark = data.game->release().menu.vsHeapMark});   // K8 G2: the garage's car loads wait for the painter's set
   return Result::success(&*parts_);
 }
 

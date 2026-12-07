@@ -18,12 +18,14 @@ RaceStart demoRaceStart(const DemoPlan& plan) {
   s.courseSub = plan.pick.sub;
   s.carCount = plan.cars;
   s.computerCars = plan.cars;
+  s.classWord = plan.classWord;   // 1: the music player's preview (its class table and its clock)
 
   sim::RaceConfig& c = start.config;
   c.mode = core::RaceMode::Demo;
   c.surfaceWord = static_cast<std::uint32_t>(plan.pick.group);   // the same word as the loader's group (D502)
   c.courseSub = plan.pick.sub;                                    // and the same word as its sub
   c.carCount = plan.cars;
+  c.classWord = plan.classWord;
   c.trackChoice = plan.pick.ramp;
   c.libraryRandom = 1;   // replaced by the flow's stream at the demo's first tick
   start.seed = plan.seed;

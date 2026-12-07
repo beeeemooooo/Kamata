@@ -90,7 +90,9 @@ class Builder {
   Builder(const view::MenuCallFrame& frame, const MenuLayerArt& art, const MenuTextLookup& text, MenuLayerResult& out, const LatticeWords* lattice, float width, CourseCardViewMemo* courseCardMemo,
           const MenuFigureShape* figure)
       : frame_(frame), art_(art), lookup_(text), out_(out), lattice_(lattice), courseCardMemo_(courseCardMemo), figure_(figure), width_(width), intro_(hasIntro(frame)), packets_(packetsOf(frame)), raceFrame_(art.race.enabled && hasRaceHelpers(frame)),
-        exact_((raceFrame_ || !art.backdropSlots.empty()) &&std::any_of(frame.calls.begin(), frame.calls.end(), isRaceSend)), letterColours_(art.letters.colours) {
+        exact_(((raceFrame_ || !art.backdropSlots.empty()) && std::any_of(frame.calls.begin(), frame.calls.end(), isRaceSend)) ||
+               std::any_of(frame.calls.begin(), frame.calls.end(), [&](const MenuCall& c) { return playerUploadOf(c).has_value(); })),   // K8 music player: its writer sends, on a race-side page only
+        letterColours_(art.letters.colours) {
     if (exact_) batchesOf(frame);
     // The words past the table (view::menu_colour): unknown (0, transparent) until a fade of the frame carries one (playtest 3.1).
     constexpr std::size_t kWords = view::menu_colour::kEntries + view::menu_colour::kPastTable;
@@ -101,7 +103,7 @@ class Builder {
   // fills as `0x21E968` packets with their values in `extra`.)
   static bool hasRaceHelpers(const view::MenuCallFrame& frame) {
     return std::any_of(frame.calls.begin(), frame.calls.end(), [](const MenuCall& c) {
-      if (c.primitive != MenuPrimitive::DirectPacket) return false;
+      if (c.primitive != MenuPrimitive::DirectPacket || writerUploadOf(c).has_value()) return false;   // (the packet writer: the menus' own pages send it too)
       const RaceHelperKind kind = raceHelperKind(c.ints[0]);
       return kind == RaceHelperKind::Drawing || kind == RaceHelperKind::Letter || kind == RaceHelperKind::Switch;
     });
@@ -188,8 +190,19 @@ class Builder {
     for (std::size_t i = 0; i < frame.calls.size(); ++i) {
       batchOf_[i] = static_cast<std::uint32_t>(uploads_.size());
       if (const auto u = raceUploadOf(frame.calls[i])) uploads_.push_back(*u);
+      else if (const auto w = playerUploadOf(frame.calls[i])) uploads_.push_back(*w);   // (the menus' own pages: `MenuLayers`' residency)
     }
     uploads_.push_back(kRaceUploadNone);
+  }
+
+  // K8 music player: the writer's send of one of the player's files (`MenuRaceArt::writerFirstSlot` on) on a race-side page with the player's rows; nothing for any other call, so a race-side frame that sends
+  // another slot (or a frame drawn without the player's art) batches as before.
+  std::optional<std::uint32_t> playerUploadOf(const MenuCall& c) const {
+    if (!raceFrame_ || art_.race.writerBoxRows.empty()) return std::nullopt;
+    const auto w = writerUploadOf(c);
+    if (!w) return std::nullopt;
+    const std::uint32_t slot = *w & ~kRaceUploadKind;
+    return slot >= art_.race.writerFirstSlot && slot - art_.race.writerFirstSlot < kRaceWriterFiles ? w : std::nullopt;
   }
 
   // What the chip holds for a picture of the call being drawn, in an exact frame: the upload of the call's batch, then those of the batches before it in the frame, then those after it (sent in the previous frame),

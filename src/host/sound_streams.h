@@ -17,7 +17,7 @@ namespace kamata::host {
 
 // What the streams did not turn into a command, by cause.
 struct StreamCounts {
-  std::uint64_t memoryClips = 0;       // `sim::StreamMemoryClip`: a clip in the game's own memory, which this program has none of: the slot goes silent
+  std::uint64_t memoryClips = 0;       // `sim::StreamMemoryClip` that names no clip of a bound package (a race's): a clip in the game's own memory, which this program has none of: the slot goes silent
   std::uint64_t pairWhilePlaying = 0;  // `sim::StreamDiscPair` for a music that already plays: the mixer has no change of pair
   std::uint64_t badStream = 0;         // a stream event that names a slot outside 0 to 2
 };
@@ -28,6 +28,10 @@ class SoundStreams {
 
   // The stream voices are the last three of the 48; they are the streams' levels and read-back, not sample voices (audio-host.md 8.2).
   static bool isStreamVoice(std::int32_t voice);
+
+  // The package of the music player's DJ clips is bound (the menus' sound only, `MenuSound::bindDjClips`): a memory clip whose numbers fit a package clip (stream_keys.h) plays that range of it. Unbound (a race's
+  // sound), every memory clip is one this program has none of.
+  void bindPackage() { packageBound_ = true; }
 
   // The start of a tick: a music that ran out in the last block starts again, before the tick's own events.
   void beginTick(Commands& out);
@@ -84,6 +88,7 @@ class SoundStreams {
   std::array<SlotMemory, audio::kStreamSlotCount> slots_{};
   MusicMemory music_;
   StreamCounts counts_;
+  bool packageBound_ = false;
 };
 
 }  // namespace kamata::host

@@ -135,7 +135,7 @@ core::Outcome<std::unique_ptr<MenuData>> MenuData::make(const std::filesystem::p
     auto common = data->game->archive().readUnpacked(hud.commonEntry);
     auto meshFont = common.ok() ? assets::readHudMeshFont(common.value, data->image, hud) : core::Outcome<assets::HudMeshFont>::failure(common.error);
     if (!meshFont.ok()) std::fprintf(stderr, "menus: no 3D letters in the race's pause (%s)\n", meshFont.error.c_str());
-    data->pauseLayers->useRace(raceTables.value, hud.commonEntry, meshFont.ok() ? &meshFont.value : nullptr);
+    data->pauseLayers->useRace(raceTables.value, hud.commonEntry, data->game->release().menu.race.playerFiles, meshFont.ok() ? &meshFont.value : nullptr);
   } else {
     std::fprintf(stderr, "menus: the race's pause helpers have no tables (%s)\n", raceTables.error.c_str());
   }

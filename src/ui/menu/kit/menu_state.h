@@ -14,9 +14,9 @@ namespace kamata::ui::menu {
 
 inline constexpr std::uint32_t kMenuBlockAddress = 0x1E30800;   // the game's menu block
 inline constexpr std::size_t kBlockWords = 64;                  // 0x1E30800 to 0x1E308FF
-inline constexpr std::size_t kOutsideWords = 73;         // words kept outside the block that screens use, by index (added to)
+inline constexpr std::size_t kOutsideWords = 74;        // words kept outside the block that screens use, by index (added to)
 inline constexpr std::size_t kMaxScreens = 80;                  // registry rows
-inline constexpr std::size_t kScreenPoolWords = 128;
+inline constexpr std::size_t kScreenPoolWords = 256;   // D2009: the VS machine keeps vs::kPoolWords words in the VS entry's pool (kit/ext/vs_machine.h asserts they fit)
 inline constexpr std::size_t kColourEntries = view::menu_colour::kEntries;
 inline constexpr std::size_t kColourSlots = 11;   // 0x1D6AC00 to 0x1D6AC2C: the select car's floor saves the road's four entries in slots 0 to 3 and the curb's seven in 4 to 10
 
@@ -92,6 +92,8 @@ inline constexpr std::size_t kRaceMode = 42, kRacePort = 43, kRaceTouch = 44, kR
 inline constexpr std::size_t kLayoutOptions = 46;
 // K8 G1: the garage's layout pointer (`*0x1E30714`, passed to `0x250848` when the garage opens), an input like the other layout pointers (block `1E30714:4` of the W15 traces).
 inline constexpr std::size_t kLayoutGarage = 47;
+// D2009: the VS menu's layout pointer (`*0x1E30704`, passed to `0x250848` by the VS set-up and the player step `0x2B3838`), an input like the other layout pointers (block `1E30704:4` of the VS traces).
+inline constexpr std::size_t kLayoutVs = 73;
 // K8 U5: the records screen's layout pointer (`*0x1E30720`, passed to `0x250848` at the screen's first fade step), an input like the other layout pointers (block `1E30720:4` of the W17 traces).
 inline constexpr std::size_t kLayoutRecords = 48;
 // K8 U5: the factory's layout pointer (`*0x1E30718`, passed to `0x250848` at the screen's first fade step and by its sub-screens), an input like the other layout pointers (block `1E30718:4` of the W5 traces).
@@ -199,7 +201,7 @@ struct RaceFacts {
   std::uint32_t opponent = 0;   // 0x1DBFCEC: the duel's opponent (0 to 4)
   std::uint32_t modeSub2 = 0;   // 0x1DC0A00: the second player's laps plus one (two players: the words are indexed by the player, `modeSub` is the first's)
   std::uint32_t player = 0;     // 0x1DC0B6C: the player the two-player results speak of (0 or 1)
-  // K8 U6 (Time Attack results): the run's three sector times (0x1DC0998, which the decision copies into the record's table of the course) and the three words the sector page shows beside the record's (0x1DC04B4).
+  // K8 U6 (Time Attack results): the race's best-lap sections (0x1DC0998: seeded from the record's table of the course, replaced when a lap is at or under the best lap; the decision copies them into that table) and the three words the sector page shows beside the record's (0x1DC04B4).
   std::array<std::uint32_t, 3> sectorsRun{};
   std::array<std::uint32_t, 3> sectorsShown{};
   // K8 RP (additive, the replay's overlay `0x25F870`): the first player's car's place (`*(0x1DC0A28) + 0xC64`, 0 first), the lap word of the second player's car (`*(0x1DC0A2C) + 0x204`, the pair of `altRecordCount`:

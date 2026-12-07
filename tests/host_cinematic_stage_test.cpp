@@ -1,6 +1,7 @@
 // The cinematic's scene dropped and loaded again at run time (`live::CinematicStage`, docs/status/k8/memory.md P4), on the device with the debug layer: the city from the user's disc (skipped without it), a load
 // gated by the test so that every order is deterministic. What it checks: a release takes the scene out; a load is put in place by the polls once its copies are all submitted, and the recorder's scene is then
 // whole on the GPU; a release during a load drops it with no wait and frees it off this thread; a finish joins a load that nobody polled and puts it in place; the stage asks the loader once a load.
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -107,12 +108,21 @@ void heldWaitsAreShort(rhi::Device& device, const std::string& disc) {
   const core::CounterClock clock;
   host::live::CinematicPictures pictures(device, first.value->frames().hudArt().sheets, 1280, 800, clock, host::live::CinematicFraming::Game, host::CharacterSkinPolicy::Auto, render::deterministicAa());
   pictures.placeFirst(*first.value);
-  host::live::CinematicStage stage(device, pictures, std::move(first.value), [&]() { return host::loadCinematicScene(disc, settings, 4); }, /*holdLateLoad=*/true);
+  std::atomic<int> loadsDone{0};
+  host::live::CinematicStage stage(device, pictures, std::move(first.value), [&]() {
+    auto scene = host::loadCinematicScene(disc, settings, 4);
+    ++loadsDone;
+    return scene;
+  }, /*holdLateLoad=*/true);
   int ticks[2] = {0, 0};
   for (const bool held : {false, true}) {
     stage.release();
+    const int before = loadsDone.load();
     stage.load();
-    std::this_thread::sleep_for(std::chrono::seconds(6));   // the CPU load is done: what is left is the copies
+    // Wait for the CPU load itself, not a fixed time (a fixed 6 s failed under ASan with the whole suite running): what is left is the copies.
+    for (int i = 0; i < 1200 && loadsDone.load() == before; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(loadsDone.load() > before);
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));   // the load task hands its result over after the loader returns
     while (!stage.poll(held) && ticks[held ? 1 : 0] < 1000) ++ticks[held ? 1 : 0];
     CHECK(stage.inPlace() && pictures.hasScene());
     device.flush();

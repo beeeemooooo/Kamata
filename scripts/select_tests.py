@@ -4,7 +4,8 @@ Run with `py -I scripts/select_tests.py`. The tiers and areas are labels that te
 script turns a mode into ctest arguments, and reads the area name rules out of that file (one source of truth).
 
   quick               -L tier-quick                       unit tests and source checks
-  full                no filter                           everything (a preset's own label exclusions still apply: no-asan, no-clang, timing)
+  pr                  -LE tier-gate (and asan-gate)       a pull request's check (owner, 2026-12-06): everything but the gate tier; under ASan also asan-gate
+  full                no filter                           a gate's check: everything (a preset's own label exclusions still apply: no-asan, no-clang, timing)
   area:<a>[,<b>]      quick, plus the data tests of those areas, no gate tests
   changed             the areas that the changed files can reach (git diff against origin/main, plus the working tree)
 
@@ -294,8 +295,11 @@ def select(mode, preset, tables, log):
         log("mode quick: tier-quick only (unit tests and source checks)")
         return ["-L", "^tier-quick$"] + _preset_exclude(preset)
     if mode == "full":
-        log("mode full: every test the preset runs")
+        log("mode full: every test the preset runs (a gate's check)")
         return _preset_exclude(preset)  # named again: an extra -LE on the command line would replace the preset's own
+    if mode == "pr":
+        log("mode pr: every test the preset runs except the gate tier%s (a pull request's check)" % (" and asan-gate" if "asan" in preset else ""))
+        return ["-LE", "^(%s)$" % "|".join(pr_excluded_labels(preset))]
     if mode.startswith("area:"):
         names = [n for n in re.split(r"[,+]", mode[5:]) if n]  # "+" too: cmd.exe splits an unquoted argument at a comma
         bad = [n for n in names if n not in AREAS]
@@ -322,7 +326,12 @@ def select(mode, preset, tables, log):
         log("areas in full: %s; smoke only: %s (plus tier-quick and area-any; no gate tests)"
             % (",".join(sorted(areas)) or "none", ",".join(sorted(dependents)) or "none"))
         return area_args(areas, preset, dependents)
-    raise SystemExit("select_tests: unknown mode %r (quick, full, changed, area:<names>)" % mode)
+    raise SystemExit("select_tests: unknown mode %r (quick, pr, full, changed, area:<names>)" % mode)
+
+
+def pr_excluded_labels(preset):
+    """A pull request's check (owner, 2026-12-06): the gate tier, and under ASan the whole-race tests host_race_loop stands for, wait for the gate."""
+    return ["tier-gate"] + (["asan-gate"] if "asan" in preset else []) + preset_excluded_labels(preset)
 
 
 def _preset_exclude(preset):
@@ -339,7 +348,7 @@ def selftest():
             failures.append("%s: got %r, wanted %r" % (what, got, want))
 
     for key in ("KAMATA_TIER_DATA_LABELS", "KAMATA_TIER_GATE_LABELS", "KAMATA_TIER_GATE_RULES", "KAMATA_TIER_DATA_RULES",
-                "KAMATA_AREA_RULES", "KAMATA_SMOKE_RULES", "KAMATA_NO_ASAN_RULES", "KAMATA_NO_CLANG_RULES"):
+                "KAMATA_AREA_RULES", "KAMATA_SMOKE_RULES", "KAMATA_NO_ASAN_RULES", "KAMATA_ASAN_GATE_RULES", "KAMATA_NO_CLANG_RULES"):
         if not tables.get(key):
             failures.append("TestTiers.cmake: table %s not found or empty" % key)
     if failures:
@@ -409,7 +418,11 @@ def selftest():
     check("full args", select("full", "msvc-release", tables, lambda _: None), [])
     check("full keeps asan's exclusion", select("full", "msvc-asan", tables, lambda _: None), ["-LE", "^(timing|no-asan)$"])
     check("full keeps clang's exclusion", select("full", "clangcl-release", tables, lambda _: None), ["-LE", "^(no-clang)$"])
-    # The per-preset tables: the pixel and survey tests leave ASan, the float hashes stay in clang, the unit tests stay everywhere.
+    check("pr leaves the gate tier out", select("pr", "msvc-release", tables, lambda _: None), ["-LE", "^(tier-gate)$"])
+    check("pr leaves asan-gate out under asan", select("pr", "msvc-asan", tables, lambda _: None), ["-LE", "^(tier-gate|asan-gate|timing|no-asan)$"])
+    check("pr keeps clang's exclusion", select("pr", "clangcl-release", tables, lambda _: None), ["-LE", "^(tier-gate|no-clang)$"])
+    check("build dir of a preset", build_dir("msvc-asan"), os.path.normpath(os.path.join(REPO, "local", "build", "msvc-asan")))
+    check("build dir of an inheriting preset", build_dir("msvc-release-v0"), os.path.normpath(os.path.join(REPO, "local", "build", "msvc-release-v0")))    # The per-preset tables: the pixel and survey tests leave ASan, the float hashes stay in clang, the unit tests stay everywhere.
     def labelled(table, name):
         return match_rule(tables[table], name) is not None
     check("asan drops a menu walk", labelled("KAMATA_NO_ASAN_RULES", "menu_walk_W1"), True)
@@ -420,6 +433,8 @@ def selftest():
     check("clang drops an equality pass", labelled("KAMATA_NO_CLANG_RULES", "assets_disc_equality"), True)
     check("clang keeps the lockstep hashes", labelled("KAMATA_NO_CLANG_RULES", "camera_lockstep"), False)
     check("clang keeps a unit test", labelled("KAMATA_NO_CLANG_RULES", "car_unit"), False)
+    check("asan-gate keeps host_race_loop", labelled("KAMATA_ASAN_GATE_RULES", "host_race_loop"), False)
+    check("asan-gate takes host_game_results", labelled("KAMATA_ASAN_GATE_RULES", "host_game_results"), True)
     check("a ledger", areas(["docs/ledger/setup-ledger.tsv"]), {"sim"})
     check("name menu_walk_W1", areas_of_test_name(tables, "menu_walk_W1"), ["menu"])
     check("name menu_negative_control", areas_of_test_name(tables, "menu_negative_control"), ["menu"])
@@ -463,10 +478,30 @@ def merge_label_exclude(args, extra):
     return args, extra
 
 
+def build_dir(preset, repo=REPO):
+    """The configure preset's binary directory (its binaryDir, inherited), with ${sourceDir} and ${presetName} put in."""
+    try:
+        presets = json.load(open(os.path.join(repo, "CMakePresets.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        presets = {}
+    by_name = {p.get("name"): p for p in presets.get("configurePresets", [])}
+    name, binary, seen = preset, None, set()
+    while name in by_name and name not in seen and binary is None:
+        seen.add(name)
+        binary = by_name[name].get("binaryDir")
+        parent = by_name[name].get("inherits")
+        name = parent[0] if isinstance(parent, list) and parent else parent
+    binary = binary or "${sourceDir}/local/build/${presetName}"
+    return os.path.normpath(binary.replace("${sourceDir}", repo).replace("${presetName}", preset))
+
+
 def run_ctest(preset, args, extra):
     args, extra = merge_label_exclude(args, extra)
+    # Not `ctest --preset`: a test preset's own filter (clangcl-release excludes no-clang, msvc-asan timing|no-asan) wins over a -LE on the command
+    # line, so the pr mode's tier-gate|asan-gate exclusion was dropped in those two presets (observed 2026-12-06: ASan ran 325 tests, not 312).
+    # Every selection above already names the preset's own labels again, and the presets add nothing else but output on failure.
     # ctest runs in parallel when the caller set CTEST_PARALLEL_LEVEL (scripts\build.cmd does).
-    cmd = ["ctest", "--preset", preset] + args + extra
+    cmd = ["ctest", "--test-dir", build_dir(preset), "--output-on-failure"] + args + extra
     sys.stderr.write("ctest: " + subprocess.list2cmdline(cmd) + "\n")
     sys.stderr.flush()
     return subprocess.call(cmd, cwd=REPO)
@@ -499,9 +534,12 @@ def main(argv):
         if a.mode == "full":
             sys.stderr.write("select_tests: mode full, preset %s: every test this preset runs ran (the tests the preset leaves out by label, no-asan or no-clang, "
                              "run in msvc-release).\n" % a.preset)
+        elif a.mode == "pr":
+            sys.stderr.write("select_tests: mode pr, preset %s: a pull request's check ran: every test but the gate tier%s "
+                             "(scripts\\release_check.ps1 -Gate runs those at a gate).\n" % (a.preset, " and asan-gate" if "asan" in a.preset else ""))
         else:
             sys.stderr.write("select_tests: mode %s, preset %s: a SELECTION ran, NOT the whole suite "
-                             "(scripts\\release_check.ps1 runs the three presets in full, once per pull request or batch).\n" % (a.mode, a.preset))
+                             "(scripts\\release_check.ps1 runs the three presets once per pull request or batch).\n" % (a.mode, a.preset))
         return code
     print(subprocess.list2cmdline(args))
     return 0

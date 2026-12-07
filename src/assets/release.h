@@ -423,6 +423,14 @@ struct MenuRaceRelease {
   std::uint32_t textFileFirst = 0, textFileCount = 0;
   // K8 R7: the information line's glyph sheet the race's loader loads (state 6) and the line sends (`*(gp - 0x5668)`): one of the menus' own sources.
   std::uint32_t infoSheetEntry = 0;   // K8 R7: the title plates the race's loader `0x25AA78` (state 5) loads into that row, one entry a race: `first + difficulty * 5 + class` in a Grand Prix, `first + 0x10..0x17` in the other modes
+  // K8 music player: the race's loader in its state 8, for the player's preview only (hub mode 8 with +0xC = 1), loads `count` entries from `firstFile` into the slots `firstSlot` on of the packet writer's table
+  // `0x1E30670` (`0x1E30690`...); the player's overlay sends them with `0x258350(slot)`. The rows `firstRow` to `firstRow + rowCount - 1` of the HUD's sprite table are the overlay's boxes and tiles
+  // (`0x252CC0`, `0x2A5B54` and `0x2A4C9C`), whose pictures are in those files. 0 counts: none.
+  struct PlayerFiles {
+    std::uint32_t firstFile = 0, firstSlot = 0, count = 0;
+    std::uint32_t firstRow = 0, rowCount = 0;
+  };
+  PlayerFiles playerFiles{};
 };
 
 // Where a release keeps the constants of the menus' 3D scenes (K8 R1 to playtest 4; host `readMenuSceneLook`): the light sets' floats and the models' scales the scene functions load.
@@ -445,6 +453,8 @@ struct MenuSceneRelease {
   std::uint32_t figureOffsets = 0;
   std::uint32_t figureScales = 0;
   std::uint32_t figureProjection = 0;   // the projection's x and y scales `0x22CB88` passes (gp - 0x76F0, gp - 0x76EC: 0.8 and 0.368, the cinematic's)
+  // D2009: the VS car page's camera rows (`0x314330`, 0x20 bytes a car for the rows below 0x17, and the shared row `0x314610` after them: `vsCameraRowCount` 24 in all; assets/vs_camera_rows.h).
+  std::uint32_t vsCameraRows = 0, vsCameraRowCount = 0;
 };
 
 // Where a release keeps what the menus read as data (docs/formats/MENU_ART.md). The fonts are the HUD's tables (`HudRelease::font*`: one text routine, `0x250458`); the menus add the sprite table of their own,
@@ -462,6 +472,24 @@ struct MenuRelease {
   // resident only while one of those pages runs (observed: W2-W4 stock frames show 800-807 at pages 6, 7, 9 and 0xA and not at 5 or 8; so at the sound page the channel icons are entry 799's ring, not entry 802's "B").
   std::array<std::uint32_t, 2> deferredSend{};
   std::array<std::uint32_t, 4> deferredSendScreens{};   // controller 1 and 2 setup (6, 7), the screen position page (9) and brightness (0xA) show pictures of those files; the options menu (5) and the sound page (8) show none (observed against the stock frames of W2 to W4)
+  // The packet writer `0x258350(n)` sends one of those files again (`0x21F980` over the table `0x1E30670`: slot 0x14 is the first file's address, the options' copy at `0x1E306C0`): file `firstFile + n - firstSlot`
+  // for the `count` slots from `firstSlot`.
+  // A page that sends a file puts its pictures in the chip last, so of a cell that several files write the sent file's wins: brightness (0xA) sends slot 0x14 (entry 799) and shows 799's bars `0x32`, `0x33`, not
+  // entry 800's (D1679, the oracle's frame t-1800 of W2); the controller pages send slot 0x17 for the pad's picture and then slot 0x14, in that order. What a page sent stays until the screen loads again (the chip keeps it).
+  struct SendTable {
+    std::uint32_t firstFile = 0, firstSlot = 0, count = 0;
+  };
+  SendTable sendTable{};
+  // The loads whose files the slots then name (their first entries): two screens copy their load's nine addresses (`0x1E308C8`) over `0x1E306C0`, the options menu (799, D1673) and the VS menu's entry
+  // (`0x24F334` state 1, `0x274120(0x377, 9, 2)`); the copy of the later load still in memory holds. `sendTable.firstFile` is the slots' file while neither is.
+  std::array<std::uint32_t, 2> sendLoads{};
+  // The VS menu's heap mark: the entry's load (`0x274120(0x377, 9, 2)`) lies under the mark the menu keeps (`0x335004`, copied to `0x1E49820` by the car page `0x2B4458`), and the car page's own load
+  // (`0x274120(0x2E8, 1, 2)`) goes above it, the mark put back when the page leaves: that load leaves the entry's files in memory. Any other load into the heap replaces both (D2009).
+  struct HeapMarkLoad {
+    std::uint32_t heap = 0, first = 0, count = 0;   // the load kept under the mark
+    std::uint32_t aboveFirst = 0, aboveCount = 0;   // the load that goes above it
+  };
+  HeapMarkLoad vsHeapMark{};
   std::uint32_t backdropEntry = 0;   // the 24 per-screen pictures, a chain in each section (`0x24C838` state 0xB)
   std::uint32_t fontMeshEntry = 0;   // the pack `0x24C838` state 0xC loads (three small tables and 13 relocated sections); not the 3D letters' meshes, which are `letterFirstEntry`'s (MENU_LETTERS.md 1)
   std::array<std::uint32_t, 2> blockEntries{};    // the two more relocated tables of the layout (`0x24C838` state 5: lists `0x306C00`)

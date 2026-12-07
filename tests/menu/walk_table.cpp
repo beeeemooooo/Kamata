@@ -21,12 +21,15 @@ bool loadWalk(const std::string& path, WalkFile& out, std::string& error, bool r
   bool recordOn = false;
   std::vector<std::uint32_t> pollSites;
   std::string cardFile;
+  std::string card1File;
   std::string cardWritten;
   WalkRow::Scope scope;
   std::vector<std::uint32_t> helpers;
   bool raceAround = false;
   WalkRow::MenusReload menusReload;
   std::vector<WalkRow::UnloggedPoll> unloggedPolls;
+  std::vector<std::uint32_t> librarySounds;
+  WalkRow::RaceLoad raceLoad;
   while (std::getline(file, line)) {
     ++number;
     const std::size_t hash = line.find('#');
@@ -130,6 +133,49 @@ bool loadWalk(const std::string& path, WalkFile& out, std::string& error, bool r
         error = where + "unlogged-poll needs function@site pairs (hex) or off";
         return false;
       }
+    } else if (key == "library-sound") {   // D1773 (walk_table.h)
+      librarySounds.clear();
+      std::string site;
+      while (words >> site)
+        if (site != "off") librarySounds.push_back(static_cast<std::uint32_t>(std::strtoul(site.c_str(), nullptr, 16)));
+    } else if (key == "race-load") {   // D1773 (walk_table.h)
+      raceLoad = WalkRow::RaceLoad{};
+      std::string value;
+      if (!(words >> value)) {
+        error = where + "race-load needs the poll's site, the screen's first and end addresses and the kept sites, or off";
+        return false;
+      }
+      if (value != "off") {
+        std::string first, end;
+        if (!(words >> first >> end)) {
+          error = where + "race-load needs the poll's site, the screen's first and end addresses and the kept sites, or off";
+          return false;
+        }
+        raceLoad.site = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 16));
+        raceLoad.first = static_cast<std::uint32_t>(std::strtoul(first.c_str(), nullptr, 16));
+        raceLoad.end = static_cast<std::uint32_t>(std::strtoul(end.c_str(), nullptr, 16));
+        std::string keep;
+        while (words >> keep) raceLoad.keepSites.push_back(static_cast<std::uint32_t>(std::strtoul(keep.c_str(), nullptr, 16)));
+        if (!raceLoad.on() || raceLoad.end <= raceLoad.first) {
+          error = where + "race-load needs a site and first < end";
+          return false;
+        }
+      }
+    } else if (key == "race-load-writes") {   // D1773 (walk_table.h): after the `race-load` line
+      std::string value;
+      if (!(words >> value)) {
+        error = where + "race-load-writes needs three ticks (the colour table's, the models' word's, the line's) or off";
+        return false;
+      }
+      if (value == "off") {
+        raceLoad.coloursFrom = raceLoad.modelsFrom = raceLoad.lineFrom = 0;
+      } else {
+        raceLoad.coloursFrom = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 10));
+        if (!(words >> raceLoad.modelsFrom >> raceLoad.lineFrom) || !raceLoad.on()) {
+          error = where + "race-load-writes needs three ticks after a race-load line";
+          return false;
+        }
+      }
     } else if (key == "helpers") {
       helpers.clear();
       std::string site;
@@ -142,6 +188,13 @@ bool loadWalk(const std::string& path, WalkFile& out, std::string& error, bool r
         return false;
       }
       cardFile = value == "off" ? std::string() : value;
+    } else if (key == "card1") {   // D2009: port 1's card (walk_table.h)
+      std::string value;
+      if (!(words >> value)) {
+        error = where + "card1 needs a file, empty or off";
+        return false;
+      }
+      card1File = value == "off" ? std::string() : value;
     } else if (key == "card-written") {   // K8 U3a: the oracle's card data file at the walk's end, under KAMATA_MENU_TRACES (walk_table.h)
       std::string value;
       if (!(words >> value)) {
@@ -158,12 +211,15 @@ bool loadWalk(const std::string& path, WalkFile& out, std::string& error, bool r
       row.record = recordOn;
       row.pollSites = pollSites;
       row.card = cardFile;
+      row.card1 = card1File;
       row.cardWritten = cardWritten;
       row.scope = scope;
       row.helpers = helpers;
       row.raceAround = raceAround;
       row.menusReload = menusReload;
       row.unloggedPolls = unloggedPolls;
+      row.librarySounds = librarySounds;
+      row.raceLoad = raceLoad;
       out.rows.push_back(row);
     } else {
       error = where + "unknown key " + key;

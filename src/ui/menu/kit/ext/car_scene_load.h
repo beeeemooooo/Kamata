@@ -6,6 +6,9 @@
 
 namespace kamata::ui::menu {
 
+// The car scene's first resource entry (the cars' common scene: the garage, the car select, the factory and the VS car page load it, `0x274120(0x2E8, .., 2)`) and its second.
+inline constexpr int kCarSceneEntry = 0x2E8, kCarSceneSecondEntry = 0x2F4;
+
 // One step of the load; 1 when both entries are in. `step` is the game's word 0x3342B4 (gp - 0x63BC): 0 loading the first entry, 1 the second. The caller keeps the word (in its pool) and passes it every call.
 int carSceneLoad(MenuKit& kit, std::uint32_t& step);
 

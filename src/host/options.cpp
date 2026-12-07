@@ -214,7 +214,7 @@ struct LineState {
   RaceOptions o;
   GivenOnCommandLine given;
   bool temporalGiven = false, race = false, sizeGiven = false;
-  std::optional<bool> fullScreenGiven, vrrGiven, soundGiven, rumbleGiven, rearMirrorGiven;
+  std::optional<bool> fullScreenGiven, vrrGiven, soundGiven, rumbleGiven, rearMirrorGiven, extraChaseGiven;
 };
 
 OptionTaken accepted() { return {true, {}}; }
@@ -331,7 +331,8 @@ OptionTaken takeRunOption(Argument& arg, LineState& s) {
     ++arg.i;
   } else if (a == "--press") {
     if (!arg.hasValue) return missingValue(arg);
-    if (!parsePress(value, o.script)) return refused("--press wants BUTTON@TICK (start, confirm, back, escape, up, down, left, right or square, and a flow tick): " + std::string(value));
+    if (!parsePress(value, o.script)) return refused("--press wants BUTTON@TICK (start, confirm, back, escape, up, down, left, right, square or circle, and a flow tick; escape is the cancel only: the music player is left with circle, though a "
+                                                        "played window's Escape sends both): " + std::string(value));
     if (o.script.back().button == ScriptedButton::View) return refused("--press view is the race's button, which the flow's screens ignore: it is --race-press view@T of --race");
     ++arg.i;
   } else if (a == "--deterministic") {
@@ -482,6 +483,10 @@ OptionTaken takePlayerOption(Argument& arg, LineState& s) {
     o.padLayout = *layout;
     s.given.padLayout = true;
     ++arg.i;
+  } else if (a == "--extra-chase-camera" || a == "--no-extra-chase-camera") {
+    if (const std::string both = setOnce(s.extraChaseGiven, a == "--extra-chase-camera", "--extra-chase-camera", "--no-extra-chase-camera"); !both.empty()) return refused(both);
+    o.extraChaseCamera = a == "--extra-chase-camera";
+    s.given.extraChaseCamera = true;
   } else if (a == "--rear-mirror" || a == "--no-rear-mirror") {
     if (const std::string both = setOnce(s.rearMirrorGiven, a == "--rear-mirror", "--rear-mirror", "--no-rear-mirror"); !both.empty()) return refused(both);
     o.view.rearMirror = a == "--rear-mirror";
@@ -514,6 +519,10 @@ OptionTaken takeMenusOption(Argument& arg, LineState& s) {
   } else if (a == "--shots") {
     if (!arg.hasValue) return missingValue(arg);
     if (!parseTickList(value, o.shotList)) return refused("the value of --shots is not a list of tick numbers: " + std::string(value));
+    ++arg.i;
+  } else if (a == "--flow-shots") {
+    if (!arg.hasValue) return missingValue(arg);
+    if (!parseTickList(value, o.flowShots)) return refused("the value of --flow-shots is not a list of tick numbers: " + std::string(value));
     ++arg.i;
   } else if (a == "--race-shots") {
     if (!arg.hasValue) return missingValue(arg);
@@ -583,8 +592,12 @@ std::string flowRefusal(RaceOptions& o, bool race, bool menusShot) {
     }
     if (!o.script.empty() && !o.hidden && !menusShot) return "--press is for a window that is never shown (--hidden): in a window someone plays, it would be ignored";
     if (o.hidden && !o.pressStartAt && o.script.empty()) return "a hidden flow has no one to press Start: give --press-start-at N or --press start@N";
+    if (!o.flowShots.empty() && (menusShot || !o.hidden)) return "--flow-shots is an option of a hidden flow (--hidden): the pictures of its ticks, as the window draws them";
+    if (!o.flowShots.empty() && o.out.empty()) o.out = "shot.png";   // (the stem of the pictures)
     o.flow = !menusShot;
     if (o.flow) o.menus = true;   // the game's menus are the flow's (fast boot C): `--menus` is accepted and changes nothing there
+  } else if (!o.flowShots.empty()) {
+    return "--flow-shots is an option of a hidden flow (kamata without --race, with --hidden)";
   } else if (o.pressStartAt || !o.script.empty()) {
     return "--press-start-at and --press are options of the flow (kamata without --race)";
   }
@@ -608,10 +621,11 @@ std::string deterministicRefusal(RaceOptions& o, const LineState& s) {
   if (o.shot && o.shotRange) return "--shot T and --shot-range A-B are two ways to ask for pictures: give one";
   const bool pictures = o.shot || o.shotRange;   // the run that writes pictures
   if (pictures) o.deterministic = true;
-  if (!o.deterministic && (!o.out.empty() || o.picturesPerTick)) return "--out and --pictures-per-tick are options of the deterministic run (--deterministic, --shot or --shot-range)";
+  const bool flowPictures = !o.flowShots.empty();   // a hidden flow's pictures (--flow-shots) are named by --out too
+  if (!o.deterministic && ((!o.out.empty() && !flowPictures) || o.picturesPerTick)) return "--out and --pictures-per-tick are options of the deterministic run (--deterministic, --shot or --shot-range); --out also of --flow-shots";
   if (o.checkInputs && !o.deterministic) return "--check-inputs is an option of the deterministic run (--deterministic, --shot or --shot-range)";
   if (!o.soundOut.empty() && !o.deterministic) return "--sound-out is an option of the deterministic run (--deterministic, --shot or --shot-range)";
-  if (!pictures && !o.out.empty()) return "--out names the file of a --shot (the stem of the pictures of a --shot-range)";
+  if (!pictures && !flowPictures && !o.out.empty()) return "--out names the file of a --shot (the stem of the pictures of a --shot-range or of --flow-shots)";
   if (o.shot && o.maxTicks != UINT64_MAX) return "--shot T runs ticks 0 to T: it does not take --ticks";
   if (o.shotRange && o.maxTicks != UINT64_MAX) return "--shot-range A-B runs ticks 0 to B: it does not take --ticks";
   if ((o.autodrive || !o.viewPressTicks.empty()) && !o.deterministic && !o.headless) return "--autodrive and --race-press view@T are options of the deterministic run (--deterministic, --shot or --shot-range) and of --headless: not of a run played in a window";
@@ -711,6 +725,7 @@ const char* raceUsage() {
          "  --no-sound: the windowed run opens no audio device (the sound is still made and hashed: every run prints its audio hash, and the replay hash does not depend on it)\n"
          "  --no-rumble: the race's vibration switch is off and the controller is never told to vibrate; --record file.krpl writes the pad samples of a race played by hand as a replay\n"
          "  --pad-layout game|analog: a gamepad as the game's DualShock (Cross and Square the pedals, L2 and R2 look back; the default) or with analog pedals on R2 and L2 and the look back on Circle (wins over kamata.ini)\n"
+         "  --extra-chase-camera, --no-extra-chase-camera (win over kamata.ini's extra_chase_camera): the race's view button goes from the view from the car to the chase camera, then to a chase camera farther back, then back; the race's recording keeps it (a version 5 file)\n"
          "  --rear-mirror, --no-rear-mirror: (developer, parked: docs/status/k8/rear-mirror.md) the one-player race's rear-view mirror in the view from the car, or none (the default)\n"
          "  --draw-distance N (0 to 16): the course blocks of N sections on each side of yours are drawn too, 0 is the game's; it is what the picture shows and changes nothing of the race or its hashes (win over kamata.ini)\n"
          "  --ray-shadows, --ray-reflections (and --no-ray-shadows, --no-ray-reflections): ray tracing on or off (K9; off by default; win over kamata.ini [graphics]). A run nobody plays (--deterministic, --shot, --hidden, --expect) ignores kamata.ini and has them off unless a switch says so\n"
@@ -729,6 +744,7 @@ const char* raceUsage() {
          "  [--size WxH] [--press BUTTON@TICK]... draws the menus alone: their tick T (0 is the first), pads from the --press script, one tick at a time on the deterministic run\n"
          "  --menus-states: a line whenever the machine's screen or state changes;\n"
          "  --shots T1,T2,... (with --menus --shot T): the pictures of those menus ticks of one run, each to <--out stem>-<tick>.png\n"
+         "  --flow-shots T1,T2,... (a hidden flow: --hidden, --press): the window's picture after each of those flow ticks, read before it is shown, each to <--out stem>-<tick>.png (--rate 60 for one picture a tick)\n"
          "  --shot-times (with --shots): the milliseconds each picture's drawing took are printed; --shot-async: the 3D scenes' cars are built in the background as in the window (a picture shows the 2D alone until they are ready) and do not hold the picture\n"
          "  --shot-race N (with --menus --shot T): the menus run up to T ticks until they choose a race, which is then loaded and run on the deterministic run, and its tick N is the picture\n"
          "  --resize-at N WxH makes the window WxH after N pictures (the resize's check)\n"

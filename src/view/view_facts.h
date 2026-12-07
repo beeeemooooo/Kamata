@@ -365,7 +365,7 @@ struct HudFacts {
   std::array<std::int32_t, 3> bestSections{};   // `DAT_01DC09A4`, the best lap's section times before the lap was beaten (`Race::bestLapSectionsBefore`): the section sign's difference row and stored time (D203)
   std::int32_t player = 0;          // whose record this is: 0, or 1 for the second player's HUD of the two-player race (its elements are laid out `player * 0xE0` rows down, `0x2538F0`)
   std::int32_t timeLimit = 0;       // the race's time limit in frames (`Race::timeLimit`, hub +0xA14): the two-player race's timer panel shows it as minutes and seconds (`0x217E78`)
-  std::int32_t carClass = 0;        // the player's car's class and variant words (hub +0x3C0 + 0x70 p: the menu's choice): the two-player tachometer's red zone is read from them (kind 0x1B); 0 until the menu's words are carried (D1112)
+  std::int32_t carClass = 0;        // the player's car's class and variant words (the class and variant words of the player's menu block, hub +0xC0 + 0x70 p: the menu's choice): the two-player tachometer's red zone is read from them (kind 0x1B)
   std::int32_t carVariant = 0;
   bool lit = false;                 // true when the car is in the dark (node bits bit 1): the pointer and the panels light up
   std::int32_t bestLap = 0;

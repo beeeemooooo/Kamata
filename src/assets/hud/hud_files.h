@@ -18,6 +18,9 @@ namespace kamata::assets {
 constexpr std::int32_t kLargestHudKind = 0x1A;
 // The kind the two-player race gives both players' HUD (`0x251710` forces it in race mode 6: the 28th table word, beyond the game's own largest kind of the one-player races).
 constexpr std::int32_t kTwoPlayerHudKind = 0x1B;
+// The kind whose tachometer shows the revs in digits (a sweep gauge: `0x2524E0` draws them, and `0x2538F0` draws its sprite `kind | 1` before the pointer), and the one whose gear sprite is a reel (a needle
+// kind: formats/HUD.md 7). The last kind that loads a needle file: the needle kinds are 0 to 5 and 12 to this one but the rev digits'.
+constexpr std::int32_t kRevDigitsHudKind = 0x13, kGearReelHudKind = 0x14, kLastNeedleHudKind = 0x15;
 constexpr bool isHudKind(std::int32_t kind) { return kind >= 0 && (kind <= kLargestHudKind || kind == kTwoPlayerHudKind); }
 
 // The files of one kind, in the order the game loads them (needle file or tachometer file, then the first and the second panel file: the record's +0x14 and +0x18; the game draws with the second first,
@@ -36,6 +39,11 @@ struct HudFiles {
 
 // Whether the game's loader gives the kind a needle file (kinds 0 to 5 and 12 to 21 but 0x13); the other kinds load a tachometer file.
 bool loadsNeedleFile(std::int32_t kind);
+
+// The HUD kind of a car, from the class and variant words of the player's menu block (hub +0xC0 and +0xC4): `class * 3 + variant` for a class under 6, else `class + 12`. This is the word `0x21AAB8` stores at +0xE0
+// of the hub (+0x20 of the player's block), which `0x217678` hands to the HUD loader `0x251710`: every car has a kind of its own, and with it its tachometer's face, its pointer's file and its red zone. Fails, saying which
+// words, for a car whose kind is not one of the game's 27 (0 to 0x1A).
+core::Outcome<std::int32_t> hudKindOfCar(std::int32_t carClass, std::int32_t variant);
 
 // The two-player tachometer's red zones (`0x2524E0`, kind 0x1B): 26 words by `class * 3 + variant` (a class under 6) or `class + 12`: 24 read from the executable, then the two immediates the
 // function stores itself (7000 and 8500 revs).

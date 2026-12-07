@@ -8,7 +8,8 @@
 //   RaceStart   the Grand Prix runner's typed choice: the race `raceStartOfMenus` makes of it (menu_race_start.h) is loaded and the exit is `RaceChosen`; a run with no races to load logs it and keeps it (`chosenRace`) and goes on.
 //               A choice no race can have is logged once and the menus stay (the runner keeps answering RaceStart). On the first tick after a race the runner's stale RaceStart is discarded and the menus start at the main menu (D1425).
 //               This relies on the flow's wait (Mode::Loading) stepping at least once between the menus and the race, so that the return is a gap in `context.tick`.
-//   Exit        `ui::menu::MenuExit`: `kMenuExitBack` the title, `kMenuExitEnding` the ending; another code is logged once and the menus go on.
+//   Exit        `ui::menu::MenuExit`: `kMenuExitBack` the title, `kMenuExitEnding` the ending; `kMenuExitMusicPlayer` the music player when its preview was loaded
+//               (`MusicPlayer`), else logged once and the menus go on into the options' loading state; another code is logged once and the menus go on.
 //   Unported    a screen no one has ported yet: the log names it once, a line of the overlay says so while it is shown, and the menus return to the main menu (the run never fails for a missing screen). In a browser
 //               run the screen stays, the line says it is not ported.
 //
@@ -31,12 +32,15 @@
 #include "host/menu_services.h"
 #include "host/menu_tables.h"
 #include "host/menu_text_bank.h"
+#include "host/music_player_preview.h"
 #include "host/race_controls.h"
 #include "host/race_loads.h"
 #include "host/screen_picture.h"
 #include "host/sound_assets.h"
 #include "host/turntable_frames.h"
+#include "ui/loading/loading_constants.h"
 #include "ui/menu/machine/menu_machine.h"
+#include "view/loading_frame.h"
 
 namespace kamata::host {
 
@@ -61,6 +65,8 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
     const MenuTextBank* textBank = nullptr;   // the information line's bank, followed to the layout block the machine installed; null: the line draws nothing
     bool logStates = false;               // --menus-states: a line on standard error each time the machine's group, screen or state changes (to script a run with --press)
     const TurntableFrames* turntableFrames = nullptr;   // playtest 4: the turntable paths' frame counts; null: the status report keeps the intro's 0x4B0 (said once)
+    const ui::LoadingConstants* loading = nullptr;      // the "Now Loading" animation's constants, for a screen that draws it (`view::loading_draw`); null: such a tick shows the menus' layer (it holds nothing else)
+    assets::MenuRelease::HeapMarkLoad heapMark{};   // D2009: the VS menu's heap mark (`MenuRelease::vsHeapMark`, `HostMenuServices::useHeapMark`); none: every load into a heap replaces what it held
   };
   explicit MenuFlowScreen(Parts parts);
   ~MenuFlowScreen() override {
@@ -74,7 +80,8 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
 
   flow::ScreenStatus step(const flow::ScreenInput& input, flow::ScreenContext& context) override;
   flow::ScreenExit exit() const override { return exit_; }
-  ScreenPicture picture() const override { return &picture_; }
+  // The tick's picture: the menus' layer, or the loading screen's on a tick whose screen drew the animation `0x245A88` (the music player's hand-off: the game draws nothing else then).
+  ScreenPicture picture() const override { return loadingShown_ ? ScreenPicture(&loadingFrame_) : ScreenPicture(&picture_); }
 
   // What the last tick made: the calls (the test hashes them: `view::hashMenuCallFrame`) and the machine's words.
   const view::MenuCallFrame& frame() const { return frame_; }
@@ -120,8 +127,18 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
   ui::menu::MenuResult stepHandler(std::size_t row, const std::array<flow::PadWords, 2>& pads, std::uint32_t handler, flow::ScreenContext& context);
   // K8 RP: what a race-side screen's own start writes in the menus' state outside its tick (`start`, the screen's function: the replay's start `0x216408` sets the overlay's counter, `0x25F868`).
   void startRaceSide(std::size_t row, void (*start)(ui::menu::MenuState& state, std::size_t row)) { start(*state_, row); }
+  // The music player (docs/status/k8/music-player.md): its preview is loaded behind screen 0B's race-loader poll (`MusicPlayerPreview`, with `Parts::demos`; none: the hand-off is logged and the menus go on), and
+  // the menus' exit `MusicPlayer` hands off to the flow's player. `endMusicPlayer` is the player's end, made at the menus' entry from it: the preview goes, and the options' loader takes the original's 93 polls (as
+  // after the ending).
+  void endMusicPlayer();
+  // One tick of the player's row (`music_room`) under the preview's handler word, bracketed by the menus' sound; `soundEnd`: the demo wrapper's music stop at its fade's count 10 comes first in the tick.
+  ui::menu::MenuResult stepMusicRoom(std::size_t row, const std::array<flow::PadWords, 2>& pads, bool soundEnd, flow::ScreenContext& context);
+  static constexpr std::uint32_t kMusicPlayerHandler = 0x20005;   // the demo handler in its preview mode
+  // The menus' sound, for the music player's screen (the demo wrapper's own calls at the fade's count 10); null: none.
+  MenuSound* sound() const { return parts_.sound; }
 
  private:
+  std::int32_t pollPreview();   // the race loader's answer to the hand-off (`HostMenuServices::useRaceLoad`)
   // One tick of a registry row outside the dispatcher, shared by `stepRaceSide` and `stepHandler`: `words` writes the caller's own inputs after the menus' (menu_flow_screen.cpp).
   ui::menu::MenuResult runScreenTick(std::size_t row, const std::array<flow::PadWords, 2>& pads, flow::ScreenContext& context, MenuSound* sound, const std::function<void()>& words);
   void reset();   // the menus start again: a fresh machine state over the colour table
@@ -129,6 +146,7 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
   void enterBrowsed(int row);
   flow::ScreenStatus finish(const ui::menu::MenuResult& result);
   void makeOverlay();
+  void showLoading();   // the tick's loading draw, if its screen made one, as `loadingFrame_`
   void writeInputs();
   std::uint32_t turntableFrames();   // playtest 4: the status report's turntable count (`writeInputs`)
   void refuseRace(const std::string& why);   // a chosen race the host cannot make: the overlay's line, the log once, the main menu
@@ -143,6 +161,8 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
   HostMenuServices services_;
   std::optional<MenuBrowser> browser_;
   MenuScenePicture picture_;
+  view::LoadingFrame loadingFrame_;
+  bool loadingShown_ = false;
   flow::ScreenExit exit_ = flow::ScreenExit::Next;
   std::uint64_t ticks_ = 0;
   std::uint64_t unportedCount_ = 0;
@@ -159,6 +179,10 @@ class MenuFlowScreen final : public flow::Screen, public ScreenPictureSource {
   bool turntableMissNoted_ = false;   // playtest 4: a missing turntable count is said once
   bool quiet_ = false;
   core::LivePadSetups livePads_{};   // `MenuContext::livePadConfig`
+  std::optional<MusicPlayerPreview> preview_;   // the music player's preview load (with `Parts::demos`)
+  std::uint32_t previewGroup_ = kBootCourseGroup;   // the hub's course group (`0x1DBFCF8`): the boot's 2, then the last race's
+  static constexpr std::uint32_t kBootCourseGroup = 2;
+  bool previewNoted_ = false;   // a preview that cannot be had is said once
   std::optional<RaceStart> chosenRace_;
   std::optional<MenuRaceChoice> chosenChoice_;
   std::array<std::uint32_t, 6> lastLogged_{0xFFFFFFFFu, 0, 0, 0, 0, 0};   // group, screen, state, sub mode and the two selection words at the last `--menus-states` line

@@ -22,5 +22,7 @@ kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hu
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_triangle_opaque ps_6_5 g_hud_ps_triangle_opaque)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_scale ps_6_5 g_hud_ps_scale)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_triangle_scale ps_6_5 g_hud_ps_triangle_scale)
+kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_add ps_6_5 g_hud_ps_add)
+kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_triangle_add ps_6_5 g_hud_ps_triangle_add)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_vs_resolve vs_6_5 g_hud_vs_resolve)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_resolve ps_6_5 g_hud_ps_resolve)

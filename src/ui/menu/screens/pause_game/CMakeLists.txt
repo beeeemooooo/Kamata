@@ -1,1 +1,1 @@
-target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pause_game.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../kit/ext/race_helpers.cpp)
+target_sources(kamata_ui_menus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/pause_game.cpp ${CMAKE_CURRENT_SOURCE_DIR}/pause_common.cpp ${CMAKE_CURRENT_SOURCE_DIR}/pause_list.cpp ${CMAKE_CURRENT_SOURCE_DIR}/pause_sound.cpp ${CMAKE_CURRENT_SOURCE_DIR}/pause_retire.cpp)

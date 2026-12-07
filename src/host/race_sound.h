@@ -61,6 +61,8 @@ class RaceSound {
   // The sound as it was made, for a race that starts over in the same object (K8 A2: each entry of the demo restarts its session): every voice and stream stopped as `stopAll` does (what was written to the ring, and
   // the reverb's tail, play out), the adapter's memory of keys, fields and streams cleared and the read-back at rest, so that the next first tick reads what it read the first time. The hash and the counts go on.
   void restart();
+  // The music player's DJ package is bound (the menus' sound only, `MenuSound::bindDjClips`): its memory clips stream from the package (`SoundAdapter::bindClipPackage`).
+  void bindClipPackage() { adapter_.bindClipPackage(); }
 
   // What the game reads in a tick: the streams' progress from the block just rendered, and the voices' report, which is the one the previous tick's block made (read in the tick after
   // next; at rest before the first). Both are the `TickInput::soundReport` and `TickInput::streamProgress` of the next tick.

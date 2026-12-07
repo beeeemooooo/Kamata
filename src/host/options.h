@@ -98,6 +98,7 @@ struct RaceOptions {
   bool sound = kDefaultSound;             // --no-sound: the windowed run opens no audio device (the mixer still runs: the simulation reads what it says, so the replay hash is one)
   bool rumble = kDefaultRumble;            // --no-rumble: the race plays with the game's vibration switch off and the controller is never told to vibrate (every test launch has it)
   PadLayout padLayout = kDefaultPadLayout;  // --pad-layout game|analog: the gamepads' layout (host/pad_layout.h)
+  bool extraChaseCamera = false;            // --extra-chase-camera / --no-extra-chase-camera (kamata.ini extra_chase_camera; ours): the view button has a farther chase camera after the game's (`RaceStart::extraChaseCamera`)
   // K9's graphics options (kamata.ini [graphics]): always off / Taa in a run nobody plays unless the switch is given (`applyPlayerSettings` never fills them there).
   bool rayShadows = false;                  // --ray-shadows / --no-ray-shadows
   bool rayReflections = false;              // --ray-reflections / --no-ray-reflections
@@ -113,6 +114,7 @@ struct RaceOptions {
   std::optional<MenuJump> jump;   // --jump <name> (host/menu_jump.h): a menus' picture with no race (`--menus --shot T --shots ...`; the results' award scenes: host/results_jump.h; the turntable: host/live/turntable_shot.h)
   std::string menuScreen;        // --screen <name>: the screen the menus start in (a registry name); empty: the main menu
   std::vector<std::uint64_t> shotList;   // --shots T1,T2,...: with --menus --shot, the pictures of those menus ticks of one run, written to <--out stem>-<tick>.png
+  std::vector<std::uint64_t> flowShots;   // --flow-shots T1,T2,... (a hidden flow, --hidden): the window's picture after the flow's tick T, read from the swap chain's buffer before it is shown, written to <--out stem>-<tick>.png
   bool shotTimes = false;       // --shot-times (with --shots): each picture's drawing time is printed (K8 R1 part 3)
   bool shotAsync = false;       // --shot-async (with --shots): the scenes' cars are built in the background as in the window, and a picture does not wait for them
   bool logStates = false;       // --menus-states (with --menus): a line on standard error whenever the machine's group, screen or state changes (to script --press by the tick)
@@ -164,7 +166,7 @@ core::Outcome<RaceOptions> parseRaceOptions(std::span<const std::string_view> ar
 
 // Which of the options the player's settings also hold (kamata.ini) the command line gave: those keep the command line's value over the ini's (host/apply_settings.h, the portable launch).
 struct GivenOnCommandLine {
-  bool threads = false, size = false, fullScreen = false, rate = false, vrr = false, adapter = false, sound = false, rumble = false, padLayout = false, drawDistance = false, rayShadows = false, rayReflections = false, lighting = false, antiAliasing = false, frameLatency = false, temporal = false;   // size: --size or --resize-at; temporal: --taa or --no-taa
+  bool threads = false, size = false, fullScreen = false, rate = false, vrr = false, adapter = false, sound = false, rumble = false, padLayout = false, extraChaseCamera = false, drawDistance = false, rayShadows = false, rayReflections = false, lighting = false, antiAliasing = false, frameLatency = false, temporal = false;   // size: --size or --resize-at; temporal: --taa or --no-taa
 };
 
 // The options and what the command line gave of them.

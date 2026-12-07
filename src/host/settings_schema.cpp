@@ -145,6 +145,9 @@ const std::vector<Key>& keys() {
          return true;
        },
        "; How far the course is drawn, so that its buildings and trees do not appear as you come to them. 0: the game's own (it draws what it listed for the section you are in). 1 to 16: the lists of that many sections on each side of yours are drawn too; more costs more time to draw (--draw-distance N wins over it).", "0"},
+      {"display", "extra_chase_camera", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "extra_chase_camera is true or false"; return readBool(v, s.extraChaseCamera); },
+       "; true: the race's view button has a third camera, the chase camera from farther back: view from the car, chase camera, far chase camera, view from the car. false: the game's two (changes at the next race;\n"
+       "; --extra-chase-camera and --no-extra-chase-camera win over it).", "false"},
       {"graphics", "ray_shadows", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "ray_shadows is off or on"; return readBool(v, s.rayShadows); },
        "; on: ray-traced sun shadows (needs a graphics card with ray queries; changes at the next race). Off: the game's own shadows alone. (--ray-shadows and --no-ray-shadows win over it.)", "off"},
       {"graphics", "ray_reflections", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "ray_reflections is off or on"; return readBool(v, s.rayReflections); },

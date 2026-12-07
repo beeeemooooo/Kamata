@@ -21,8 +21,9 @@ enum class Mode : std::uint8_t {
   Replay,   // the game's Replay of the race that was finished, chosen at the results and ending back at them (K6 H1c, D1126); only a run that has the screen has this mode
   Menus,    // the game's menus (K8): one screen of the flow that holds every menu screen inside it (the dispatcher's own machine, docs/behaviour/menus.md); only a run that has the screen has this mode
   Ending,   // the game's ending and the staff roll (the handlers 0x60003 and 0x60004 of the attract list), entered from the menus and ending back at them (K8); only a run that has the screen has this mode
+  MusicPlayer,  // the options' music player (the demo handler's preview mode, 0x20005): entered from the menus and ending back at them; only a run that has the screen has this mode
 };
 
-inline constexpr std::size_t kModeCount = static_cast<std::size_t>(Mode::Ending) + 1;   // the enumeration's size: an array indexed by mode (the host's pictures) has this many
+inline constexpr std::size_t kModeCount = static_cast<std::size_t>(Mode::MusicPlayer) + 1;   // the enumeration's size: an array indexed by mode (the host's pictures) has this many
 
 }  // namespace kamata::flow

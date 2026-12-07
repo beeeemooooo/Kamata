@@ -6,11 +6,13 @@
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/text_ref.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 
 namespace kamata::ui::menu::gp_standings {
 
 namespace award = kit::ext::award;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
 
 namespace {
 

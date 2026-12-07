@@ -1,6 +1,6 @@
 #include "ui/menu/kit/ext/results_name_entry.h"
 
-#include "career/rules/trial_rank.h"
+#include "career/rules/typed_name.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 
 namespace kamata::ui::menu::kit::ext::results {

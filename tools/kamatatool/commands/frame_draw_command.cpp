@@ -41,6 +41,9 @@ struct DrawOptions {
   bool debug = true;
   bool hud = false;   // the owner's race HUD over the picture
   bool hudLit = false;   // with --hud: the car is in the dark (the tunnel): the lit tachometer and panels
+  int hudKind = -1;      // with --hud: the HUD kind (0 to 26) in place of the owner's frame's 0
+  int hudRevs = -1;      // with --hud: the revs in place of the owner's frame's 6,250
+  int hudGear = -1, hudSpeed = -1, hudManual = -1;   // with --hud: the gear, the speed word and the manual flag of a picture to match
   std::string hudOut;  // with --hud: the HUD target alone over black, as a PNG (for tools/study/measure_hud.py)
   std::string rtView, rtOut;   // K9 RT1's check picture: the view (distance, instance, material) and the PNG it is written to
   unsigned rtBench = 0;        // K9 RT1's numbers: the frame recorded this many times with ray tracing off and on (and the cost of making the structures)
@@ -86,6 +89,21 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
       o.hud = true;
     } else if (a == "--hud-lit") {
       o.hudLit = true;
+    } else if (a == "--hud-kind" && hasValue) {
+      if (!parseWholeNumber(value, o.hudKind)) return false;
+      ++i;
+    } else if (a == "--hud-revs" && hasValue) {
+      if (!parseWholeNumber(value, o.hudRevs)) return false;
+      ++i;
+    } else if (a == "--hud-gear" && hasValue) {
+      if (!parseWholeNumber(value, o.hudGear)) return false;
+      ++i;
+    } else if (a == "--hud-speed" && hasValue) {
+      if (!parseWholeNumber(value, o.hudSpeed)) return false;
+      ++i;
+    } else if (a == "--hud-manual" && hasValue) {
+      if (!parseWholeNumber(value, o.hudManual)) return false;
+      ++i;
     } else if (a == "--hud-out" && hasValue) {
       o.hudOut = value, ++i;
     } else if ((a == "--rt-view" || a == "--rt-debug") && hasValue) {
@@ -102,7 +120,7 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
       o.out = value, ++i;
     } else if (a == "--adapter" && hasValue) {
       o.adapter = value, ++i;
-    } else if (a == "--course" && hasValue) {
+    } else if ((a == "--map" || a == "--course") && hasValue) {   // the map's number is the race's group (`--course` is the old name, kept as an alias for one release: D112)
       {
       if (!parseWholeNumber(value, o.course)) return false;
       ++i;
@@ -258,7 +276,7 @@ int writeRtPicture(rhi::Device& gpu, render::Executor& executor, const DrawOptio
 int runFrameDraw(std::span<const std::string_view> args) {
   DrawOptions options;
   if (!parseOptions(args, options)) {
-    std::fprintf(stderr, "usage: kamatatool frame-draw <disc: CHD or folder> --out <file.png> [--course N] [--adapter name] [--size WxH] [--hud [--hud-lit] [--hud-out <hud.png>]] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--no-debug]\n");
+    std::fprintf(stderr, "usage: kamatatool frame-draw <disc: CHD or folder> --out <file.png> [--map N (alias --course)] [--adapter name] [--size WxH] [--hud [--hud-lit] [--hud-kind K] [--hud-revs R] [--hud-gear G] [--hud-speed S] [--hud-manual 0|1] [--hud-out <hud.png>]] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--no-debug]\n");
     return kExitError;
   }
   auto source = loadFrameSource(options.disc, options.course, kLiftThreads);
@@ -316,7 +334,7 @@ int runFrameDraw(std::span<const std::string_view> args) {
     }
     std::vector<std::uint8_t> image;
     if (options.hud) {
-      auto composed = composeOwnersRaceHud(options.disc, static_cast<std::uint32_t>(options.course), options.hudLit, *gpu, targets);
+      auto composed = composeOwnersRaceHud(options.disc, static_cast<std::uint32_t>(options.course), options.hudLit, HudOverrides{options.hudKind, options.hudRevs, options.hudGear, options.hudSpeed, options.hudManual}, *gpu, targets);
       if (!composed.ok()) {
         std::fprintf(stderr, "kamatatool: the HUD: %s\n", composed.error.c_str());
         return kExitError;

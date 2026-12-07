@@ -1,11 +1,10 @@
 # screen 5 (the options menu, `options_menu`) in W3, with the record compared byte by byte and the screen's word 0x334300 mirrored (items: 3 screen position, 5 the music player):
 #   1097 to 1210   states 0 and 1, then the list: Down x3 (item 3), Cross at 1210 (screen 9)
 #   1543 to 1580   back from the screen position page with the cursor on item 3; Cross at 1580 opens it again
-#   1703 to 1774   back from it again; Down, Down (item 5); Cross at 1775 enters screen 0xB (the timer 0x1E30818 set to 10) in the game. The first version shows Kamata's coming-soon notice there instead (D2014),
-#                  so the row ends at 1774, one tick before the decision (it ran to 1775, the entry's call, until 2026-11-27)
-#   1922 to 1949   back from the music player's time of day with the cursor on item 5; Cross at 1950 opens it again in the game (the notice in the first version: the row ends at 1949, D2014)
+#   1703 to 1775   back from it again; Down, Down (item 5), Cross at 1775 (screen 0xB, the timer 0x1E30818 set to 10)
+#   1922 to 1950   back from the music player's time of day with the cursor on item 5; Cross at 1950 opens it again
 record on
 row options_menu 1097 1210
 row options_menu_back 1543 1580
-row options_menu_music 1703 1774
-row options_menu_music_back 1922 1949
+row options_menu_music 1703 1775
+row options_menu_music_back 1922 1950

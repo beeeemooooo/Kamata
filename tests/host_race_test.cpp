@@ -234,6 +234,14 @@ static void aBadCommandLineIsRefusedAndNamed() {
   refusal({"--race", "--press", "start@3"}, "--press");     // the flow's option only
   refusal({"--press", "start"}, "--press");                // no tick
   refusal({"--press", "jump@3"}, "--press");               // no such button
+  refusal({"--flow-shots", "10"}, "--flow-shots");         // a hidden flow's: not a window someone plays
+  refusal({"--race", "--flow-shots", "10"}, "--flow-shots");
+  refusal({"--hidden", "--press", "start@3", "--flow-shots", "soon"}, "--flow-shots");
+  {   // a hidden flow's pictures: the ticks, named by --out's stem (shot.png when none)
+    const host::RaceOptions shots = parsed({"--hidden", "--press", "start@3", "--flow-shots", "10,20", "--disc", "d"});
+    CHECK(shots.flowShots == std::vector<std::uint64_t>({10, 20}) && shots.out == "shot.png" && shots.flow);
+    CHECK(parsed({"--hidden", "--press", "start@3", "--flow-shots", "10", "--out", "a.png", "--disc", "d"}).out == "a.png");
+  }
   refusal({"--race", "--remove-device-at"}, "--remove-device-at");                 // no value
   refusal({"--race", "--remove-device-at", "soon"}, "--remove-device-at");         // not a count
   refusal({"--race", "--headless", "--remove-device-at", "3"}, "--remove-device-at");   // no device to remove
@@ -662,6 +670,7 @@ static assets::HudArt bareHudArt() {
   assets::HudFont name;   // the lap and gain signs need the name font
   name.id = assets::kNameFont;
   art.fonts.push_back(name);
+  art.colours.assign(assets::kHudColourWords, 0x80808080u);   // a made-up colour table
   return art;
 }
 

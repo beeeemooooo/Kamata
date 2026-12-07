@@ -7,7 +7,9 @@
 #include "core/convert.h"
 #include "ui/menu/kit/ext/award_scene.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/ext/race_helpers.h"
+#include "ui/menu/kit/ext/results_exit.h"
 #include "ui/menu/kit/ext/resource_load.h"
 #include "ui/menu/kit/ext/results_bank.h"
 #include "ui/menu/kit/ext/results_history.h"
@@ -15,7 +17,7 @@
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
 #include "ui/menu/screens/results_free_run/results_free_run.h"
-#include "ui/menu/screens/results_gp_round/results_gp_round.h"
+#include "ui/menu/kit/ext/results_pieces.h"
 #include "ui/menu/screens/results_trial99/trial99_table.h"
 
 namespace kamata::ui::menu {
@@ -24,6 +26,10 @@ namespace u1b = kit::ext::u1b;
 namespace race = kit::ext::race;
 namespace table = trial99_table;
 namespace award = kit::ext::award;
+using kit::ext::results::choiceList;
+using kit::ext::results::classBox;
+using kit::ext::results::confirmBox;
+using kit::ext::results::resultsBackdrop;
 
 namespace {
 
@@ -31,7 +37,10 @@ constexpr std::uint32_t kStateList = 0xB, kStateLoad = 0xC, kStateScene = 0xD, k
 constexpr std::uint32_t kRectResults = 0x1D6AC70;
 constexpr std::uint32_t kPlaceWord = 0x1E30854, kTableFlagWord = 0x1E3086C;   // this run's place in the table (-1: none); 1 when the table follows the scene (its only choice is NEXT)
 constexpr std::size_t kDoneFlagHundredLaps = 6;   // `done_flags_a[6]` (0x1E2F32E): set when a run of a hundred laps is decided
-constexpr int kResultStay = 1, kResultRetry = 2, kResultNext = 3, kResultLeave = 4;
+using kit::ext::results::kResultLeave;   // the results' answers (`0x212DA8`'s switch, `kit/ext/results_exit.h`)
+using kit::ext::results::kResultReplay;
+using kit::ext::results::kResultRetry;
+using kit::ext::results::kResultStay;
 constexpr std::int32_t kResultsTrack = 0x15;   // the results' music
 // The scene: the award model 8 (resource entry 0x290 and its chain), the awards' environment map 0x2EC, the table of six floats at gp - 0x6FBC (the camera's distance, one degree, the rate, pi, two pi, the scale).
 constexpr std::int32_t kTrophyModel = 8, kAwardModelFirst = 0x280, kAwardsMap = 0x2EC;
@@ -39,7 +48,7 @@ constexpr std::uint32_t kSceneTable = 0x3336B4;
 constexpr std::uint32_t kTextRetry = 0x333F60, kTextExit = 0x32C8D6;
 constexpr std::int32_t kHundredLaps = 100, kLapsOfFullTrial = 99;
 
-std::int32_t asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
+using kit::ext::cast::asInt;
 
 // 0x270C78, state 0xB: the run's summary (laps, time, average speed, best lap).
 void drawRunSummary(MenuKit& kit) {
@@ -219,7 +228,7 @@ int stepList(MenuKit& kit) {
         return kResultStay;
       }
       sub = 0;
-      return kResultNext;
+      return kResultReplay;
     }
     decideRun(kit);
   }

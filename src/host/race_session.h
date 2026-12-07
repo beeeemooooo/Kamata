@@ -37,8 +37,10 @@ struct SessionSetup {
   std::array<CarAppearance, sim::kMaxRaceCars> appearance{};
   view::CutGeneration sceneCut = 0;   // the host's count of races started: a new race gets a larger one, so that the renderer sees the cut
   std::int32_t hudKind = 0;
+  std::array<HudCar, sim::kPlayerSpecCount> playerCars{};   // the players' cars (the menu's class and variant words): the HUD's records carry them
   ViewChoices view;                   // ours: what the picture shows beyond the game's (the player's kamata.ini choices, host/view_choices.h); no part of the race
   bool debugCameraCycle = false;      // OURS (the host's KAMATA_DEBUG_CAMERA_CYCLE for a race the player plays, `RaceSource::cameraCycle`): the view button cycles the race camera's modes (`sim::ViewRun::cycleCameraModes`), for this race and its restarts
+  bool extraChaseCamera = false;      // OURS (the race start's, `RaceStart::extraChaseCamera`): the view button has the extra chase camera (`sim::ViewRun::extraChaseCycle`), for this race and its restarts
 };
 
 struct TickHashes {
@@ -82,6 +84,14 @@ class RaceSession {
   // One tick of the demo race of the attract (`sim::stepDemoRaceTick`, docs/behaviour/flow.md 5.4): the same refusal rules as `step`; `start` is the pad's Start held. The race must be a demo (mode 8).
   // Returns whether the tick was the demo's last (its clock ended, or `start` was held). It makes no hashes (`stepUnhashed`'s rule: the flow's demo screen reads none, K10 demo race); `hashes()` gives the tick's after it.
   core::Outcome<bool> stepDemo(const sim::TickInput& input, bool start);
+  // The music player's preview (the demo with hub +0xC = 1, `0x20005`; docs/behaviour/menus/music_player_room.md): its clock has no Start end and no limit, and its one end is `endPreview`, the player's answer
+  // -99 (the fade out, 0x78 ticks). `demoClock` is the wrapper's clock as the last tick left it.
+  static constexpr std::int32_t kPreviewClassWord = 1;
+  bool isPreview() const;
+  void endPreview();
+  const sim::DemoClock& demoClock() const { return run_.clock; }
+  // The preview's generator after the player's own draws between two ticks (the game has one `rand`: the player's shuffles and clip choices draw from the stream the demo camera draws from).
+  void sharePreviewRandom(std::uint32_t state) { state_->libraryRandom = state; }
 
   // Starts the race over from its start state (`sim::setup` on a fresh state, the picture's records and the adapter new, the tick count 0), as the game's loader does at each demo: the data and the setup words
   // are kept, the scene-cut count is one larger so that the renderer sees a cut. Fails, saying so, when the set-up refuses (it did not before).
@@ -134,8 +144,14 @@ class RaceSession {
     std::array<std::uint32_t, 64> lapTimes{};
     // Playtest 3 (the other modes' results): the class word (hub +0xC: the duel's opponent), the pause word (0x1DC0150), and the first player's car's distance (+0x1FC, the free run's figure) and lap word (+0x204).
     std::uint32_t classWord = 0, padsHeld = 0, playerTravelled = 0, playerLap = 0;
+    // D1948 (the words the finish stores and the lap-time stage keeps, all of the sim already): the race's end keys of the first player (`finishKey[0]`, 0x1DC0A0C: the 99 trial's distance run), the second
+    // player's lap word (`finishLap[1]`, 0x1DC0A00), the two-player winner (0x1DC0B6C, 0 outside race mode 6), the best lap's three sector times (0x1DC0998) and the three sector words the page shows (0x1DC04B4).
+    std::uint32_t distance = 0, secondFinishLap = 0, winner = 0;
+    std::array<std::uint32_t, 3> sectorsRun{}, sectorsShown{};
   };
   ResultsFacts resultsFacts() const;
+  // The same words of any state (a test sets them by hand: the two-player winner, the sections), with the race's set-up for the course and class words.
+  static ResultsFacts resultsFactsOf(const sim::SimState& state, const sim::RaceConfig& config);
   // The words the replay's overlay (K8 RP, `0x25F870`) reads of the race, as the replay's last tick left them: the mode, the laps (`lapThreshold`), the first player's car's lap word and rank (+0x204 and +0xC64 of
   // `playerList[0]`: the game reads the lap through `*0x1DBFD18`, the same car outside the demo), the second player's car's lap word, the two-player race's winner flag (`0x1DC0B6C`: the race's end sets it to 1 when
   // player 1's place is not worse than player 0's, race-flow.md 3; 0 in the other modes) and the replay camera's view (`0x1D691C0`, `ViewRun::demo`).

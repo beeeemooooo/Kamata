@@ -36,6 +36,7 @@ enum class ScreenExit : std::uint8_t {
   RaceChosen,     // the menus' typed race choice (K8): the wait for its load and the race follow; the host reads which race from the menus' screen
   Ending,         // the menus' way out to the ending: the Grand Prix runner has written the attract list's handler 0x60003 (the career is complete); the ending's end leads back to the menus
   RoundFinished,  // a race that was a round of the Grand Prix ran to its end: the menus' runner shows the standings, so the menus follow and not the results
+  MusicPlayer,    // the menus' way out to the options' music player (its preview loaded behind the menus' poll); the player's end leads back to the menus, which are told so
 };
 
 // What the mode machine lends a screen for a tick: the one random stream of the program's run, which the next screen continues (the game's `rand` is one state across its

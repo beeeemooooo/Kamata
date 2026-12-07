@@ -23,12 +23,13 @@ namespace kamata::tool {
 namespace {
 
 constexpr std::uint32_t kCensusCourse = 0;   // the course whose map the art census builds (its digest depends on it)
-constexpr const char* kUsage = "usage: kamatatool hud-art <disc> [--kind N] [--out folder] [--expect key=value]...\n";
+constexpr const char* kUsage = "usage: kamatatool hud-art <disc> [--kind N] [--out folder [--raw]] [--expect key=value]...\n";
 
 struct Options {
   std::string disc;
   int kind = -1;  // -1: every kind
   std::string out;
+  bool raw = false;   // the sheets as the palettes have them, alpha included, not laid over a grey
   Expectations expectations;
 };
 
@@ -45,6 +46,8 @@ bool parse(std::span<const std::string_view> args, Options& options) {
       if (!parseKind(args[++i], options.kind)) return false;
     } else if (args[i] == "--out" && i + 1 < args.size()) {
       options.out = std::string(args[++i]);
+    } else if (args[i] == "--raw") {
+      options.raw = true;
     } else if (args[i] == "--expect" && i + 1 < args.size()) {
       if (!options.expectations.add(args[++i])) return false;
     } else {
@@ -54,13 +57,18 @@ bool parse(std::span<const std::string_view> args, Options& options) {
   return true;
 }
 
-// The colours of a texture as opaque RGBA8 for looking at: the game's alpha (kGameOpaqueAlpha is opaque) lays the colour over a grey, so a transparent texel is the grey.
-std::vector<std::uint8_t> toRgba(const assets::CpuTexture& texture) {
+// The colours of a texture as RGBA8. For looking at (`raw` false) the game's alpha (kGameOpaqueAlpha is opaque) lays the colour over a grey, so a transparent texel is the grey and the picture is opaque;
+// `raw` keeps the texels as the palette has them, the alpha in the game's own scale (0 to 128), for reading a palette's alpha.
+std::vector<std::uint8_t> toRgba(const assets::CpuTexture& texture, bool raw) {
   const std::vector<std::uint32_t> colours = assets::toColours(texture);
   constexpr std::uint32_t kGrey = 96, kOpaque = assets::kGameOpaqueAlpha;
   std::vector<std::uint8_t> out;
   out.reserve(colours.size() * 4);
   for (const std::uint32_t c : colours) {
+    if (raw) {
+      out.insert(out.end(), {static_cast<std::uint8_t>(c & 0xFF), static_cast<std::uint8_t>((c >> 8) & 0xFF), static_cast<std::uint8_t>((c >> 16) & 0xFF), static_cast<std::uint8_t>((c >> 24) & 0xFF)});
+      continue;
+    }
     const std::uint32_t alpha = std::min<std::uint32_t>(kOpaque, (c >> 24) & 0xFF);
     const auto mix = [alpha](std::uint32_t value) { return static_cast<std::uint8_t>((value * alpha + kGrey * (kOpaque - alpha)) / kOpaque); };
     out.insert(out.end(), {mix(c & 0xFF), mix((c >> 8) & 0xFF), mix((c >> 16) & 0xFF), 255});
@@ -138,11 +146,11 @@ void mixInto(Totals& totals, int kind, std::size_t index, const Placement& place
   totals.digest = core::fnv1a64(&placement.hash, sizeof placement.hash, totals.digest);
 }
 
-void writeSheet(const std::string& folder, int kind, const assets::HudSprite& sprite, const Placement& placement, Totals& totals) {
+void writeSheet(const std::string& folder, int kind, const assets::HudSprite& sprite, const Placement& placement, bool raw, Totals& totals) {
   std::filesystem::create_directories(folder);
   char name[64];
   std::snprintf(name, sizeof name, "k%d-%s-%016llx.png", kind, kFamilyNames[placement.family], wide(sprite.texture));
-  const core::Status status = core::writePng(std::filesystem::path(folder) / name, placement.sheet.width, placement.sheet.height, toRgba(placement.sheet));
+  const core::Status status = core::writePng(std::filesystem::path(folder) / name, placement.sheet.width, placement.sheet.height, toRgba(placement.sheet, raw));
   if (!status.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", status.error.c_str());
     ++totals.pngFailures;
@@ -223,7 +231,7 @@ void countKind(assets::GameFiles& game, const assets::ExecutableImage& image, co
     }
     ++kindWritten;
     mixInto(totals, kind, i, placement);
-    if (!options.out.empty() && sheetsWritten.emplace(sprites[i].texture ^ (std::uint64_t{placement.family} << 63), true).second) writeSheet(options.out, kind, sprites[i], placement, totals);
+    if (!options.out.empty() && sheetsWritten.emplace(sprites[i].texture ^ (std::uint64_t{placement.family} << 63), true).second) writeSheet(options.out, kind, sprites[i], placement, options.raw, totals);
   }
   totals.spritesWritten += kindWritten;
   totals.spritesUnwritten += kindUnwritten;

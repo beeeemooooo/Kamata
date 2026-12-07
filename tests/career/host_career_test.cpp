@@ -206,6 +206,22 @@ class FailingStore final : public career::SaveStore {
   core::Status save(std::size_t, const career::Record&) override { return core::failed("not here"); }
 };
 
+// D1642: the game's folder with no save in it is a good file with no entry; it is kept across stores and a save goes into it.
+void empty_folder() {
+  fresh_dir();
+  const std::string path = (kDir / "folder.kcar").string();
+  host::FileSaveStore store(path);
+  CHECK(!store.hasFolder());                       // no file: no folder
+  CHECK(store.createFolder().ok() && store.hasFolder());
+  CHECK(store.state(0) == career::SlotState::Empty && !career::holdsAnySave(store));   // made empty: no career
+  host::FileSaveStore reopened(path);
+  CHECK(reopened.hasFolder() && career::continueSlot(reopened) == std::nullopt);
+  CHECK(reopened.createFolder().ok() && !fs::exists(reopened.backupPath()));   // already there: nothing is written
+  CHECK(reopened.save(1, made_up_record(3, 0)).ok() && reopened.hasFolder() && reopened.state(1) == career::SlotState::Used);
+  std::ofstream(path, std::ios::binary | std::ios::trunc) << "junk";   // a file that cannot be read still holds the player's entries: it is a folder, and it is not made over
+  CHECK(host::FileSaveStore(path).hasFolder() && !host::FileSaveStore(path).createFolder().ok());
+}
+
 void continue_reports_a_failed_load() {
   FailingStore store;
   const career::CareerToContinue continued = career::careerToContinue(store);
@@ -292,6 +308,7 @@ int main() {
   career_file_round_trip();
   game_file_import_export();
   file_store();
+  empty_folder();
   continue_reports_a_failed_load();
   card_folder();
   presets();

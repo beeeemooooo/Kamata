@@ -15,6 +15,7 @@ struct SecondPad {
   bool confirm = false;      // chooses in the pause when the second player paused: the Start key or button, the south button
   bool back = false;         // continues from the pause: the gamepad's Triangle (the game's cancel)
   bool l1 = false, r1 = false, lookBack = false;   // gear down, gear up, look back
+  bool connected = false;    // a second gamepad is plugged in: the menus see a pad at port 1 whether or not a button is down (the VS menu's second player reads it; D1396, D1677)
   bool operator==(const SecondPad&) const = default;
 };
 
@@ -37,6 +38,7 @@ struct ControlState {
   bool l1 = false, r1 = false;   // the two upper shoulder buttons: the opening cinematic's view keys, the race's gear down and gear up
   bool triangle = false;    // the race's view button
   bool square = false;      // the menus' Square (the pause's sound page enters its edit mode with it: K8 H3): the X key, the gamepad's west button
+  bool circle = false;      // the menus' Circle (pad bit 0x20: only the music player reads it, its exit): the gamepad's east button, and the Escape key with the cancel
   bool lookBack = false;    // the race's look-back button (the pad's L2): the C key, a gamepad's L2 or R2 (Circle in the analog layout)
   bool select = false;      // the pad's Back/Select button, or F1 (not with --browse, where F1 is the browser's): opens and closes the settings menu (ours). The window reads its press from the event queue (`OverlayKey::Select`); no game screen reads this
   bool devWin = false;      // the developer's win key (F9, ours; a level, as the keys are): only a race stage of a run started with `--dev-win-key` reads it (host/race_stage.h)

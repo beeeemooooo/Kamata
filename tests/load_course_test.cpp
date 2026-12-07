@@ -10,6 +10,7 @@
 #include "check.h"
 #include "core/float_bits.h"
 #include "load/course_load.h"
+#include "load/race_rules_load.h"
 #include "assets/executable_image.h"
 #include "load_test_support.h"
 
@@ -173,9 +174,74 @@ void testRefusals() {
   CHECK(load::loadCourse(makePack(4, 152), {4, false}, cut).ok());
 }
 
+// The class rows (`0x215E58`). A pack whose section 4 words say which direction, row and word they are (1000 d + 100 r + i) and whose section 5 words are 0xA0000000 + index.
+assets::CoursePack makeRowsPack() {
+  assets::CoursePack pack;
+  for (std::size_t d = 0; d < assets::kCourseDirections; ++d)
+    for (std::size_t r = 0; r < assets::kCourseClassRows; ++r)
+      for (std::size_t i = 0; i < 4; ++i) pack.classRows[d][r][i] = static_cast<std::uint32_t>(1000 * d + 100 * r + i);
+  pack.drawPacket.assign(2624, 0);
+  for (std::size_t w = 0; w < pack.drawPacket.size() / 4; ++w) put(pack.drawPacket, 4 * w, 0xA0000000u + static_cast<std::uint32_t>(w));
+  return pack;
+}
+
+// What the original's unbounded read gives for a row number of direction `d`: the flat row `27 d + row` of the 54 rows of section 4, then section 5's words.
+std::array<std::uint32_t, 4> expectedRow(std::size_t d, std::int32_t row) {
+  const std::size_t flat = d * 27 + static_cast<std::size_t>(row);
+  std::array<std::uint32_t, 4> out{};
+  for (std::size_t i = 0; i < 4; ++i) {
+    if (flat < 54) out[i] = static_cast<std::uint32_t>(1000 * (flat / 27) + 100 * (flat % 27) + i);
+    else out[i] = 0xA0000000u + static_cast<std::uint32_t>(4 * (flat - 54) + i);
+  }
+  return out;
+}
+
+// Every class of the game (0 to 14) with every choice (0 to 2), in both directions: the row `0x215E58` names (the table written out, not the formula) and what is read there.
+void testEveryClassAndChoiceNamesTheGamesRow() {
+  // Classes 0 to 5 take class * 3 + choice; classes 6 to 14 take class + 18 whatever the choice. 9 to 14 name 27 to 32, past the half's 27 rows.
+  const std::int32_t rowsOf[15][3] = {{0, 1, 2},    {3, 4, 5},    {6, 7, 8},    {9, 10, 11},  {12, 13, 14}, {15, 16, 17}, {24, 24, 24}, {25, 25, 25},
+                                      {26, 26, 26}, {27, 27, 27}, {28, 28, 28}, {29, 29, 29}, {30, 30, 30}, {31, 31, 31}, {32, 32, 32}};
+  const assets::CoursePack pack = makeRowsPack();
+  const assets::ExecutableImage image = executableWith(0x3054B8, std::vector<std::uint8_t>(4 * assets::kRankTableEntries, 0));
+  for (std::int32_t carClass = 0; carClass < 15; ++carClass) {
+    for (std::int32_t variant = 0; variant < 3; ++variant) {
+      const std::int32_t row = rowsOf[carClass][variant];
+      CHECK(load::classRowNumber(carClass, variant) == row);
+      for (std::size_t d = 0; d < assets::kCourseDirections; ++d) {
+        const auto read = pack.classRowAt(d, row);
+        CHECK(read.ok() && read.value == expectedRow(d, row));
+        load::RaceSelection selection;
+        selection.reverse = d == 1;
+        selection.players[0].carClass = carClass;
+        selection.players[0].variant = variant;
+        const auto rules = load::loadRulesData(pack, selection, image);
+        CHECK(rules.ok());
+        if (!rules.ok()) {
+          std::printf("  class %d choice %d direction %zu: %s\n", carClass, variant, d, rules.error.c_str());
+          continue;
+        }
+        const auto want = expectedRow(d, row);
+        for (std::size_t i = 0; i < 4; ++i) CHECK(rules.value.zoneLimits[i] == static_cast<std::int32_t>(want[i]));
+      }
+    }
+  }
+  // The Angelus' case (issue 17): class 9 reversed reads the first row of section 5, class 9 forwards the other direction's first row.
+  CHECK(pack.classRowAt(1, 27).value[0] == 0xA0000000u && pack.classRowAt(0, 27).value[0] == 1000u);
+}
+
+void testClassRowRefusals() {
+  const assets::CoursePack pack = makeRowsPack();
+  CHECK(!pack.classRowAt(0, -1).ok());
+  CHECK(!pack.classRowAt(2, 0).ok());
+  CHECK(pack.classRowAt(1, 27 + 163).ok());   // the last row of section 5
+  CHECK(!pack.classRowAt(1, 27 + 164).ok());  // the first past it
+}
+
 }  // namespace
 
 int main() {
+  testEveryClassAndChoiceNamesTheGamesRow();
+  testClassRowRefusals();
   testFieldsAndDirection();
   testWalkabilityRefusals();
   testGroupTwoShift();

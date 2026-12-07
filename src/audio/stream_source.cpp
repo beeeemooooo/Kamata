@@ -74,7 +74,30 @@ class StreamedEntryFeed final : public StreamFeed {
   std::uint64_t windowStart_ = 0;
 };
 
+// A range of an entry seen as an entry of its own: its size is the range's, a read at `offset` reads the entry at the range's start plus `offset`.
+class EntryRangeReader final : public StreamEntryReader {
+ public:
+  EntryRangeReader(std::shared_ptr<StreamEntryReader> reader, std::uint32_t entry, std::uint64_t first, std::uint64_t bytes)
+      : reader_(std::move(reader)), entry_(entry), first_(first), bytes_(bytes) {}
+
+  core::Outcome<std::uint64_t> size(std::uint32_t) override { return core::Outcome<std::uint64_t>::success(bytes_); }
+  core::Status read(std::uint32_t, std::uint64_t offset, std::span<std::uint8_t> out) override { return reader_->read(entry_, first_ + offset, out); }
+
+ private:
+  std::shared_ptr<StreamEntryReader> reader_;
+  std::uint32_t entry_;
+  std::uint64_t first_, bytes_;
+};
+
 }  // namespace
+
+std::unique_ptr<StreamFeed> openStreamedRange(std::shared_ptr<StreamEntryReader> reader, std::uint32_t entry, std::uint64_t offset, std::uint64_t bytes, std::uint32_t channels, std::size_t readAheadBytes) {
+  if (!reader) return nullptr;
+  const core::Outcome<std::uint64_t> size = reader->size(entry);
+  if (!size.ok() || offset >= size.value) return nullptr;
+  const std::uint64_t length = std::min(bytes, size.value - offset);
+  return openStreamedEntry(std::make_shared<EntryRangeReader>(std::move(reader), entry, offset, length), entry, channels, readAheadBytes);
+}
 
 std::unique_ptr<StreamFeed> openDecodedStream(std::shared_ptr<const std::vector<std::uint8_t>> bytes, std::uint32_t channels) {
   if (!bytes) return nullptr;

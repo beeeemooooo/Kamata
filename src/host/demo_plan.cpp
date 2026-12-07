@@ -25,4 +25,13 @@ DemoPlan planDemo(std::uint32_t index, const sim::DemoPick& pick, const DemoCars
   return plan;
 }
 
+std::optional<DemoPlan> planPreview(std::int32_t group, std::int32_t timeOfDay, const DemoCars& previewCars) {
+  if (group < 0 || static_cast<std::size_t>(group) >= previewCars.size() || previewCars[static_cast<std::size_t>(group)] <= 0) return std::nullopt;
+  DemoPlan plan;
+  plan.pick = {.group = group, .sub = timeOfDay, .ramp = 0};
+  plan.cars = previewCars[static_cast<std::size_t>(group)];
+  plan.classWord = 1;
+  return plan;
+}
+
 }  // namespace kamata::host

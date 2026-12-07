@@ -29,6 +29,7 @@ struct Screens {
   // K8: the game's menus. A run that has them (`menus` set) sends the title's Start and the race's exits to them; a run that has none has no race screen and is the machine as it was. Edges: docs/behaviour/flow.md 6.
   Screen* menus = nullptr;       // every menu screen as one screen of the flow; its exit says what follows (`RaceChosen`: the load and the race, `Back`: the title, `Ending`: the ending)
   Screen* ending = nullptr;      // the ending and the staff roll the menus lead to when the career is complete; its end leads back to the menus; null: a menus exit `Ending` leads to the menus again (the ending is skipped)
+  Screen* musicPlayer = nullptr; // the options' music player over its preview race (docs/behaviour/menus/music_player_room.md); its end leads back to the menus; null: a menus exit `MusicPlayer` leads to the menus again
 };
 
 // Whether the screens can be run by the machine: a race screen needs the loading screen, because the pause menu's retire is a fresh load that the wait holds (race-flow-host.md 2), a race, results or replay screen needs the menus, and an ending needs the

@@ -54,7 +54,7 @@ int main() {
   // The registry: every kind distinct (the point of it: the screens' numbers collided).
   using K = view::MenuSceneKind;
   const K kinds[] = {K::IntroLayers, K::SilhouetteSetup, K::Silhouette, K::Picture, K::PictureSwizzle, K::Turntable, K::TurntableSet, K::CourseLetters, K::CourseCamera, K::CourseLights, K::ClassLetters, K::SaveSlots,
-                     K::CarCamera, K::CarFloorTile, K::CarPlatform, K::CarListCar, K::CarListSet, K::CarChoiceCar, K::CarEngineCar, K::CarPaint, K::CarEngineSet, K::FactoryCar, K::FactoryCarSet, K::PosedGlyph, K::FlatQuad, K::FlatDisc};
+                     K::CarCamera, K::CarFloorTile, K::CarPlatform, K::CarListCar, K::CarListSet, K::CarChoiceCar, K::CarEngineCar, K::CarPaint, K::CarEngineSet, K::FactoryCar, K::FactoryCarSet, K::VsCar, K::VsCarSet, K::PosedGlyph, K::FlatQuad, K::FlatDisc};
   std::set<std::uint16_t> seen;
   for (const K kind : kinds) CHECK(seen.insert(view::kindOf(kind)).second);
 
@@ -367,7 +367,7 @@ int main() {
     view::MenuCallFrame factory = listFrame();   // the list's `CarListSet` first
     factory.scenes.push_back(request(K::FactoryCarSet, {9, 2}));
     const auto plan = host::menuCarPlan(factory);
-    CHECK(plan && plan->rows == std::vector<std::uint32_t>({9}) && plan->bodyVariants == std::vector<std::int32_t>({2}) && plan->factory && plan->colours[0][0] == 1 && plan->colours[3][1] == 0x0B);
+    CHECK(plan && plan->rows == std::vector<std::uint32_t>({9}) && plan->bodyVariants == std::vector<std::int32_t>({2}) && plan->singleCar && plan->colours[0][0] == 1 && plan->colours[3][1] == 0x0B);
     if (plan) {
       view::MenuCallFrame repainted = factory;
       repainted.scenes[1].words[0] = 0x101010;   // the `CarPaint`'s first swatch changed
@@ -378,7 +378,7 @@ int main() {
       const auto moved = host::menuCarPlan(anotherCar);
       CHECK(moved && !host::menuSameFactoryCar(*plan, *moved));
       const auto list = host::menuCarPlan(listFrame());
-      CHECK(list && !list->factory && !host::menuSameFactoryCar(*list, *list));   // a list's plan is never the factory's car
+      CHECK(list && !list->singleCar && !host::menuSameFactoryCar(*list, *list));   // a list's plan is never the factory's car
     }
 
     view::MenuCallFrame page;
@@ -394,6 +394,59 @@ int main() {
     CHECK(pageFacts->carCount == 1 && pageFacts->cars[0].visible && pageFacts->cars[0].model == 5 && pageFacts->cars[0].light.count == 2 && pageFacts->cars[0].cut == 4);
     const core::Mat4 expected = sim::bodyMatrix({0.0f, 0.7f, 0.0f, 0.0f}, {0.0f, -10.0f, -2000.0f, 1.0f}, one[0].centreOffset, 16.0f, 1.0f);
     CHECK(std::memcmp(&expected, &pageFacts->cars[0].pose, sizeof expected) == 0);
+  }
+
+  // D2009: the VS car page. `VsCarSet` names one car with the paint's column as the body variant (only for a painted car) and the tick's paint; `VsCar` poses it at the origin under the executable's camera row
+  // (angles at +0, eye at +0x10), lit by the list's set.
+  {
+    view::MenuCallFrame vs = listFrame();
+    vs.scenes.push_back(request(K::VsCarSet, {4, 3, 1}));
+    vs.scenes.push_back(request(K::VsCar, {4, bitsOf(0.7f), 1}));
+    const auto plan = host::menuCarPlan(vs);
+    CHECK(plan && plan->rows == std::vector<std::uint32_t>({4}) && plan->bodyVariants == std::vector<std::int32_t>({3}) && plan->singleCar && plan->colours[0][0] == 1);
+    vs.scenes.back().words[view::vs_car_word::kPainted] = 0;   // a car with no colours: the game forces the column to 0
+    const auto unpainted = host::menuCarPlan(vs);
+    CHECK(unpainted && unpainted->bodyVariants == std::vector<std::int32_t>({0}));
+    vs.scenes.back().words[view::vs_car_word::kPainted] = 1;
+    view::MenuCallFrame setOnly = listFrame();   // a set without its car: taken as unpainted, column 0
+    setOnly.scenes.push_back(request(K::VsCarSet, {4, 3, 1}));
+    const auto noCar = host::menuCarPlan(setOnly);
+    CHECK(noCar && noCar->rows == std::vector<std::uint32_t>({4}) && noCar->bodyVariants == std::vector<std::int32_t>({0}) && noCar->singleCar);
+    host::MenuCarShape one[1];
+    one[0].model = 5;
+    one[0].centreOffset = {0.1f, -0.3f, 1.3f, 1.0f};
+    auto facts = std::make_unique<view::ViewFacts>();
+    host::MenuSceneLook vsLook = look;
+    view::MenuCallFrame page;
+    page.scenes.push_back(vs.scenes.back());
+    CHECK(!host::menuViewFacts(page, vsLook, one, 1, *facts));   // no camera table: not drawn, and the car's row is named for a note
+    CHECK(host::menuMissingVsCamera(page, vsLook) == std::optional<std::uint32_t>(4));
+    for (std::uint32_t i = 0; i < 24; ++i) {   // the executable's 23 own rows and the shared one (0x314330 + 0x20 i)
+      assets::VsCameraRow other;
+      other.address = 0x314330 + 0x20 * i;
+      other.pitch = 0.01f * static_cast<float>(i);
+      vsLook.vsCameras.push_back(other);
+    }
+    assets::VsCameraRow& row = vsLook.vsCameras[4];   // car row 4's: its angles (pitch, yaw, roll) and eye
+    row.pitch = -0.1f;
+    row.yaw = 0.5f;
+    row.eye = {3.0f, -4.0f, -50.0f};
+    CHECK(assets::vsCameraRowOfCar(vsLook.vsCameras, 4) == &vsLook.vsCameras[4]);
+    CHECK(assets::vsCameraRowOfCar(vsLook.vsCameras, 0x16) == &vsLook.vsCameras[0x16]);
+    CHECK(assets::vsCameraRowOfCar(vsLook.vsCameras, 0x17) == &vsLook.vsCameras.back() && vsLook.vsCameras.back().address == 0x314610);   // the rows from 0x17 on share the last
+    CHECK(assets::vsCameraRowOfCar(vsLook.vsCameras, 26) == &vsLook.vsCameras.back());
+    CHECK(!host::menuMissingVsCamera(page, vsLook));
+    CHECK(host::menuViewFacts(page, vsLook, one, 1, *facts));
+    view::MenuCallFrame both = page;   // a CarCamera and a VsCar in one tick: the CarCamera's camera (no page makes both)
+    both.scenes.push_back(request(K::CarCamera, {bitsOf(1.0f), bitsOf(0.0f), bitsOf(7.0f), bitsOf(8.0f), bitsOf(9.0f), 0}));
+    auto bothFacts = std::make_unique<view::ViewFacts>();
+    CHECK(host::menuViewFacts(both, vsLook, one, 1, *bothFacts));
+    const view::CameraFacts listCamera = host::menuCamera(1.0f, 0.0f, {7.0f, 8.0f, 9.0f, 1.0f}, vsLook, 1);
+    CHECK(std::memcmp(&listCamera.pose, &bothFacts->camera.pose, sizeof listCamera.pose) == 0);
+    const core::Mat4 expected = sim::bodyMatrix({0.0f, 0.7f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, one[0].centreOffset, 16.0f, 1.0f);
+    CHECK(facts->carCount == 1 && facts->cars[0].visible && facts->cars[0].light.count == vsLook.carLight.count && std::memcmp(&expected, &facts->cars[0].pose, sizeof expected) == 0);
+    const view::CameraFacts camera = host::menuCamera(0.5f, -0.1f, {3.0f, -4.0f, -50.0f, 1.0f}, vsLook, 1);
+    CHECK(std::memcmp(&camera.pose, &facts->camera.pose, sizeof camera.pose) == 0);
   }
 
   // Playtest 4: the plan of a tick (`menuTickPlan`, moved out of the painter): a list names its cars and keeps them for the pages that name none; the turntable's set names its own plan; awards without a list (the

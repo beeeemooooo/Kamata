@@ -130,7 +130,7 @@ void drawIntroPanel(MenuKit& kit) {
 
 // ---- 0x27F1A8 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 void drawLeavingPanel(MenuKit& kit) {
-  constexpr std::uint32_t kFunction = 0x27F1A8, kTable = 0x304D89, kRowSize = 0x2E;
+  constexpr std::uint32_t kFunction = 0x27F1A8, kTable = car_table::kSpecTable, kRowSize = car_table::kSpecRowBytes;
   constexpr std::uint32_t kNameKind = 0x304D93, kClass = 0x304D94, kTypeText = 0x304D95, kDisplacement = 0x304DAE, kGear = 0x304DAC, kDrive = 0x304DAB;
   constexpr std::uint32_t kLabel[3] = {0x32E080, 0x32E090, 0x32E0A0};
   constexpr int kY[3] = {0x5E, 0x6E, 0x7E};

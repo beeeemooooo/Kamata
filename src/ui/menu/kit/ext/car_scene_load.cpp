@@ -8,7 +8,7 @@ namespace {
 
 // The sites of the two loads inside 0x28BED8 (the jal's address plus 8) and the scene's entries.
 constexpr Site kSceneEntryA = 0x28BF10, kSceneEntryB = 0x28BF60;
-constexpr int kSceneFirstEntry = 0x2E8, kSceneSecondEntry = 0x2F4, kSceneEntries = 1, kSceneHeap = 2;
+constexpr int kSceneFirstEntry = kCarSceneEntry, kSceneSecondEntry = kCarSceneSecondEntry, kSceneEntries = 1, kSceneHeap = 2;
 
 }  // namespace
 

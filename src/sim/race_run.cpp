@@ -74,11 +74,18 @@ void stepOneView(SimState& state, const SimData& data, const CarDrawFrames& fram
   stepLightTrails(trails, state, data, frames, view.draw, selection, camera, camera.lampRefresh != lampRefreshBefore, number);
 }
 
+// What a press of the view button does in this race (both are ours, set once by `makeViewRun`): the debug cycle outranks the player's extra chase camera; neither, the game's toggle.
+ViewButtonRule buttonRuleOf(const ViewRun& run) {
+  if (run.cycleCameraModes) return ViewButtonRule::CycleEveryPorted;
+  if (run.extraChaseCycle) return ViewButtonRule::ExtraChaseCycle;
+  return ViewButtonRule::GameToggle;
+}
+
 }  // namespace
 
 void stepView(SimState& state, const SimData& data, const ViewData& view, ViewRun& run, std::optional<IntroTick> clock) {
   if (!isViewed(state)) return;
-  const ViewButtonRule buttonRule = run.cycleCameraModes ? ViewButtonRule::CycleEveryPorted : ViewButtonRule::GameToggle;
+  const ViewButtonRule buttonRule = buttonRuleOf(run);
   stepOneView(state, data, run.carFrames, view, 0, run.camera, run.modes, run.selection, run.trails, run.shake, clock, buttonRule);
   // The two-player race's second view, after the first (the original draws view 0 completely before view 1).
   if (hasSecondView(state)) stepOneView(state, data, run.carFrames, view, 1, run.second.camera, run.second.modes, run.second.selection, run.second.trails, run.shake, clock, buttonRule);
@@ -107,11 +114,15 @@ void stepViewedRaceTick(SimState& state, const SimData& data, const ViewData& vi
   // The start signal and its counter (`0x221528`, which the handler runs in the branch of a tick that BEGINS unpaused, right after the race's own steps and before the views): the tick that begins a pause steps it, and
   // the resume tick, which began paused, does not [measured] in `k5-pause-a`: the counter 0x334AC0 is 1089 at the tick the pause began, stays 1089 through the paused ticks and the resume tick and is 1090 at the first tick after.
   if (!beganPaused && isViewed(state)) stepStartSignal(run.signal, startSignalInputOf(state, data));
-  // A paused tick (a retire or a quit tick is one: the pause word stays set) advances nothing of the view side: [measured] in the 159 paused ticks of `k5-pause-a` no word of the cars, the camera's and the trails' ranges changes (BASELINES "K5-A");
-  // [code] 0x2123E8, 0x220150 and 0x218968 do run in a paused tick but have nothing to move (the car is still), and `0x2123E8` is skipped in the retire and quit ticks. Not modelled: the view toggle 0x200E28, which a camera button flips while paused.
+  // A tick that begins paused and stays paused (a retire or a quit tick is one: the pause word stays set) advances nothing of the view side: [measured] in the 159 paused ticks of `k5-pause-a` no word of the cars, the camera's and
+  // the trails' ranges changes (BASELINES "K5-A"); [code] 0x2123E8, 0x220150 and 0x218968 do run in a paused tick but have nothing to move (the car is still), and `0x2123E8` is skipped in the retire and quit ticks. Not modelled:
+  // the view toggle 0x200E28, which a camera button flips while paused.
+  // The tick that BEGINS the pause is not one of them: the Start press sets the pause word inside the handler's unpaused branch, after the tree has moved the cars, and the views run after it (`skipView` is false;
+  // race-flow.md 1), so the camera is posed on the car where the tree left it, with the chase filter's last step (the pause's tick count is 0 there: not frozen). Until 2026-12-07 this tick skipped the view side, and the paused
+  // picture showed the car one tick ahead of the camera: the chase camera looked farther back at speed (the owner's report).
   // The exception is the scenery: 0x218968 calls 0x239740 in a paused tick too (0x218BB0, after its branches join), whose objects do not step (the pause word) but whose sound follows the voices that
   // play (scenery-objects.md 7.1); the blink counters and the beacon hold, so the picture does not change.
-  if (raceIsPaused(state.race)) {
+  if (beganPaused && raceIsPaused(state.race)) {
     if (isViewed(state)) stepSceneryWithSound(run.scenery, view.scenery, sceneryInputOf(state), state, data, run.camera.listener);
     return;
   }

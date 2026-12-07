@@ -5,7 +5,9 @@
 #include <string>
 
 #include "career/codec.h"
+#include "ui/menu/kit/ext/course_list.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
+#include "ui/menu/kit/ext/word_cast.h"
 #include "ui/menu/kit/ext/runner_support.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
 #include "ui/menu/kit/text_ref.h"
@@ -13,6 +15,7 @@
 namespace kamata::ui::menu {
 
 namespace runner = kit::ext::runner;
+namespace pages = kit::ext::course_list;
 namespace u1b = kit::ext::u1b;
 using Arg = u1b::FormatArg;
 
@@ -39,7 +42,7 @@ constexpr PageFades kPage3 = {{0x2791AC, 0x2791B8, 0, 0}, {{0x2791C8, 0x2791E0},
 constexpr Site kRestoreHot = 0x278A34, kRestoreShared[3] = {0x278E1C, 0x278E28, 0x278E34}, kRestorePage2[2] = {0x27917C, 0x279188}, kRestorePage3[2] = {0x279674, 0x279680};
 
 // ---- The game's numbers -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-constexpr std::uint32_t kCourseFlags = 0x1E2D1A8, kRivals = 0x1E2D1C0, kSlotBase = 0x1E2D160;
+constexpr std::uint32_t kRivals = 0x1E2D1C0, kSlotBase = 0x1E2D160;
 constexpr std::uint32_t kClassBase = 0x2AC, kClassStride = 0x96C, kTableA = 4, kTableB = 4 + 0x460, kSectors = 4 + 0x8C0, kRowStride = 0x50;
 constexpr std::uint32_t kLengthTable = 0x30527E, kSectorLengths = 0x305280, kCourseStride = 0x24;
 constexpr std::uint32_t kLengthFormat = 0x32D970, kHeadLength = 0x32D990, kHeadTotal = 0x32D9A0, kHeadLap = 0x32D9C0, kSpeedFormat = 0x32D9B0, kPageTwoHead = 0x32D9D0, kPageThreeHead = 0x32D9E8, kPageFourHead = 0x32DA00;
@@ -47,7 +50,7 @@ constexpr std::uint32_t kRankFormat = 0x3340D0, kBlankFormat = 0x3340D8, kSector
 constexpr std::uint32_t kScale[6] = {0x333724, 0x333728, 0x33372C, 0x333730, 0x333734, 0x333738};   // the speed constants (gp-relative floats)
 constexpr std::size_t kToggleWord = blockIndex(0x1E30864);
 
-int asInt(std::uint32_t v) { return static_cast<std::int32_t>(v); }
+using kit::ext::cast::asInt;
 std::uint32_t u32(const std::array<std::uint8_t, career::kSlotSize>& slot, std::size_t at) {
   return static_cast<std::uint32_t>(slot[at]) | static_cast<std::uint32_t>(slot[at + 1]) << 8 | static_cast<std::uint32_t>(slot[at + 2]) << 16 | static_cast<std::uint32_t>(slot[at + 3]) << 24;
 }
@@ -224,21 +227,19 @@ void drawPageSectors(const Page& page, bool lit) {
 // first; this page also writes the byte `0x1E2F400` and the text id the hint line shows.
 MenuResult stepRankings(MenuKit& kit, std::size_t row) {
   (void)row;
-  std::array<int, 16> list{};
-  int listed = 0;
-  for (int k = 0; k < 14; ++k)
-    if (runner::slotByte(kit, kCourseFlags + static_cast<std::uint32_t>(k)) != 0) list[static_cast<std::size_t>(listed++)] = k;
+  const runner::SlotBytes slotBytes(kit);
+  const std::array<int, 16> list = pages::unlockedCourses(slotBytes);
   const std::uint32_t selection = kit.word(word::kSelV) < 16 ? kit.word(word::kSelV) : 0;
   const int course = list[selection];
   const std::uint32_t modeHalf = runner::prefixHalf(kit, 0x1E2D14C);
-  const auto slot = career::encode_record(kit.record());
+  const auto& slot = slotBytes.bytes();
   bool hasRival = false;
   if (modeHalf < 2) {
     for (std::uint32_t i = 0; i < 4; ++i)
-      if (static_cast<int>(runner::slotByte(kit, kRivals + modeHalf + i * 2)) == course) hasRival = true;
+      if (static_cast<int>(slotBytes.at(kRivals + modeHalf + i * 2)) == course) hasRival = true;
   }
   kit.word(word::kTextId) = (hasRival ? 2u : 0u) + kit.word(kToggleWord) + 9;
-  // (The game also writes the course's index to the byte `0x1E2F400`, outside the menu's block: no screen of the port reads it.)
+  kit.record().event_log[0].a = static_cast<std::uint8_t>(course);   // the byte `0x1E2F400` (the first event-log byte, a scratch the EXTRA round's page also uses): the course's index (D1949 5)
 
   const std::size_t classBase = kClassBase + static_cast<std::size_t>(modeHalf & 3) * kClassStride;
   const std::int32_t length = static_cast<std::int16_t>(kit.exeHalf(kLengthTable + static_cast<std::uint32_t>(course % 7) * kCourseStride));
