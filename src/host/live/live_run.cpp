@@ -138,7 +138,7 @@ constexpr core::Nanoseconds kMinimisedWait = 20'000'000;
 
 // The window as the loop's host: its events and controls, and the swap chain and the recorders' sized parts made again for the window's size when it changes (each waits for the GPU
 // first). `resizeAt` is the check of the resize (`--resize-at`): the window is made another size once, after that many pictures.
-class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings {
+class WindowHost final : public LoopHost, public RumbleSink, public FfbSink, public LiveSettings {
  public:
   // `watchFocus`: the window is shown and played by hand, so a window with no input focus suspends the run (a hidden window never has focus and is never suspended). `sound`, when given, is paused with it.
   // `presenter` and `request` are the run's pacing: a change of the display under the window re-picks it (`presenterSetupFor`, `displayLatency` the options') and re-arms the presenter (`display_change.h`), and so does
@@ -219,10 +219,14 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
   // runs while it is held, so nothing sends the motors levels again. On release the ring is the device's again and the first race tick after it sets the motors as the race wants them.
   void hold(bool held) override {
     if (sound_ != nullptr) sound_->hold(held);
-    if (held) window_.rumble(RumbleLevels{});
+    if (held) {
+      window_.rumble(RumbleLevels{});
+      window_.wheelFfb(FfbState{});   // the wheel goes to rest while the menu holds the run
+    }
   }
   ControlState controls() override { return swallow_.filter(window_.controls()); }
   void set(const RumbleLevels& levels) override { window_.rumble(rumbleOn_ ? levels : RumbleLevels{}); }
+  void set(const FfbState& state) override { window_.wheelFfb(state); }
 
   // The settings menu's changes while the run goes (`LiveSettings`, settings plan S1b).
   core::Status setPacing(RateChoice rate, bool variableRefresh) override {
@@ -251,6 +255,10 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
     window_.setPadLayout(layout);
     return core::done();
   }
+  core::Status setWheelButton(std::size_t place, int index) override {
+    window_.setWheelButton(place, index);
+    return core::done();
+  }
   std::string setFullScreenMode(FullScreenMode mode) override { return window_.setFullScreenMode(mode); }
   core::Status setRumble(bool on) override {
     if (on && !rumbleWired_) return core::failed("the race's pad setup was made with the vibration off (the game's switch is set when the race is made): it takes a restart");
@@ -269,6 +277,7 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
  private:
   void feedOverlay() {
     const std::vector<OverlayKey> keys = window_.takeOverlayKeys();
+    const std::vector<int> wheelButtons = window_.takeWheelButtonPresses();
     if (overlay_ == nullptr) return;
     if (!overlay_->open() && overlayReady_) {
       const bool wanted = openWanted_ || std::find(keys.begin(), keys.end(), OverlayKey::Select) != keys.end();
@@ -282,6 +291,7 @@ class WindowHost final : public LoopHost, public RumbleSink, public LiveSettings
       }
     }
     for (const OverlayKey key : keys) overlay_->press(key);
+    for (const int button : wheelButtons) overlay_->wheelButton(button);
     if (overlay_->takeClosed()) swallow_.arm(window_.controls());   // the mask is taken now, with the buttons as they are at the close, not at the next tick's sample
   }
 
@@ -389,6 +399,18 @@ class RumbleRelay final : public RumbleSink {
   RumbleSink* target_ = nullptr;
 };
 
+// The wheel's snapshot, relayed the same way as the motors (`RumbleRelay`): the first race is made before the host.
+class FfbRelay final : public FfbSink {
+ public:
+  void follow(FfbSink* target) { target_ = target; }
+  void set(const FfbState& state) override {
+    if (target_ != nullptr) target_->set(state);
+  }
+
+ private:
+  FfbSink* target_ = nullptr;
+};
+
 // The run's sound output: the ring every race's sound and the screens' music write to, and the device that reads it. The ring is declared first and so goes last: the device is released before it, and the flow's music
 // (owned by the flow's run, which is declared before this) only borrows the ring and writes nothing when it goes.
 struct SoundOutput {
@@ -475,7 +497,8 @@ class LiveRun {
     if (!recordings.ok()) return core::failed(recordings.error);
     recordings_ = recordings.value;
     if (!clock_.highResolution()) std::printf("clock: this system has no high-resolution timer, so the waits are coarse (up to 15 ms late)\n");
-    auto window = Window::create("Kamata", options_.width, options_.height, options_.fullScreen, options_.fullScreenMode);
+    auto window = Window::create("Kamata", options_.width, options_.height, options_.fullScreen, options_.fullScreenMode, options_.playedByHand(), options_.wheel, options_.ffb,
+                                 options_.ffbTuning);   // the wheel's force is a run played by hand only
     if (!window.ok()) return core::failed(window.error);
     window_ = std::move(window.value);
     if (!window_->fullScreenModeReport().empty()) std::printf("display: %s\n", window_->fullScreenModeReport().c_str());
@@ -674,6 +697,7 @@ class LiveRun {
     host_.emplace(*window_, *chain_, std::move(recorders), clock_, options_.resizeAt, options_.watchFocus(), sound_.device.get(), *presenter_, request, options_.displayLatency,
                   options_.vibration() == Vibration::On, std::move(perPicture));
     rumble_.follow(&*host_);
+    ffb_.follow(&*host_);
     makeSettingsOverlay();
     return core::done();
   }
@@ -724,6 +748,7 @@ class LiveRun {
     }
     if (!flowRun_) {
       races_->stepOwn(ring);
+      races_->useFfbSink(ffbSink());
       return core::done();
     }
     const std::uint32_t libraryRandom = flowRun_->libraryRandom;
@@ -732,6 +757,7 @@ class LiveRun {
     RaceOptions loadOptions = sized_;
     loadOptions.threads = options_.threads;   // the cinematic's load is long done by the time a race is asked for: the races take every thread
     PlayerRaces& races = races_->handToPlayers(loadOptions, discPath(options_), options_.vibration(), rumbleSink(), ring, clock_, *playerGpu_, options_.playedByHand());   // played by hand: a late load holds the wait
+    races_->useFfbSink(ffbSink());   // the wheel, for the race in place and every race the player stage loads from now on
     if (host_) host_->onExtraChaseCamera([this](bool on) { return races_->useExtraChaseCamera(on); });   // the settings menu's change: the races loaded from now on
     const FlowParts parts{.logoData = flowRun_->screens.logo,
                           .titleWords = flowRun_->screens.title.words,
@@ -814,6 +840,9 @@ class LiveRun {
 
   // The controller's motors, which the first race is made with before the window's host exists (`rumble_` forwards to it once there is one); none when the vibration is off.
   RumbleSink* rumbleSink() { return options_.vibration() == Vibration::On ? &rumble_ : nullptr; }
+  // The wheel's force feedback: a race played by hand only (never a replay, a headless or a deterministic run, whose
+  // hashes and recordings must be reproducible with no device). The window still decides whether a haptic exists.
+  FfbSink* ffbSink() { return options_.playedByHand() ? &ffb_ : nullptr; }
 
   const RaceOptions& options_;
   DialogProblemSink problems_{options_.playedByHand()};   // a race given up for want of memory is told here (a dialog in a run someone plays), and the flow goes back to the menus
@@ -825,6 +854,7 @@ class LiveRun {
   std::optional<FlowRun> flowRun_;   // the flow's run: the screens' data, the demo selector's first plan, the default race's start word and HUD art (no race: P2, P3)
   std::unique_ptr<MenuSound> screenSound_;   // the logo's, the title's and the menus' sound (made at the start); before the sound output, which lends it the ring and takes it back when it goes
   RumbleRelay rumble_;
+  FfbRelay ffb_;   // ours: the wheel's torque, after the relay on which the stages before the host depend
   std::unique_ptr<rhi::Device> device_;
   std::unique_ptr<rhi::Swapchain> chain_;
   std::optional<render::FrameRecorder> recorder_;

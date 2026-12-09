@@ -86,6 +86,9 @@ add_subdirectory(tools/oracle_import)
 add_subdirectory(tools/frame_submit)
 add_subdirectory(tools/kamatatool)
 add_subdirectory(src/host)
+if(KAMATA_BUILD_HOST)
+  add_subdirectory(tools/ffb_probe)   # the wheel and haptics probe (RRV-arcade/FFB-PROBE.md): needs the host's SDL3
+endif()
 add_subdirectory(tests)
 
 # Layering: no Windows or graphics-API header outside src/host and src/rhi,

@@ -60,6 +60,10 @@ class FakeLive final : public LiveSettings {
     calls.push_back("padlayout");
     return result("padlayout");
   }
+  kamata::core::Status setWheelButton(std::size_t place, int index) override {
+    calls.push_back("wheelbutton " + std::to_string(place) + " " + std::to_string(index));
+    return result("wheelbutton");
+  }
   std::string setFullScreenMode(FullScreenMode) override {
     calls.push_back("mode");
     return {};
@@ -80,7 +84,7 @@ class FakeLive final : public LiveSettings {
 // Puts the menu's cursor on the row with `key` and returns its index, or -1.
 int cursorTo(SettingsMenu& menu, std::string_view key) {
   menu.home();
-  for (int page = 0; page < 4; ++page) {
+  for (int page = 0; page < 8; ++page) {
     const std::size_t rows = menu.view().rows.size();
     for (std::size_t i = 0; i < rows; ++i) {
       for (std::size_t row = 0; row < menu.rowCount(); ++row) {
@@ -102,7 +106,7 @@ SettingsMenuInit plainInit() {
 void testMenuStateMachine() {
   SettingsMenu menu(plainInit());
   const auto first = menu.view();
-  CHECK(first.title == "PC SETTINGS" && first.tabs.size() == 4 && first.tab == 0 && first.selected == 0 && !first.rows.empty() && !first.info.empty());
+  CHECK(first.title == "PC SETTINGS" && first.tabs.size() == 7 && first.tab == 0 && first.selected == 0 && !first.rows.empty() && !first.info.empty());
   const std::uint64_t before = menu.revision();
   menu.press(OverlayKey::Down);
   CHECK(menu.view().selected == 1 && menu.revision() > before);
@@ -113,7 +117,7 @@ void testMenuStateMachine() {
   CHECK(menu.view().tab == 1 && menu.view().selected == 0);
   menu.press(OverlayKey::PagePrevious);
   menu.press(OverlayKey::PagePrevious);
-  CHECK(menu.view().tab == 3);   // the pages wrap
+  CHECK(menu.view().tab == 6);   // the pages wrap
 
   CHECK(menu.press(OverlayKey::Back).action == SettingsMenu::Action::Close);
   CHECK(menu.press(OverlayKey::Select).action == SettingsMenu::Action::Close);
@@ -252,6 +256,27 @@ void testOverlayOpensHoldsAndWrites(const fs::path& work) {
   overlay.press(OverlayKey::Select);
   overlay.press(OverlayKey::Select);   // Select closes too
   CHECK(!overlay.open() && readAll(rig.ini) == original);
+}
+
+// The overlay's hand-off of a wheel button: the Buttons page learns it, marks the change for a restart, and the
+// close writes the action's key.
+void testOverlayWheelBinding(const fs::path& work) {
+  const fs::path folder = work / "binding";
+  fs::remove_all(folder);
+  fs::create_directories(folder);
+  const std::string original = "; kept\r\n[controls]\r\nrumble = true\r\n";
+  OverlayRig rig(folder, original, false);
+  SettingsOverlay& overlay = *rig.overlay;
+  overlay.press(OverlayKey::Select);
+  for (int page = 0; page < 5; ++page) overlay.press(OverlayKey::PageNext);   // Buttons
+  CHECK(overlay.view().tab == 5 && overlay.view().rows[0].label == "Start");
+  overlay.press(OverlayKey::Confirm);   // wait for a wheel button
+  CHECK(overlay.view().info.find("wheel button") != std::string::npos);
+  overlay.wheelButton(6);
+  CHECK(!rig.live.calls.empty() && rig.live.calls.back() == "wheelbutton 0 6");   // applied at once
+  CHECK(overlay.view().rows[0].note.empty());
+  overlay.press(OverlayKey::Back);
+  CHECK(readAll(rig.ini).find("wheel_button_start = 6") != std::string::npos);
 }
 
 void testOverlayFirstStartAndFailedWrite(const fs::path& work) {
@@ -403,6 +428,24 @@ void testDrawPage() {
   CHECK(again.calls.size() == frame.calls.size());   // the same page, the same calls
 }
 
+// The Buttons page: Confirm on a wheel-button row waits for a press, `bindWheelButton` writes its index, Back cancels.
+void testWheelButtonBinding() {
+  SettingsMenu menu(plainInit());
+  const int row = cursorTo(menu, "wheel_button_start");
+  CHECK(row >= 0 && menu.rowAt(static_cast<std::size_t>(row)).bindable && menu.textOf(static_cast<std::size_t>(row)) == "none");
+  CHECK(menu.press(OverlayKey::Confirm).action == SettingsMenu::Action::None && menu.binding());
+  CHECK(menu.view().info.find("wheel button") != std::string::npos);
+  CHECK(menu.bindWheelButton(5).action == SettingsMenu::Action::Changed && !menu.binding());
+  CHECK(menu.textOf(static_cast<std::size_t>(row)) == "5");
+  CHECK(menu.changes().size() == 1 && menu.changes()[0].key == "wheel_button_start" && menu.changes()[0].value == "5");
+  const int other = cursorTo(menu, "wheel_button_gear_up");
+  CHECK(other >= 0 && menu.textOf(static_cast<std::size_t>(other)) == "none");
+  CHECK(menu.press(OverlayKey::Confirm).action == SettingsMenu::Action::None && menu.binding());
+  CHECK(menu.press(OverlayKey::Back).action == SettingsMenu::Action::None && !menu.binding());   // Back cancels, it does not close
+  CHECK(menu.bindWheelButton(9).action == SettingsMenu::Action::None);                            // nothing is waiting
+  CHECK(menu.textOf(static_cast<std::size_t>(other)) == "none");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -414,6 +457,7 @@ int main(int argc, char** argv) {
   testMenuNotesAndOddValues();
   testApplyChange();
   testOverlayOpensHoldsAndWrites(work);
+  testOverlayWheelBinding(work);
   testOverlayFirstStartAndFailedWrite(work);
   testHoldersAreSeparate();
   testCloseAtEndOfRun(work);
@@ -421,6 +465,7 @@ int main(int argc, char** argv) {
   testMenuScript();
   testWriteSettings(work);
   testDrawPage();
+  testWheelButtonBinding();
   std::printf("%s (%d failures)\n", g_failures == 0 ? "ok" : "FAILED", g_failures);
   return g_failures == 0 ? 0 : 1;
 }

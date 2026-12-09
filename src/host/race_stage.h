@@ -38,7 +38,12 @@ class RaceStage {
   void askReplay(bool fromResults) { replayFromResults_ = fromResults; }
   // The ticks of the current or last Replay (its start included): 0 before this race's first Replay (each `startReplay` counts again from its start tick).
   std::uint64_t replayTicks() const { return replayTicks_; }
-  // The race is over or the run ends: the observers are told once (the controller stops vibrating).
+  // The wheel's force feedback (host/wheel_ffb.h): the tick's car snapshot goes to `sink` after every tick, and an
+  // inactive one when the stage closes. The stage is made before the window's backend exists, so the run sets it here
+  // (one call; later calls are ignored). Null is the headless and test default: no wheel.
+  void useFfbSink(FfbSink* sink);
+
+  // The race is over or the run ends: the observers are told once (the controller stops vibrating, the wheel goes to rest).
   void close();
 
   // The session to change (or to ask anything of, as the callers of the non-const one do): after the last tick's tail, which reads the state and the events (`joinTail`). The picture's and the screens' per-picture
@@ -82,6 +87,7 @@ class RaceStage {
   std::uint64_t ticks_ = 0;
   std::optional<SessionRecorder> recording_;
   std::optional<RumbleObserver> motors_;
+  std::optional<FfbObserver> steeringForce_;   // ours: the wheel's torque model's snapshot
   std::vector<TickObserver*> observers_;
   bool closed_ = false;
   std::uint64_t replayTicks_ = 0;   // the replay's ticks, apart from `ticks_` (the race's)

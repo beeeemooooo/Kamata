@@ -1,7 +1,10 @@
 #include "host/tick_step.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 
+#include "sim/cars_by_ref.h"
 #include "sim/race_pause_stage.h"
 
 namespace kamata::host {
@@ -42,9 +45,37 @@ TickResult stepTickCritical(RaceSession& session, const RaceSource& source, std:
   if (source.fromReplay())
     if (auto mismatch = introEndMismatch(source.start().introTicks, session.introEnded(), tick)) return {.kind = TickKind::BadInput, .message = std::move(*mismatch)};
   const bool paused = sim::raceIsPaused(session.state().race);
+  // The first player's car for the wheel's model (ours; presentation only, never part of a hash or a recording): the
+  // car the race's list of players names (`playerList[0]`, a pool ref), not necessarily pool slot 0. A paused tick
+  // leaves it inactive, so the wheel is at rest while the pause is up, as the controller stops vibrating.
+  FfbState ffb;
+  const sim::SimState& state = session.state();
+  const std::uint32_t ref = state.race.playerList[0];
+  if (!paused && ref != 0 && sim::poolIndexOfRef(ref) < state.cars.size()) {
+    const sim::Car& car = state.cars[sim::poolIndexOfRef(ref)];
+    ffb.active = true;
+    ffb.steeringAngle = car.steeringAngle;
+    ffb.speed = car.speed;
+    ffb.lateral = car.velocityBearing;
+    ffb.frontForce = car.wheels[0].spreadForce.x + car.wheels[1].spreadForce.x;
+    ffb.load = car.load;
+    ffb.revs = car.revs;
+    ffb.slip = car.slip;
+    ffb.slipRate = car.slipRate;
+    for (std::size_t wheel = 0; wheel < ffb.travelRate.size(); ++wheel) ffb.travelRate[wheel] = car.wheels[wheel].suspension.travelRateChange;
+    ffb.edge = car.againstEdge != 0;
+    ffb.contact = car.contacts != 0;
+    ffb.impact = std::clamp(static_cast<float>(car.impact) / 255.0f, 0.0f, 1.0f);
+    // The landing cue: `lastVelocity` is the velocity before this tick's integration, so it still holds the fall
+    // speed on the tick the wheels touch (the ground step zeroes `velocity.y` later in the same tick).
+    ffb.wheelsDown = car.wheelCounts.wheelsDown;
+    ffb.verticalSpeed = car.lastVelocity.y;
+  }
+  ffb.paused = paused;
   return {.kind = TickKind::Stepped,
           .pads = input.value.pads,
           .rumble = paused ? RumbleLevels{} : rumbleOf(session.state().pads[0]),
+          .ffb = ffb,
           .pause = input.value.pause,
           .soundSteps = changed,
           .paused = paused,

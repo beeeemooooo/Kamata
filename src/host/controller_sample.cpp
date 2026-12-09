@@ -19,6 +19,7 @@ enum Analog : std::size_t {
 };
 constexpr std::uint8_t kPressed = 0xFF, kStickRest = 0x80;
 constexpr std::uint8_t kPressureAnalogPad = 2;   // the DualShock 2's report: sticks and pressures (`sim::PadSample::type`)
+constexpr std::uint8_t kAnalogWheel = 3;         // the game's scheme 3: an absolute steering axis and analog pedals (sim/pad_controls.h)
 
 // The view button (the keyboard's V, the gamepad's North button: `live/window.cpp`; the PS2's triangle) is the pad's Triangle, which the game's setup record names as the view (input 11, mask 0x10,
 // pads.md 4.6): the simulation's pad step turns it into the view byte, and `0x200E28` toggles the race camera between the view from the car and the chase camera on its press (D1049 closed).
@@ -60,8 +61,19 @@ sim::PadSamples controllerSamples(const ControlState& controls, bool twoPlayers)
   pad.present = true;
   pressShared(pad, controls);
   press(pad, controls.triangle, kView);
-  press(pad, controls.throttle != 0, kCross);   // a pedal is a pressure on Cross and Square: the buttons are down when there is any
-  press(pad, controls.brake != 0, kSquare);
+  press(pad, (controls.wheel ? controls.wheelThrottle : controls.throttle) != 0, kCross);   // a pedal is a pressure on Cross and Square: the buttons are down when there is any
+  press(pad, (controls.wheel ? controls.wheelBrake : controls.brake) != 0, kSquare);
+  // A wheel is the game's own scheme 3: analog byte 0 steers (0x80 centre), bytes 1 and 2 are the pedals
+  // (sim/pad_controls.h `schemeThree`; the setup in host/default_race.cpp is the matching one). Its pedals take
+  // the keyboard's or the gamepad's place; without wheel pedals, their bytes are used instead.
+  if (controls.wheel) {
+    pad.type = kAnalogWheel;
+    auto& report = pad.analog;
+    report[0] = controls.wheelSteering;
+    report[1] = controls.wheelPedals ? controls.wheelThrottle : controls.throttle;
+    report[2] = controls.wheelPedals ? controls.wheelBrake : controls.brake;
+    return samples;
+  }
   if (!controls.gamepad) return samples;   // a digital pad reports buttons only
 
   pad.type = kPressureAnalogPad;

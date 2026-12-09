@@ -30,6 +30,13 @@ void SettingsOverlay::press(OverlayKey key) {
   else refreshView();
 }
 
+void SettingsOverlay::wheelButton(int index) {
+  if (!open_ || !menu_.binding()) return;
+  const SettingsMenu::Step step = menu_.bindWheelButton(index);
+  if (step.action == SettingsMenu::Action::Changed) apply(step.row);
+  refreshView();
+}
+
 void SettingsOverlay::apply(std::size_t row) {
   std::string report;
   const Applied applied = applyChange(live_, menu_.rowAt(row), menu_.textOf(row), menu_.setByCommandLine(row), pacing_, report);

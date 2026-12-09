@@ -36,6 +36,11 @@ Applied callFor(LiveSettings& live, std::string_view name, const PlayerSettings&
     if (applied == Applied::Now) pacing.rate = value.rate;
     return applied;
   }
+  static constexpr std::string_view kWheelButtons[] = {"controls.wheel_button_start", "controls.wheel_button_confirm", "controls.wheel_button_back", "controls.wheel_button_gear_down",
+                                                       "controls.wheel_button_gear_up", "controls.wheel_button_view", "controls.wheel_button_look_back", "controls.wheel_button_square",
+                                                       "controls.wheel_button_circle"};
+  for (std::size_t place = 0; place < 9; ++place)
+    if (name == kWheelButtons[place]) return outcomeOf(live.setWheelButton(place, value.wheelButtons[place]), report);
   return Applied::AfterRestart;   // VRR and the rest: a restart
 }
 

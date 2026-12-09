@@ -36,6 +36,9 @@ class SettingsOverlay {
   void openNow();
   // One press from the window. Select opens a closed menu; any other press is for an open one and is dropped otherwise. Back and Select close it: the changes are written, the run is let go.
   void press(OverlayKey key);
+  // A wheel button (joystick index 0..127) while the menu is open: the row that is waiting for one takes it and is
+  // applied as a change. Ignored when no row is waiting.
+  void wheelButton(int index);
   // The run ends with the menu up (the window was closed): it closes as Back would, so what the player changed is written and the first start is recorded.
   void closeIfOpen();
   // The menu closed since the last call: the host masks the buttons still down (`ControlSwallow`), so the press that closed it is not the game's.

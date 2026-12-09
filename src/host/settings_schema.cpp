@@ -1,5 +1,6 @@
 #include "host/settings_schema.h"
 
+#include <array>
 #include <cstdlib>
 #include <string_view>
 
@@ -22,6 +23,24 @@ bool readCount(const std::string& text, std::uint64_t& out) {
   const unsigned long long v = std::strtoull(text.c_str(), &end, 10);
   if (text.empty() || text[0] == '-' || end != text.c_str() + text.size()) return false;
   out = v;
+  return true;
+}
+
+// A whole number in [low, high] (an axis, a calibration value): negative keys read too.
+bool readIntIn(const std::string& text, int low, int high, int& out) {
+  char* end = nullptr;
+  const long v = std::strtol(text.c_str(), &end, 10);
+  if (text.empty() || end != text.c_str() + text.size() || v < low || v > high) return false;
+  out = static_cast<int>(v);
+  return true;
+}
+
+// A decimal in [low, high] (a gain, a range, a dead zone).
+bool readFloatIn(const std::string& text, double low, double high, float& out) {
+  char* end = nullptr;
+  const double v = std::strtod(text.c_str(), &end);
+  if (text.empty() || end != text.c_str() + text.size() || v < low || v > high) return false;
+  out = static_cast<float>(v);
   return true;
 }
 
@@ -95,8 +114,159 @@ Key fullScreenModeKey() {
           kDesktopFullScreenMode};
 }
 
+// A wheel button's index: `none` is -1, else 0 to 127 (the largest a joystick reports). The settings menu's Buttons
+// page writes the press's number; the nine keys are read into PlayerSettings::wheelButtons.
+bool readButtonValue(const std::string& text, int& out) {
+  if (lowerAscii(text) == "none") {
+    out = -1;
+    return true;
+  }
+  return readIntIn(text, 0, 127, out);
+}
+
+template <std::size_t N>
+bool readWheelButton(const std::string& text, PlayerSettings& s, std::string& why) {
+  why = "a wheel button is none or a joystick button number 0 to 127";
+  return readButtonValue(text, s.wheelButtons[N]);
+}
+
+std::vector<Key> wheelKeys() {
+  return {
+      {"controls", "wheel", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel is true or false"; return readBool(v, s.wheel); },
+       "; true: a steering wheel is the player's steering and pedals (the game's scheme 3); false: the keyboard and the gamepad alone.", "true"},
+      {"controls", "wheel_device", [](const std::string& v, PlayerSettings& s, std::string&) { s.wheelDevice = v; return true; },
+       "; The wheel base, by part of its name when several wheels are attached; empty: the first joystick SDL calls a wheel (or whose name looks like one).", ""},
+      {"controls", "wheel_axis", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_axis is 0 to 31"; return readIntIn(v, 0, 31, s.wheelAxis); },
+       "; The joystick axis that is the steering column (0 on the Moza R5).", "0"},
+      {"controls", "wheel_invert", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_invert is true or false"; return readBool(v, s.wheelInvert); },
+       "; true: right is left on the steering axis; false leaves it as the device reports it.", "false"},
+      {"controls", "wheel_range",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "wheel_range is 0.1 to 1.0";
+         return readFloatIn(v, 0.1, 1.0, s.wheelRange);
+       },
+       "; How much of the wheel's travel turns the car: 1.0 is the whole axis, 0.5 needs only half a turn. A short range makes the arcade steering twitchier.", "1.0"},
+      {"controls", "wheel_deadzone",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "wheel_deadzone is 0 to 0.5";
+         return readFloatIn(v, 0.0, 0.5, s.wheelDeadzone);
+       },
+       "; The part of the wheel's travel around the centre that is still straight ahead (a fraction of half the travel; 0.02 is 2 %).", "0.02"},
+      {"controls", "wheel_linearity",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "wheel_linearity is 0.5 to 2.0";
+         return readFloatIn(v, 0.5, 2.0, s.wheelLinearity);
+       },
+       "; 1 is linear; above 1 is softer near the centre, below 1 is sharper.", "1.0"},
+      {"controls", "pedal_device", [](const std::string& v, PlayerSettings& s, std::string&) { s.pedalDevice = v; return true; },
+       "; The pedal box, by part of its name; empty: a joystick whose name looks like pedals is looked for. Set pedals_on_wheel when the pedals are wired into the base.", ""},
+      {"controls", "pedals_on_wheel", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "pedals_on_wheel is true or false"; return readBool(v, s.pedalsOnWheel); },
+       "; true: throttle_axis and brake_axis are read from the wheel base itself, not from a separate pedal box.", "false"},
+      {"controls", "throttle_axis", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "throttle_axis is 0 to 31"; return readIntIn(v, 0, 31, s.throttleAxis); },
+       "; The throttle axis on the pedal box (or on the base with pedals_on_wheel). The probe's --watch prints the axis that moves.", "0"},
+      {"controls", "brake_axis", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "brake_axis is 0 to 31"; return readIntIn(v, 0, 31, s.brakeAxis); },
+       "; The brake axis on the pedal box (or on the base with pedals_on_wheel).", "1"},
+      {"controls", "clutch_axis", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "clutch_axis is -1 (none) or 0 to 31"; return readIntIn(v, -1, 31, s.clutchAxis); },
+       "; The clutch axis, read but not used by the game's scheme 3; -1: none.", "-1"},
+      {"controls", "throttle_invert", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "throttle_invert is true or false"; return readBool(v, s.throttleInvert); },
+       "; true: the throttle axis is the other way round (full travel is the resting end).", "false"},
+      {"controls", "brake_invert", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "brake_invert is true or false"; return readBool(v, s.brakeInvert); },
+       "; true: the brake axis is the other way round.", "false"},
+      {"controls", "wheel_min", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_min is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.wheelMin); },
+       "; Calibration (file-only): the raw steering value at full left, full right and at the centre. The defaults are the axis's whole range; the probe's --watch prints what your wheel gives.", "-32768"},
+      {"controls", "wheel_max", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_max is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.wheelMax); },
+       "; Calibration (file-only): the raw value at the right end (see wheel_min).", "32767"},
+      {"controls", "wheel_centre", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_centre is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.wheelCentre); },
+       "; Calibration (file-only): the raw value with the wheel straight ahead.", "0"},
+      {"controls", "throttle_min", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "throttle_min is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.throttleMin); },
+       "; Calibration (file-only): the raw throttle value with the pedal at rest (and, in throttle_max, pressed fully).", "-32768"},
+      {"controls", "throttle_max", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "throttle_max is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.throttleMax); },
+       "; Calibration (file-only): the raw throttle value with the pedal pressed fully.", "32767"},
+      {"controls", "brake_min", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "brake_min is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.brakeMin); },
+       "; Calibration (file-only): the raw brake value with the pedal at rest.", "-32768"},
+      {"controls", "brake_max", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "brake_max is -32768 to 32767"; return readIntIn(v, -32768, 32767, s.brakeMax); },
+       "; Calibration (file-only): the raw brake value with the pedal pressed fully.", "32767"},
+      {"controls", "wheel_button_start", &readWheelButton<0>,
+       "; The wheel button for Start/pause. On the settings menu's Buttons page, Confirm on this row and press the wheel button; none is unmapped.", "none"},
+      {"controls", "wheel_button_confirm", &readWheelButton<1>, "; The wheel button for Confirm (the menus' Cross).", "none"},
+      {"controls", "wheel_button_back", &readWheelButton<2>, "; The wheel button for Back/cancel (the menus' Triangle).", "none"},
+      {"controls", "wheel_button_gear_down", &readWheelButton<3>, "; The wheel button (paddle) for gear down (L1).", "none"},
+      {"controls", "wheel_button_gear_up", &readWheelButton<4>, "; The wheel button (paddle) for gear up (R1).", "none"},
+      {"controls", "wheel_button_view", &readWheelButton<5>, "; The wheel button for the race's view (Triangle).", "none"},
+      {"controls", "wheel_button_look_back", &readWheelButton<6>, "; The wheel button for look back (L2).", "none"},
+      {"controls", "wheel_button_square", &readWheelButton<7>, "; The wheel button for Square (the menus' Square).", "none"},
+      {"controls", "wheel_button_circle", &readWheelButton<8>, "; The wheel button for Circle (the menus' Circle).", "none"},
+  };
+}
+
+std::vector<Key> ffbKeys() {
+  return {
+      {"ffb", "preset",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "preset is custom, arcade, direct-drive-soft or direct-drive-firm";
+         const std::string word = lowerAscii(v);
+         if (word != "custom" && word != "arcade" && word != "direct-drive-soft" && word != "direct-drive-firm") return false;
+         s.ffbPreset = word;
+         return true;
+       },
+       "; custom: the component keys below are the torque. arcade, direct-drive-soft or direct-drive-firm: a starting point for all of them (the gain and the components below are then ignored; set custom to tune them yourself).", "custom"},
+      {"ffb", "enabled", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "enabled is true or false"; return readBool(v, s.ffb); },
+       "; true: the wheel's haptic device is opened and the torque model drives it; false: the wheel turns without force (KAMATA_FFB=off also turns it off).", "true"},
+      {"ffb", "gain", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "gain is 0 to 1"; return readFloatIn(v, 0.0, 1.0, s.ffbGain); },
+       "; The master gain, 0 to 1, over every component. Start low: a direct-drive wheel moves at a few percent of its authority.", "0.35"},
+      {"ffb", "max_torque", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "max_torque is 0 to 1"; return readFloatIn(v, 0.0, 1.0, s.ffbMaxTorque); },
+       "; The torque cap, 0 to 1: the wheel is never asked for more than this fraction of its full force (0.15 to 0.25 is a safe first run).", "0.35"},
+      {"ffb", "sat", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "sat is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbSat = p / 100.0f; return true; },
+       "; The self-aligning torque (the front tyres' force), percent: 100 is the model's own, 0 off.", "100"},
+      {"ffb", "damping", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "damping is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbDamping = p / 100.0f; return true; },
+       "; Damping against the rate the wheel turns at, percent.", "60"},
+      {"ffb", "friction", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "friction is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbFriction = p / 100.0f; return true; },
+       "; Friction against any steering motion, including at a crawl, percent.", "30"},
+      {"ffb", "spring", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "spring is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbSpring = p / 100.0f; return true; },
+       "; A centring spring at low speed (the SAT centres at speed), percent.", "40"},
+      {"ffb", "texture", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "texture is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbTexture = p / 100.0f; return true; },
+       "; The road and kerb texture (a 40 to 60 Hz rattle from the suspension), percent.", "50"},
+      {"ffb", "impact", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "impact is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbImpact = p / 100.0f; return true; },
+       "; What a wall, a car or a hard kerb does (a short shake of about an eighth of a second), percent.", "80"},
+      {"ffb", "landing", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "landing is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbLanding = p / 100.0f; return true; },
+       "; What a hard landing after a jump or a crest does (a heavy shake scaled by the fall), percent.", "80"},
+      {"ffb", "engine", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "engine is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbEngine = p / 100.0f; return true; },
+       "; The engine's firing vibration, percent (subtle on a direct-drive wheel).", "10"},
+      {"ffb", "understeer", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "understeer is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbUndersteer = p / 100.0f; return true; },
+       "; How much the wheel goes light and scrubs when the front tyres slide, percent.", "60"},
+  };
+}
+
+std::vector<Key> tailKeys() {
+  return {
+      {"performance", "threads",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "threads is auto or a count from 1 to 64";
+         if (lowerAscii(v) == "auto") {
+           s.threads = kAutomaticThreads;
+           return true;
+         }
+         std::uint64_t n = 0;
+         if (!readCount(v, n) || n == 0 || n > 64) return false;
+         s.threads = static_cast<unsigned>(n);
+         return true;
+       },
+       "; The threads that load a race and the menus. auto: as many as this computer's processor runs at once, at most 8; or a count from 1 to 64 (--threads wins over it).", "auto"},
+      {"log", "log_file", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "log_file is true or false"; return readBool(v, s.logFile); },
+       "; true: Kamata started with no terminal writes what it says to kamata.log beside this file (the last run's is kamata.prev.log).", "true"},
+      {"kamata", "settings_shown", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "settings_shown is true or false"; return readBool(v, s.settingsShown); },
+       "; true once the settings menu (Select, or F1) has been shown at the first start; set it to false to see it again at the next start.", "false"},
+      {"kamata", "check_updates", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "check_updates is true or false"; return readBool(v, s.checkUpdates); },
+       "; true: at the start Kamata asks GitHub for the number of the latest release and, when it is newer than this one, asks once whether to open the download page (nothing is downloaded or installed).\n"
+       "; false: no connection is made. The environment variable KAMATA_NO_UPDATE_CHECK (any text) also turns it off.", "true"},
+      {"kamata", "update_notified", [](const std::string& v, PlayerSettings& s, std::string&) { s.updateNotified = v; return true; },
+       "; The release you were last asked about (written by Kamata); you are asked again only for a later one. Empty: none.", ""},
+  };
+}
+
 const std::vector<Key>& keys() {
-  static const std::vector<Key> table = {
+  static const std::vector<Key> table = [] {
+    std::vector<Key> out = {
       {"game", "disc", [](const std::string& v, PlayerSettings& s, std::string&) { s.disc = v; return true; },
        "; The game's files: a folder of your disc's files or a CHD. Empty: not set up yet; the first start asks for your\n"
        "; Ridge Racer V (USA) CHD, unpacks it into the folder \"disc\" beside kamata.exe and writes disc = disc here.\n"
@@ -168,29 +338,12 @@ const std::vector<Key>& keys() {
        },
        "; game: a gamepad as the game's DualShock (Cross and Square the pedals, L2 and R2 look back, Triangle the view in a race and back in the menus); analog: the triggers are analog pedals (R2 the throttle, L2 the brake) and Circle looks back (--pad-layout wins over it).",
        "game"},
-      {"performance", "threads",
-       [](const std::string& v, PlayerSettings& s, std::string& why) {
-         why = "threads is auto or a count from 1 to 64";
-         if (lowerAscii(v) == "auto") {
-           s.threads = kAutomaticThreads;
-           return true;
-         }
-         std::uint64_t n = 0;
-         if (!readCount(v, n) || n == 0 || n > 64) return false;
-         s.threads = static_cast<unsigned>(n);
-         return true;
-       },
-       "; The threads that load a race and the menus. auto: as many as this computer's processor runs at once, at most 8; or a count from 1 to 64 (--threads wins over it).", "auto"},
-      {"log", "log_file", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "log_file is true or false"; return readBool(v, s.logFile); },
-       "; true: Kamata started with no terminal writes what it says to kamata.log beside this file (the last run's is kamata.prev.log).", "true"},
-      {"kamata", "settings_shown", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "settings_shown is true or false"; return readBool(v, s.settingsShown); },
-       "; true once the settings menu (Select, or F1) has been shown at the first start; set it to false to see it again at the next start.", "false"},
-      {"kamata", "check_updates", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "check_updates is true or false"; return readBool(v, s.checkUpdates); },
-       "; true: at the start Kamata asks GitHub for the number of the latest release and, when it is newer than this one, asks once whether to open the download page (nothing is downloaded or installed).\n"
-       "; false: no connection is made. The environment variable KAMATA_NO_UPDATE_CHECK (any text) also turns it off.", "true"},
-      {"kamata", "update_notified", [](const std::string& v, PlayerSettings& s, std::string&) { s.updateNotified = v; return true; },
-       "; The release you were last asked about (written by Kamata); you are asked again only for a later one. Empty: none.", ""},
-  };
+    };
+    for (const Key& key : wheelKeys()) out.push_back(key);
+    for (const Key& key : ffbKeys()) out.push_back(key);
+    for (const Key& key : tailKeys()) out.push_back(key);
+    return out;
+  }();
   return table;
 }
 

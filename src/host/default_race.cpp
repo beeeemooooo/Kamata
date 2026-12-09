@@ -61,9 +61,13 @@ sim::PadSetups defaultPadSetups(Vibration vibration) {
   setup.steeringMode = 1;
   setup.throttleRow = setup.brakeRow = 1;
   setup.centre = 0x80;
-  setup.steerLower = setup.throttleLower = setup.brakeLower = 6;
-  setup.steerUpper = 75;
-  setup.throttleUpper = setup.brakeUpper = 144;
+  // Scheme 3 is the analyzer's wheel scheme: an absolute steering byte 0..255 around the centre and pedals 0..255.
+  // The ranges are the game's `rescaleAxis` cutoffs: distance 0 is centre and distance 127 is the full lock, so the
+  // whole byte range maps to the game's -127..127 steering value. (The DualShock's schemes 1 and 2 keep their own
+  // stick dead zones and pressure rows.)
+  setup.steerLower = setup.throttleLower = setup.brakeLower = 0;
+  setup.steerUpper = 127;
+  setup.throttleUpper = setup.brakeUpper = 255;
   setup.wheelUpperRow = setup.wheelLowerRow = 1;
   return {setup, setup};
 }

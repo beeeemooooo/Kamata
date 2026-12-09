@@ -11,6 +11,7 @@
 #include "host/replay_recorder.h"
 #include "host/rumble.h"
 #include "host/tick_observer.h"
+#include "host/wheel_ffb.h"
 
 namespace kamata::host {
 
@@ -41,6 +42,18 @@ class RumbleObserver final : public TickObserver {
 
  private:
   RumbleSink& sink_;
+};
+
+// Hands each tick's car snapshot to the wheel's backend, and an inactive one when the loop stops (the wheel goes to
+// rest at a pause, a menu, a lost focus and the race's end: the snapshot says the pause, the sink's owner says the rest).
+class FfbObserver final : public TickObserver {
+ public:
+  explicit FfbObserver(FfbSink& sink) : sink_(sink) {}
+  void afterRaceTick(const TickResult& tick) override { sink_.set(tick.ffb); }
+  void stopped() override { sink_.set({}); }
+
+ private:
+  FfbSink& sink_;
 };
 
 }  // namespace kamata::host

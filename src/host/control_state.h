@@ -45,6 +45,12 @@ struct ControlState {
   BrowserKeys browser;      // the screen browser's keys (a developer's mode: only `kamata --menus --browse` reads them)
   SecondPad second;         // the second player's keys (the window fills them from the keyboard's second half; a two-player race reads them)
   bool gamepad = false;     // a gamepad is the player's controller: its report is the pressure-sensitive analog pad's; without one it is a digital pad
+  // A PC wheel (host/wheel_device.h): when one is bound the sample is the game's scheme 3 (an absolute steering axis and
+  // analog pedals), which takes precedence over the keyboard's and the gamepad's steering; their buttons and, when the
+  // wheel has no pedals, their pedals still work. All of these are unused without a wheel.
+  bool wheel = false;       // a wheel is the player's controller
+  std::uint8_t wheelSteering = 0x80, wheelThrottle = 0, wheelBrake = 0;   // scheme 3's bytes: 0x80 centre, pedals 0..255
+  bool wheelPedals = false; // the throttle and the brake are the wheel's own pedals, not the keyboard's or the gamepad's
 };
 
 }  // namespace kamata::host

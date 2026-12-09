@@ -4,6 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -12,6 +16,8 @@
 
 #include "host/gamepad_mapping.h"
 #include "host/rumble_sender.h"
+#include "host/wheel_ffb_model.h"
+#include "host/wheel_ffb_sender.h"
 
 namespace kamata::host::live {
 
@@ -62,9 +68,16 @@ class SdlDisplayReads final : public DisplayReads {
 
 }  // namespace
 
+class SdlWheelFfb;   // the haptic device and the torque thread (defined below, after the wheel's environment)
+
 struct Window::Impl {
   SDL_Window* window = nullptr;
   std::array<SDL_Gamepad*, 2> pads{};   // the first gamepad plugged in is the first player's, the second the second player's (K6 H1b); a gamepad pulled out gives its place to the next one plugged in
+  SDL_Joystick* wheel = nullptr;         // the steering base (host/wheel_device.h), opened as a joystick: a wheel is not a gamepad
+  SDL_Joystick* pedals = nullptr;        // a pedal box of its own, when the wheel base does not hold the pedals
+  WheelConfig wheelConfig;               // how the wheel is read (`KAMATA_WHEEL_*`, until the settings page)
+  FfbState wantedFfb;                    // what the race last asked of the wheel
+  std::unique_ptr<SdlWheelFfb> ffb;      // the haptic device and its thread; null until the window is made
   bool videoStarted = false;
   RumbleLevels wanted;     // what the race last asked for
   SDL_Gamepad* boundPad = nullptr;      // the gamepad `motors` has now
@@ -78,6 +91,7 @@ struct Window::Impl {
   int windowedWidth = 0, windowedHeight = 0;   // a window made full screen: the size it takes, centred, the first time it is switched to a window (then zero)
   std::string fullScreenModeReport;   // `create`'s line on the full-screen mode asked for (empty: the desktop's)
   std::vector<OverlayKey> overlayKeys;   // seen by `pump`, taken by `takeOverlayKeys`
+  std::vector<int> wheelButtonPresses;   // wheel buttons seen by `pump`, taken by `takeWheelButtonPresses`
   bool browserOwnsF1 = false;            // `--browse`: F1 is the screen browser's, not the settings menu's
   std::array<int, 2> stick{};            // the left stick's pushes past the threshold (x, y: -1, 0 or 1), to tell a push from a hold
 };
@@ -85,6 +99,239 @@ struct Window::Impl {
 namespace {
 
 std::string sizeText(int width, int height) { return std::to_string(width) + "x" + std::to_string(height); }
+
+// ---- the wheel's environment, until the settings page (Phase 4 of the plan) holds these keys ----------------
+
+std::string lowered(std::string_view text) {
+  std::string out(text);
+  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return out;
+}
+
+bool envFlag(const char* name, bool fallback) {
+  const char* value = SDL_getenv(name);
+  if (value == nullptr || *value == '\0') return fallback;
+  const std::string text = lowered(value);
+  if (text == "1" || text == "on" || text == "true" || text == "yes") return true;
+  if (text == "0" || text == "off" || text == "false" || text == "no") return false;
+  std::printf("wheel: %s=%s is not a switch (1/0); using %s\n", name, value, fallback ? "on" : "off");
+  return fallback;
+}
+
+int envInt(const char* name, int fallback) {
+  const char* value = SDL_getenv(name);
+  if (value == nullptr || *value == '\0') return fallback;
+  char* end = nullptr;
+  const long number = std::strtol(value, &end, 10);
+  if (end == value || *end != '\0') {
+    std::printf("wheel: %s=%s is not a number; using %d\n", name, value, fallback);
+    return fallback;
+  }
+  return static_cast<int>(number);
+}
+
+float envFloat(const char* name, float fallback) {
+  const char* value = SDL_getenv(name);
+  if (value == nullptr || *value == '\0') return fallback;
+  char* end = nullptr;
+  const double number = std::strtod(value, &end);
+  if (end == value || *end != '\0') {
+    std::printf("wheel: %s=%s is not a number; using %.3f\n", name, value, static_cast<double>(fallback));
+    return fallback;
+  }
+  return static_cast<float>(number);
+}
+
+WheelConfig wheelConfigFromEnvironment(const WheelConfig& base) {
+  WheelConfig config = base;
+  if (const char* enabled = SDL_getenv("KAMATA_WHEEL"); enabled != nullptr && *enabled != '\0') config.enabled = lowered(enabled) != "off";
+  if (const char* name = SDL_getenv("KAMATA_WHEEL_DEVICE"); name != nullptr && *name != '\0') config.deviceName = name;
+  if (const char* name = SDL_getenv("KAMATA_PEDAL_DEVICE"); name != nullptr && *name != '\0') config.pedalDeviceName = name;
+  config.steeringAxis = envInt("KAMATA_WHEEL_AXIS", config.steeringAxis);
+  config.throttleAxis = envInt("KAMATA_THROTTLE_AXIS", config.throttleAxis);
+  config.brakeAxis = envInt("KAMATA_BRAKE_AXIS", config.brakeAxis);
+  config.clutchAxis = envInt("KAMATA_CLUTCH_AXIS", config.clutchAxis);
+  config.pedalsOnWheel = envFlag("KAMATA_PEDALS_ON_WHEEL", config.pedalsOnWheel);
+  config.invertSteering = envFlag("KAMATA_WHEEL_INVERT", config.invertSteering);
+  config.invertThrottle = envFlag("KAMATA_THROTTLE_INVERT", config.invertThrottle);
+  config.invertBrake = envFlag("KAMATA_BRAKE_INVERT", config.invertBrake);
+  config.deadzone = envFloat("KAMATA_WHEEL_DEADZONE", config.deadzone);
+  config.linearity = envFloat("KAMATA_WHEEL_LINEARITY", config.linearity);
+  return config;
+}
+
+bool nameMatches(const char* name, const std::string& wanted) {
+  if (wanted.empty()) return true;
+  if (name == nullptr) return false;
+  return lowered(name).find(lowered(wanted)) != std::string::npos;
+}
+
+bool ffbEnabledFromEnvironment(bool fallback) {
+  const char* value = SDL_getenv("KAMATA_FFB");
+  if (value == nullptr || *value == '\0') return fallback;
+  return lowered(value) != "off";
+}
+
+}  // namespace
+
+// The wheel's haptic device (the SDL half of host/wheel_ffb_sender.h): a constant effect on the steering axis and a
+// periodic one for the texture, opened from the joystick the wheel was bound as. The torque thread runs the model and
+// calls `apply` about a thousand times a second; `bind` and `unbind` only happen on the window's thread, and the mutex
+// keeps the two apart. The empirical sign of the owner's Moza R5 (probe: a positive SDL level turns the axis negative)
+// is `KAMATA_FFB_INVERT`, on by default; another wheel is a flag away.
+class SdlWheelFfb final : public FfbDevice {
+ public:
+  // The wait: SDL's precise delay (a high-resolution waitable timer on Windows), so the loop is a kilohertz and not the
+  // standard timer's 64 Hz. The condition variable is the sender's own fallback for tests and for an older system.
+  SdlWheelFfb(bool enabled, const FfbTuning& tuning)
+      : enabled_(enabled), sender_(*this, wheelFfbTuningFromEnvironment(tuning), +[](std::uint32_t microseconds) { SDL_DelayPrecise(static_cast<Uint64>(microseconds) * 1000u); }) {}
+  ~SdlWheelFfb() override { stop(); }
+
+  bool bind(SDL_Joystick* joystick) {
+    if (joystick == nullptr) return false;
+    const SDL_JoystickID id = SDL_GetJoystickID(joystick);
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (haptic_ != nullptr && boundTo_ == id) return true;
+    }
+    unbind();
+    if (!ffbEnabledFromEnvironment(enabled_)) {
+      std::printf("ffb: off (the settings' [ffb] enabled, or KAMATA_FFB=off)\n");
+      return false;
+    }
+    SDL_Haptic* haptic = SDL_OpenHapticFromJoystick(joystick);
+    if (haptic == nullptr) {
+      std::printf("ffb: the wheel exposes no haptic through SDL (%s): it steers without force\n", SDL_GetError());
+      return false;
+    }
+    const Uint32 features = SDL_GetHapticFeatures(haptic);
+    if ((features & SDL_HAPTIC_CONSTANT) == 0) {
+      std::printf("ffb: the wheel's haptic has no constant effect (features 0x%08x): it steers without force\n", static_cast<unsigned>(features));
+      SDL_CloseHaptic(haptic);
+      return false;
+    }
+    SDL_SetHapticAutocenter(haptic, 0);   // the model's spring is the only centring force
+    SDL_SetHapticGain(haptic, 100);
+    const float sign = envFlag("KAMATA_FFB_INVERT", true) ? -1.0f : 1.0f;
+
+    SDL_HapticDirection direction{};
+    direction.type = SDL_HAPTIC_CARTESIAN;
+    direction.dir[0] = 1;   // the steering axis; SDL's steering-axis encoding behaves the same on the R5 (FFB-PROBE.md)
+
+    SDL_HapticEffect constant{};
+    constant.type = SDL_HAPTIC_CONSTANT;
+    constant.constant.direction = direction;
+    constant.constant.length = SDL_HAPTIC_INFINITY;
+    constant.constant.level = 0;
+    const SDL_HapticEffectID constantId = SDL_CreateHapticEffect(haptic, &constant);
+    if (constantId < 0) {
+      std::printf("ffb: the wheel refused the constant effect (%s): it steers without force\n", SDL_GetError());
+      SDL_CloseHaptic(haptic);
+      return false;
+    }
+    SDL_HapticEffect texture{};
+    texture.type = SDL_HAPTIC_SINE;
+    texture.periodic.direction = direction;
+    texture.periodic.length = SDL_HAPTIC_INFINITY;
+    texture.periodic.period = 1000 / 42;   // the road and kerb texture (the model's frequency replaces this)
+    texture.periodic.magnitude = 0;
+    const SDL_HapticEffectID textureId = (features & SDL_HAPTIC_SINE) != 0 ? SDL_CreateHapticEffect(haptic, &texture) : -1;
+    SDL_HapticEffect engine{};
+    engine.type = SDL_HAPTIC_SINE;
+    engine.periodic.direction = direction;
+    engine.periodic.length = SDL_HAPTIC_INFINITY;
+    engine.periodic.period = 1000 / 30;
+    engine.periodic.magnitude = 0;
+    const SDL_HapticEffectID engineId = (features & SDL_HAPTIC_SINE) != 0 ? SDL_CreateHapticEffect(haptic, &engine) : -1;
+    SDL_RunHapticEffect(haptic, constantId, 1);
+    if (textureId >= 0) SDL_RunHapticEffect(haptic, textureId, 1);
+    if (engineId >= 0) SDL_RunHapticEffect(haptic, engineId, 1);
+
+    // At rest until the race's first snapshot: a wheel plugged in mid-race does not jump. The thread sees the inactive
+    // state before the new haptic exists, so the next active snapshot goes through the soft start.
+    sender_.post(FfbState{});
+    sender_.settle();
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      haptic_ = haptic;
+      boundTo_ = id;
+      constant_ = constantId;
+      texture_ = textureId;
+      engine_ = engineId;
+      constantEffect_ = constant;
+      textureEffect_ = texture;
+      engineEffect_ = engine;
+      lastLevel_ = 0;
+      sign_ = sign;
+    }
+    std::printf("ffb: %s, constant%s%s; %s\n", SDL_GetHapticName(haptic), (features & SDL_HAPTIC_SINE) ? " and two sines" : "",
+                (features & SDL_HAPTIC_SPRING) ? ", spring" : "", sign < 0.0f ? "inverted (KAMATA_FFB_INVERT)" : "direct");
+    return true;
+  }
+
+  void unbind() {
+    SDL_Haptic* haptic = nullptr;
+    SDL_HapticEffectID constantId = -1, textureId = -1, engineId = -1;
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      haptic = haptic_;
+      constantId = constant_;
+      textureId = texture_;
+      engineId = engine_;
+      haptic_ = nullptr;
+      constant_ = texture_ = engine_ = -1;
+      boundTo_ = 0;
+    }
+    if (haptic == nullptr) return;
+    SDL_StopHapticEffects(haptic);
+    if (constantId >= 0) SDL_DestroyHapticEffect(haptic, constantId);
+    if (textureId >= 0) SDL_DestroyHapticEffect(haptic, textureId);
+    if (engineId >= 0) SDL_DestroyHapticEffect(haptic, engineId);
+    SDL_CloseHaptic(haptic);
+  }
+
+  void post(const FfbState& state) { sender_.post(state); }
+  void stop() {
+    sender_.stop();   // the thread applies zero before it ends
+    unbind();
+  }
+
+  void apply(const FfbOutput& output) override {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (haptic_ == nullptr) return;
+    const Sint16 level = static_cast<Sint16>(std::lround(std::clamp(output.constant, -1.0f, 1.0f) * 32767.0f * sign_));
+    if (level != lastLevel_) {
+      lastLevel_ = level;
+      constantEffect_.constant.level = level;
+      SDL_UpdateHapticEffect(haptic_, constant_, &constantEffect_);
+    }
+    const auto updatePeriodic = [&](SDL_HapticEffectID id, SDL_HapticEffect& effect, float magnitude, float hertz) {
+      if (id < 0) return;
+      const Sint16 wanted = static_cast<Sint16>(std::lround(std::clamp(magnitude, 0.0f, 1.0f) * 32767.0f));
+      const Uint16 period = static_cast<Uint16>(std::clamp(std::lround(1000.0f / std::max(hertz, 1.0f)), 1L, 65535L));
+      if (wanted != effect.periodic.magnitude || period != effect.periodic.period) {
+        effect.periodic.magnitude = wanted;
+        effect.periodic.period = period;
+        SDL_UpdateHapticEffect(haptic_, id, &effect);
+      }
+    };
+    updatePeriodic(texture_, textureEffect_, output.texture, output.textureHz);
+    updatePeriodic(engine_, engineEffect_, output.engine, output.engineHz);
+  }
+
+ private:
+  std::mutex mutex_;
+  bool enabled_ = true;   // the setting's [ffb] enabled (the environment can still turn it off)
+  SDL_Haptic* haptic_ = nullptr;
+  SDL_JoystickID boundTo_ = 0;
+  SDL_HapticEffectID constant_ = -1, texture_ = -1, engine_ = -1;
+  SDL_HapticEffect constantEffect_{}, textureEffect_{}, engineEffect_{};
+  Sint16 lastLevel_ = 0;
+  float sign_ = -1.0f;
+  WheelFfbSender sender_;   // last: it starts when the rest is made, and `stop` ends it before the fields go
+};
+
+namespace {
 
 // The display mode nearest `mode` on `display` (SDL: the same size or the next larger, at the desktop's refresh rate), or none with `report` saying why.
 std::optional<SDL_DisplayMode> closestFullScreenMode(SDL_DisplayID display, FullScreenMode mode, std::string& report) {
@@ -100,12 +347,14 @@ std::optional<SDL_DisplayMode> closestFullScreenMode(SDL_DisplayID display, Full
 
 }  // namespace
 
-core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode) {
+core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode, bool wheelForce,
+                                                      const WheelConfig& wheelConfig, bool ffbEnabled, const FfbTuning& ffbTuning) {
   using Result = core::Outcome<std::unique_ptr<Window>>;
   std::unique_ptr<Window> out(new Window());
   out->impl_ = std::make_unique<Impl>();
-  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return Result::failure(std::string("SDL could not start its video and gamepad systems: ") + SDL_GetError());
+  if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_HAPTIC)) return Result::failure(std::string("SDL could not start its video, gamepad and haptic systems: ") + SDL_GetError());
   out->impl_->videoStarted = true;
+  out->impl_->wheelConfig = wheelConfigFromEnvironment(wheelConfig);
   // Full screen is SDL's borderless one at the desktop's mode unless `mode` asks for another (then SDL's full-screen mode: the display is switched to it while the window is full screen, and back when it is not). The window
   // is made at the full-screen size, so that the swap chain and the first pictures are made for it (a hidden window takes its full-screen size only when shown), and `width` x `height`, centred, is the size it takes the
   // first time it is switched to a window (`pump`).
@@ -132,12 +381,17 @@ core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::ui
   if (fullScreen) SDL_HideCursor();
   out->impl_->displayReads = std::make_unique<SdlDisplayReads>(out->impl_->window);
   out->impl_->displayFilter = std::make_unique<DisplayEventFilter>(*out->impl_->displayReads);   // seeded with the display as it is at the start: SDL's events at the window's creation that repeat it are not changes
+  if (wheelForce) out->impl_->ffb = std::make_unique<SdlWheelFfb>(ffbEnabled, ffbTuning);
+  out->bindWheel();   // the joysticks already plugged in: SDL's add events for them come at the first pump, and bind is idempotent
   return Result::success(std::move(out));
 }
 
 Window::~Window() {
   if (!impl_) return;
   impl_->sender.stop();   // the motors are at zero before the gamepad is closed (they would keep their last level: nothing makes them lapse)
+  if (impl_->ffb) impl_->ffb->stop();   // the torque is zero and the haptic is closed before the joystick it came from
+  if (impl_->wheel != nullptr) SDL_CloseJoystick(impl_->wheel);
+  if (impl_->pedals != nullptr) SDL_CloseJoystick(impl_->pedals);
   for (SDL_Gamepad* pad : impl_->pads)
     if (pad != nullptr) SDL_CloseGamepad(pad);
   if (impl_->window != nullptr) SDL_DestroyWindow(impl_->window);
@@ -208,6 +462,10 @@ void Window::fillGamepadPlaces(std::uint32_t added) {
   };
   const auto open = [&](SDL_JoystickID id) {
     if (id == 0 || held(id)) return;
+    // A wheel is the player's pad through `bindWheel` (its raw axes, scheme 3), not SDL's gamepad mapping: it must not
+    // take a player's place, where its sticks would be read as a DualShock's.
+    const char* name = SDL_GetJoystickNameForID(id);
+    if (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL || (name != nullptr && nameLooksLikeWheel(name))) return;
     for (SDL_Gamepad*& place : impl_->pads) {
       if (place == nullptr) {
         place = SDL_OpenGamepad(id);
@@ -221,6 +479,137 @@ void Window::fillGamepadPlaces(std::uint32_t added) {
   for (int i = 0; all != nullptr && i < count; ++i) open(all[i]);
   SDL_free(all);
   bindRumblePad();
+}
+
+// The wheel base and its pedal box (host/wheel_device.h): the first joystick whose name or type is a wheel is the base,
+// and a separate device whose name is a pedal box is read for the pedals. A joystick already opened (a gamepad's place,
+// the other device) is left alone; a device pulled out is closed by `pump`, which then calls this again.
+void Window::bindWheel() {
+  if (!impl_->wheelConfig.enabled) return;
+  const WheelConfig& config = impl_->wheelConfig;
+  int count = 0;
+  SDL_JoystickID* ids = SDL_GetJoysticks(&count);
+  const auto held = [&](SDL_JoystickID id) {
+    if (impl_->wheel != nullptr && SDL_GetJoystickID(impl_->wheel) == id) return true;
+    if (impl_->pedals != nullptr && SDL_GetJoystickID(impl_->pedals) == id) return true;
+    for (SDL_Gamepad* pad : impl_->pads)
+      if (pad != nullptr && SDL_GetGamepadID(pad) == id) return true;
+    return false;
+  };
+  SDL_JoystickID wheelId = 0, pedalId = 0;
+  if (impl_->wheel == nullptr) {
+    SDL_JoystickID wheelLike = 0;
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+      const SDL_JoystickID id = ids[i];
+      if (held(id)) continue;
+      const char* name = SDL_GetJoystickNameForID(id);
+      if (name == nullptr) continue;
+      if (!config.deviceName.empty() && nameMatches(name, config.deviceName)) {
+        wheelId = id;
+        break;
+      }
+      if (wheelLike == 0 && (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL || nameLooksLikeWheel(name))) wheelLike = id;
+    }
+    if (wheelId == 0) wheelId = wheelLike;
+  }
+  if (impl_->pedals == nullptr && !config.pedalsOnWheel && (impl_->wheel != nullptr || wheelId != 0)) {
+    for (int i = 0; ids != nullptr && i < count; ++i) {
+      const SDL_JoystickID id = ids[i];
+      if (id == wheelId || held(id)) continue;
+      const char* name = SDL_GetJoystickNameForID(id);
+      if (name == nullptr) continue;
+      if (!config.pedalDeviceName.empty() ? nameMatches(name, config.pedalDeviceName) : nameLooksLikePedals(name)) {
+        pedalId = id;
+        break;
+      }
+    }
+  }
+  if (ids != nullptr) SDL_free(ids);
+
+  if (wheelId != 0) {
+    impl_->wheel = SDL_OpenJoystick(wheelId);
+    if (impl_->wheel == nullptr) {
+      std::printf("wheel: %s could not be opened as a joystick (%s): the keyboard and the gamepad are the controls\n", SDL_GetJoystickNameForID(wheelId), SDL_GetError());
+    } else {
+      std::printf("wheel: %s, %d axes; steering axis %d%s\n", SDL_GetJoystickName(impl_->wheel), SDL_GetNumJoystickAxes(impl_->wheel), config.steeringAxis,
+                  config.invertSteering ? ", inverted" : "");
+      if (impl_->ffb) impl_->ffb->bind(impl_->wheel);
+    }
+  }
+  if (pedalId != 0) {
+    impl_->pedals = SDL_OpenJoystick(pedalId);
+    if (impl_->pedals == nullptr) {
+      std::printf("wheel: the pedal device %s could not be opened (%s): the keyboard's or the gamepad's pedals are used\n", SDL_GetJoystickNameForID(pedalId), SDL_GetError());
+    } else {
+      std::printf("wheel: pedals %s, %d axes; throttle axis %d, brake axis %d\n", SDL_GetJoystickName(impl_->pedals), SDL_GetNumJoystickAxes(impl_->pedals), config.throttleAxis,
+                  config.brakeAxis);
+    }
+  } else if (impl_->wheel != nullptr && !config.pedalsOnWheel) {
+    std::printf("wheel: no pedal box (the keyboard's or the gamepad's pedals are used; KAMATA_PEDALS_ON_WHEEL=1 with KAMATA_THROTTLE_AXIS/KAMATA_BRAKE_AXIS reads them on the base)\n");
+  }
+}
+
+// The wheel's bytes over the keyboard's and gamepad's controls: the absolute steering byte, then the wheel's pedals
+// when it has them (otherwise the keys' or the gamepad's pressures stay, and `controllerSamples` carries them in bytes
+// 1 and 2). Buttons are the keyboard's and the gamepad's: a wheel's buttons need the calibration page (Phase 4).
+void Window::applyWheel(ControlState& state) const {
+  if (impl_->wheel == nullptr) return;
+  const WheelConfig& config = impl_->wheelConfig;
+  WheelReading reading;
+  reading.present = true;
+  reading.steering = SDL_GetJoystickAxis(impl_->wheel, config.steeringAxis);
+  if (impl_->pedals != nullptr) {
+    const int axes = SDL_GetNumJoystickAxes(impl_->pedals);
+    if (config.throttleAxis < axes && config.brakeAxis < axes) {   // a configured axis the box does not have is no pedal at all
+      reading.throttle = SDL_GetJoystickAxis(impl_->pedals, config.throttleAxis);
+      reading.brake = SDL_GetJoystickAxis(impl_->pedals, config.brakeAxis);
+      if (config.clutchAxis >= 0 && config.clutchAxis < axes) reading.clutch = SDL_GetJoystickAxis(impl_->pedals, config.clutchAxis);
+      reading.pedals = true;
+    }
+  } else if (config.pedalsOnWheel) {
+    const int axes = SDL_GetNumJoystickAxes(impl_->wheel);
+    if (config.throttleAxis < axes && config.brakeAxis < axes) {
+      reading.throttle = SDL_GetJoystickAxis(impl_->wheel, config.throttleAxis);
+      reading.brake = SDL_GetJoystickAxis(impl_->wheel, config.brakeAxis);
+      if (config.clutchAxis >= 0 && config.clutchAxis < axes) reading.clutch = SDL_GetJoystickAxis(impl_->wheel, config.clutchAxis);
+      reading.pedals = true;
+    }
+  }
+  const WheelAxes axes = wheelAxesOf(reading, config);
+  state.wheel = true;
+  state.wheelSteering = axes.steering;
+  state.wheelThrottle = axes.throttle;
+  state.wheelBrake = axes.brake;
+  state.wheelPedals = reading.pedals;
+  // A wheel that is centred leaves the keys and the gamepad their steering (the player who has not touched the wheel yet
+  // still drives with what he had); a wheel turned away from the centre is the absolute control and wins. The pedals are
+  // each side's strongest, so a key and a pedal both work.
+  if (std::abs(static_cast<int>(axes.steering) - 0x80) <= 2) {
+    if (state.left != state.right) {
+      state.wheelSteering = state.left ? 0 : 255;
+    } else if (state.gamepad && std::abs(static_cast<int>(state.stickX) - 0x80) > 0x10) {
+      state.wheelSteering = state.stickX;
+    }
+  }
+  state.wheelThrottle = std::max(state.wheelThrottle, state.throttle);
+  state.wheelBrake = std::max(state.wheelBrake, state.brake);
+  // The wheel's buttons (the calibration/buttons Phase 4): an index the config names is ORed over the keyboard's and
+  // the gamepad's buttons, so a paddle or the Start button works beside them. -1 leaves the action alone.
+  const int buttons = SDL_GetNumJoystickButtons(impl_->wheel);
+  const auto wheelButton = [&](std::size_t place) {
+    const int index = config.buttons[place];
+    return index >= 0 && index < buttons && SDL_GetJoystickButton(impl_->wheel, index);
+  };
+  state.start = state.start || wheelButton(0);
+  state.confirm = state.confirm || wheelButton(1);
+  state.back = state.back || wheelButton(2);
+  state.escape = state.escape || wheelButton(2);
+  state.l1 = state.l1 || wheelButton(3);
+  state.r1 = state.r1 || wheelButton(4);
+  state.triangle = state.triangle || wheelButton(5);
+  state.lookBack = state.lookBack || wheelButton(6);
+  state.square = state.square || wheelButton(7);
+  state.circle = state.circle || wheelButton(8);
 }
 
 // The sender's thread reaches the first player's gamepad only through `motors`; a controller newly in that place is at rest, so what the race wants is sent to it again.
@@ -262,6 +651,8 @@ static std::optional<DisplayEvent> displayEventOf(const SDL_Event& event, SDL_Wi
 std::vector<DisplayEvent> Window::takeDisplayEvents() { return std::exchange(impl_->displayEvents, {}); }
 
 std::vector<OverlayKey> Window::takeOverlayKeys() { return std::exchange(impl_->overlayKeys, {}); }
+
+std::vector<int> Window::takeWheelButtonPresses() { return std::exchange(impl_->wheelButtonPresses, {}); }
 
 void Window::setBrowserOwnsF1(bool owns) { impl_->browserOwnsF1 = owns; }
 
@@ -372,8 +763,27 @@ bool Window::pump(bool escapeQuits) {
     if (event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN) SDL_HideCursor();   // no pointer over the game in full screen
     if (event.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) SDL_ShowCursor();
     if (const auto display = displayEventOf(event, impl_->window, *impl_->displayFilter)) impl_->displayEvents.push_back(*display);
-    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) applyRumble();   // the focus is looked at in one place
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+      applyRumble();   // the focus is looked at in one place
+      applyFfb();
+    }
     if (event.type == SDL_EVENT_GAMEPAD_ADDED) fillGamepadPlaces(event.gdevice.which);
+    if (event.type == SDL_EVENT_JOYSTICK_ADDED) bindWheel();
+    if (event.type == SDL_EVENT_JOYSTICK_BUTTON_DOWN && impl_->wheel != nullptr && SDL_GetJoystickID(impl_->wheel) == event.jbutton.which) {
+      impl_->wheelButtonPresses.push_back(static_cast<int>(event.jbutton.button));   // the settings menu's Buttons page learns it
+    }
+    if (event.type == SDL_EVENT_JOYSTICK_REMOVED) {
+      if (impl_->wheel != nullptr && SDL_GetJoystickID(impl_->wheel) == event.jdevice.which) {
+        if (impl_->ffb) impl_->ffb->unbind();   // close the haptic before its joystick; the thread stays for a replug
+        SDL_CloseJoystick(impl_->wheel);
+        impl_->wheel = nullptr;
+      }
+      if (impl_->pedals != nullptr && SDL_GetJoystickID(impl_->pedals) == event.jdevice.which) {
+        SDL_CloseJoystick(impl_->pedals);
+        impl_->pedals = nullptr;
+      }
+      bindWheel();   // another wheel or pedal box still plugged in takes the place
+    }
     if (event.type == SDL_EVENT_GAMEPAD_REMOVED) {
       for (SDL_Gamepad*& pad : impl_->pads) {
         if (pad == nullptr || SDL_GetGamepadID(pad) != event.gdevice.which) continue;
@@ -421,6 +831,10 @@ GamepadReading readingOf(SDL_Gamepad* pad) {
 
 void Window::setPadLayout(PadLayout layout) { impl_->padLayout = layout; }
 
+void Window::setWheelButton(std::size_t place, int index) {
+  if (place < impl_->wheelConfig.buttons.size()) impl_->wheelConfig.buttons[place] = index;
+}
+
 ControlState Window::controls() const {
   ControlState state;
   const bool* keys = SDL_GetKeyboardState(nullptr);
@@ -463,6 +877,7 @@ ControlState Window::controls() const {
     applySecondGamepad(readingOf(pad), impl_->padLayout, second);
   }
   if (SDL_Gamepad* pad = impl_->pads[0]) applyFirstGamepad(readingOf(pad), impl_->padLayout, state);   // the player's layout (gamepad_mapping.h): by default the game's, L2 and R2 the look back
+  applyWheel(state);   // last: the wheel's absolute steering and its pedals are the player's, the keys and the pad filling in what it has not
   return state;
 }
 
@@ -474,6 +889,17 @@ void Window::rumble(const RumbleLevels& wanted) {
 void Window::applyRumble() {
   const bool focused = (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_INPUT_FOCUS) != 0;   // a window nobody looks at (hidden, behind another) never vibrates the controller
   impl_->sender.post(focused ? impl_->wanted : RumbleLevels{});   // only a change is sent, and by the sender's thread: the tick does not wait for the platform
+}
+
+void Window::wheelFfb(const FfbState& state) {
+  impl_->wantedFfb = state;
+  applyFfb();
+}
+
+void Window::applyFfb() {
+  if (!impl_->ffb) return;
+  const bool focused = (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_INPUT_FOCUS) != 0;   // a wheel nobody looks at never turns by itself
+  impl_->ffb->post(focused ? impl_->wantedFfb : FfbState{});
 }
 
 }  // namespace kamata::host::live

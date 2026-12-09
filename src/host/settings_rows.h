@@ -10,7 +10,7 @@
 
 namespace kamata::host {
 
-enum class SettingsPage : std::uint8_t { Display, Graphics, Controls, Other };
+enum class SettingsPage : std::uint8_t { Display, Graphics, Controls, Wheel, Ffb, WheelButtons, Other };
 
 // When a changed value takes effect.
 enum class SettingWhen : std::uint8_t {
@@ -54,6 +54,7 @@ struct SettingsRow {
   SettingWhen when = SettingWhen::Restart;               // today, with none of the live capabilities
   LiveCapability madeNowBy = LiveCapability::None;       // `when` becomes Now when the run has this
   bool needsRayQueries = false;                          // grey on a graphics card without them
+  bool bindable = false;                                 // Confirm waits for a wheel button and binds its index (Buttons page)
 };
 
 // What only the running machine knows: the display's full-screen modes and the graphics adapters, in the order to show.

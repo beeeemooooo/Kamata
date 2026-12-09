@@ -38,6 +38,12 @@ TickResult RaceStage::tick(const std::optional<ControlState>& live, std::optiona
   return result;
 }
 
+void RaceStage::useFfbSink(FfbSink* sink) {
+  if (sink == nullptr || steeringForce_) return;
+  steeringForce_.emplace(*sink);
+  observers_.push_back(&*steeringForce_);
+}
+
 void RaceStage::pressDevWin() {
   if (const std::optional<std::string_view> refused = race_.session->devWin()) {
     std::printf("developer: F9 refused: %.*s\n", static_cast<int>(refused->size()), refused->data());

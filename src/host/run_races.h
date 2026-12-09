@@ -45,6 +45,12 @@ class RunRaces {
   // A flow run: the first race is the player stage's (`PlayerStage`'s arguments); the loop steps none, the screens do. Returns the races the screens see.
   PlayerRaces& handToPlayers(const RaceOptions& loadOptions, std::string disc, Vibration vibration, RumbleSink* rumble, AudioRing* ring, const core::Clock& clock, SceneGpu& gpu, bool holdLateLoad);
 
+  // The wheel's force feedback for the race in place and the races the player stage loads from now on (`RaceStage::useFfbSink`).
+  void useFfbSink(FfbSink* sink) {
+    if (own_) own_->useFfbSink(sink);
+    if (players_) players_->useFfbSink(sink);
+  }
+
   // The game's one music word of the run (music_word.h): the composition root's, given to the player stage and to the pause (`FlowParts::music`).
   MusicWord& musicWord() { return music_; }
 

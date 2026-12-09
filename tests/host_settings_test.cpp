@@ -144,7 +144,8 @@ void testSettingsRows() {
     CHECK_WHY(row != fileOnly, std::string(key.key));
   }
   const auto fileOnly = [](std::string_view key) { return std::any_of(fileOnlySettings().begin(), fileOnlySettings().end(), [&](const FileOnlyKey& f) { return f.key == key; }); };
-  CHECK(fileOnly("disc") && fileOnly("career") && fileOnly("settings_shown") && fileOnly("check_updates") && fileOnly("update_notified") && fileOnlySettings().size() == 5);
+  CHECK(fileOnly("disc") && fileOnly("career") && fileOnly("settings_shown") && fileOnly("check_updates") && fileOnly("update_notified") && fileOnly("wheel_device") &&
+        fileOnly("wheel_min") && fileOnly("wheel_deadzone") && fileOnly("engine") && fileOnly("friction") && fileOnly("understeer") && fileOnlySettings().size() == 20);
 
   // The values written for a choice are what the setting reads.
   const auto rowOf = [](std::string_view key) -> const SettingsRow& {
@@ -179,6 +180,11 @@ void testSettingsRows() {
   CHECK(read("pad_layout", valueOf("pad_layout", "Analog")).padLayout == PadLayout::Analog && !read("rumble", valueOf("rumble", "Off")).rumble);
   CHECK(read("frame_latency", valueOf("frame_latency", "2")).frameLatency == FrameLatencySetting::Two);
   CHECK(read("window_size", valueOf("window_size", "2560x1440")).windowWidth == 2560);
+  // The wheel's button rows: `none` is -1, a number is the joystick index (the Buttons page learns one by a press).
+  CHECK(read("wheel_button_start", "none").wheelButtons[0] == -1 && read("wheel_button_start", "5").wheelButtons[0] == 5);
+  CHECK(read("wheel_button_gear_up", "12").wheelButtons[4] == 12 && read("wheel_button_circle", "127").wheelButtons[8] == 127);
+  CHECK(read("preset", "direct-drive-firm").ffbPreset == "direct-drive-firm");
+  CHECK(read("landing", "150").ffbLanding == 1.5f);
 
   // Ranges: draw distance 0 to 16 (0 is the game's), load threads auto and 1 to 8; each value written as the setting reads it.
   const std::vector<SettingsValue> distance = settingsValues(rowOf("draw_distance"), {});
@@ -429,6 +435,36 @@ void testOptionsOverIni() {
   CHECK(!parse({"--pad-layout", "triggers"}, ini).ok());
   CHECK(hand.ok() && hand.value.threads == 4 && hand.value.rate == RateChoice(144) && hand.value.vrr && !hand.value.fullScreen);
   CHECK(hand.ok() && hand.value.width == 1600 && hand.value.height == 900 && hand.value.adapter == "Radeon" && !hand.value.sound && !hand.value.rumble);
+  {   // The wheel and its force feedback (Phase 4): the ini's flat keys reach the input config and the torque tuning; a
+    // named preset sets the tuning, `custom` uses the component keys.
+    PlayerSettings w = ini;
+    w.wheel = false;
+    w.wheelAxis = 3;
+    w.wheelInvert = true;
+    w.wheelRange = 0.8f;
+    w.wheelDeadzone = 0.03f;
+    w.wheelMin = -30000;
+    w.wheelMax = 30000;
+    w.wheelCentre = 120;
+    w.throttleAxis = 2;
+    w.brakeAxis = 3;
+    w.pedalsOnWheel = true;
+    w.wheelButtons = {{1, 2, 3, 4, 5, 6, 7, 8, 9}};
+    w.ffb = false;
+    w.ffbGain = 0.2f;
+    w.ffbPreset = "direct-drive-firm";
+    w.ffbUndersteer = 0.9f;
+    w.ffbLanding = 1.2f;
+    const auto opts = parse({}, w);
+    CHECK(opts.ok() && !opts.value.wheel.enabled && opts.value.wheel.steeringAxis == 3 && opts.value.wheel.invertSteering && opts.value.wheel.range == 0.8f);
+    CHECK(opts.ok() && opts.value.wheel.deadzone == 0.03f && opts.value.wheel.steeringMin == -30000 && opts.value.wheel.steeringMax == 30000 && opts.value.wheel.steeringCentre == 120);
+    CHECK(opts.ok() && opts.value.wheel.throttleAxis == 2 && opts.value.wheel.brakeAxis == 3 && opts.value.wheel.pedalsOnWheel && opts.value.wheel.buttons[8] == 9);
+    CHECK(opts.ok() && !opts.value.ffb && opts.value.ffbTuning.gain == 0.45f && opts.value.ffbTuning.maxTorque == 0.5f && opts.value.ffbTuning.landingStrength == 1.0f);   // the preset wins over gain and understeer
+    PlayerSettings custom = w;
+    custom.ffbPreset = "custom";
+    const auto tuned = parse({}, custom);
+    CHECK(tuned.ok() && tuned.value.ffbTuning.gain == 0.2f && tuned.value.ffbTuning.understeer == 0.9f && tuned.value.ffbTuning.landingStrength == 1.2f);
+  }
   // The full-screen resolution is the ini's alone: a run played by hand takes it, with --size too (Alt+Enter can still make the window full screen); a run nobody plays keeps the desktop's.
   PlayerSettings modeIni = ini;
   modeIni.fullScreenMode = {1920, 1080};

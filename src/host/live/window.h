@@ -2,6 +2,7 @@
 // The program's window (K3 G slice 2): an SDL window made hidden, shown when the program is ready, its size in pixels, the native handle the RHI's swap chain is made on, and the
 // events the run reacts to (the window's close, the Escape key). SDL types stay in `window.cpp`: this header names none, so the code that makes the device and the loop
 // does not see SDL. The only file of the windowed run that calls SDL.
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -15,6 +16,8 @@
 #include "host/overlay_keys.h"
 #include "host/pad_layout.h"
 #include "host/rumble.h"
+#include "host/wheel_device.h"
+#include "host/wheel_ffb.h"
 
 namespace kamata::host::live {
 
@@ -24,7 +27,12 @@ class Window {
   // has), hidden; `fullScreen`: covering the display, borderless, at the desktop's size (`width` x `height` is then the size it takes when switched to a window). Alt+Enter or F11 switches between the two while it runs
   // (`pump`), and the pointer is hidden in full screen. `mode` other than the desktop's: whenever the window is full screen, the display is switched to the mode it has nearest that size (the same or the next larger, at
   // the desktop's refresh rate), and the full-screen window is that size; a display with no such mode keeps the desktop's (`fullScreenModeReport` says which). Fails with SDL's message.
-  static core::Outcome<std::unique_ptr<Window>> create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode);
+  // `wheelForce`: the wheel's haptic device and torque thread are made (a run played by hand); false leaves the wheel
+  // without force (a replay, a headless or deterministic run, any run whose pictures and hashes must not touch a device).
+  // `wheelConfig` and `ffbTuning` are the ini's ([controls] and [ffb]; host/player_settings.h); the KAMATA_* environment
+  // variables still win over them for a run (the handover's temporary interface).
+  static core::Outcome<std::unique_ptr<Window>> create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode, bool wheelForce = true,
+                                                        const WheelConfig& wheelConfig = {}, bool ffbEnabled = true, const FfbTuning& ffbTuning = {});
   ~Window();
   Window(const Window&) = delete;
   Window& operator=(const Window&) = delete;
@@ -58,6 +66,9 @@ class Window {
   // What `pump` saw of the settings menu's keys since the last call (host/overlay_keys.h): key and pad-button presses, and the d-pad's and the left stick's pushes, oldest first. F1 is `Select` unless
   // `setBrowserOwnsF1` says the screen browser has it. Always collected, whether or not a menu is open: the host drops what no menu wants.
   std::vector<OverlayKey> takeOverlayKeys();
+  // The wheel buttons `pump` saw go down since the last call (joystick indices, oldest first): the settings menu's
+  // Buttons page learns one by a press. Always collected; an empty vector without a wheel.
+  std::vector<int> takeWheelButtonPresses();
   // With `--browse` F1 belongs to the screen browser (`ControlState::browser`) and is not the menu's `Select`.
   void setBrowserOwnsF1(bool owns);
 
@@ -71,20 +82,32 @@ class Window {
 
   // What the player does now, as the pad the game has (controller_sample.h): the arrow keys or WASD (the directions, accelerate on up and brake on down), Q and E (gears), V (view), C (look back),
   // Enter or Space (Start); the gamepads in the layout `setPadLayout` chose (gamepad_mapping.h has both: the game's, where either trigger looks back, and the analog one, where the triggers are the pedals
-  // and Circle looks back). With a gamepad plugged in the report is the analog pad's.
+  // and Circle looks back). With a gamepad plugged in the report is the analog pad's. A wheel (host/wheel_device.h) is the game's scheme 3: its absolute steering and analog pedals take precedence,
+  // while the keyboard's and the gamepad's buttons and (when the wheel has no pedals) their pedals still work.
   ControlState controls() const;
   // The gamepads' layout from now on (kamata.ini `pad_layout`, `--pad-layout`; the game's by default).
   void setPadLayout(PadLayout layout);
+  // One wheel-button binding from now on (the settings menu's Buttons page): `place` 0..8 in the order start, confirm,
+  // back, gear down, gear up, view, look back, square, circle; `index` -1 or a joystick button.
+  void setWheelButton(std::size_t place, int index);
 
   // Tells the first gamepad's motors what to do, once a tick: what changed is sent to the platform by a thread of the window's (`RumbleSender`), the tick never waits for it, and the levels
   // are held until the next change. Nothing without a gamepad (or one that cannot vibrate), and the levels are zero while the window has no input focus.
   void rumble(const RumbleLevels& levels);
+
+  // The wheel's torque for this tick (`host/wheel_ffb.h`): the car snapshot goes to the haptic thread (`WheelFfbSender`), which runs the model at about 1 kHz. The tick never waits for the
+  // device. A wheel that is not there, a wheel whose haptics SDL could not open, and a window without input focus all leave the wheel at rest; `FfbState{}` (the race's stop, a pause, the
+  // settings hold) is the explicit way to ask for rest.
+  void wheelFfb(const FfbState& state);
 
   bool isFullScreen() const;
 
  private:
   Window() = default;
   void fillGamepadPlaces(std::uint32_t added);   // gamepads take the first and second player's places in the order they are plugged in
+  void bindWheel();          // the wheel base and, when it is a box of its own, the pedal device (`KAMATA_WHEEL_*`)
+  void applyWheel(ControlState& state) const;   // the wheel's scheme 3 bytes over the keyboard's and gamepad's controls
+  void applyFfb();           // posts what the race wants, or an inactive state while the window has no input focus: the one place FFB looks at the focus
   void switchFullScreen();   // Alt+Enter or F11: full screen to a window (its size and place the first time) or back
   void bindRumblePad();   // after the gamepads' places changed: the sender's thread is given the first player's gamepad
   void applyRumble();   // posts what the race wants, or none while the window has no input focus; the one place that looks at the focus

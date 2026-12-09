@@ -1,0 +1,7 @@
+; mine
+[performance]
+threads = 3
+[display]
+rate = fast
+window_size = 1600x900
+this is not a setting

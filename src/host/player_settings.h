@@ -1,6 +1,7 @@
 #pragma once
 // The player's settings that kamata.ini holds (ours, the portable launch: docs/status/k8/portable-launch.md 2), as values: what a run played by hand takes where the command line gives nothing
 // (`parseRaceOptions`), and the files every run uses. How the file reads and what a fresh one says is host/settings_schema.h; the file itself host/settings_file.h.
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -65,6 +66,45 @@ struct PlayerSettings {
   bool sound = kDefaultSound;
   bool rumble = kDefaultRumble;
   PadLayout padLayout = kDefaultPadLayout;   // the gamepads' layout: the game's, or analog pedals on the triggers
+  // [controls] the wheel (ours, RRV-arcade/FFB-IMPLEMENTATION-PLAN.md Phase 4): how the wheel and its pedal box are
+  // read. The calibration fields (`wheel_min` etc.) are file-only: the probe's `--watch` prints the raw values to put
+  // there. The menu changes the rest on its Wheel page.
+  bool wheel = true;
+  std::string wheelDevice;                 // empty: the first wheel-like joystick; else a name substring
+  int wheelAxis = 0;
+  bool wheelInvert = false;
+  float wheelRange = 1.0f;                 // the steering travel used, 0.1..1
+  float wheelDeadzone = 0.02f;
+  float wheelLinearity = 1.0f;
+  std::string pedalDevice;                 // empty: a pedal-like joystick is looked for
+  bool pedalsOnWheel = false;
+  int throttleAxis = 0;
+  int brakeAxis = 1;
+  int clutchAxis = -1;
+  bool throttleInvert = false;
+  bool brakeInvert = false;
+  int wheelMin = -32768, wheelMax = 32767, wheelCentre = 0;
+  int throttleMin = -32768, throttleMax = 32767;
+  int brakeMin = -32768, brakeMax = 32767;
+  // The wheel's buttons by joystick index, in the order start, confirm, back, gear down, gear up, view, look back,
+  // square, circle (-1: unmapped; the settings menu's Buttons page learns one from a press, and each is a
+  // `wheel_button_*` key in [controls]).
+  std::array<int, 9> wheelButtons{{-1, -1, -1, -1, -1, -1, -1, -1, -1}};
+  // [ffb] (ours): the wheel's torque. `gain` and `max_torque` are fractions of the device's authority; the components
+  // are percentages (100 is the model's own, 0 off, up to 200).
+  bool ffb = true;
+  std::string ffbPreset = "custom";   // custom uses the component keys; a named preset sets all of them (see apply_settings)
+  float ffbGain = 0.35f;
+  float ffbMaxTorque = 0.35f;
+  float ffbSat = 1.0f;
+  float ffbDamping = 0.6f;
+  float ffbFriction = 0.3f;
+  float ffbSpring = 0.4f;
+  float ffbTexture = 0.5f;
+  float ffbImpact = 0.8f;
+  float ffbLanding = 0.8f;
+  float ffbEngine = 0.1f;
+  float ffbUndersteer = 0.6f;
   unsigned threads = kAutomaticThreads;   // kAutomaticThreads: `automaticThreads` of this computer's processor (`applyPlayerSettings`)
   bool logFile = true;                 // a run with no terminal writes kamata.log
   // [kamata]

@@ -12,7 +12,7 @@ namespace kamata::host {
 
 namespace {
 
-const std::vector<std::string_view> kPageNames = {"Display", "Graphics", "Controls", "Other"};
+const std::vector<std::string_view> kPageNames = {"Display", "Graphics", "Controls", "Wheel", "FFB", "Buttons", "Other"};
 constexpr int kSliderFrom = 10;   // a row with this many values or more is a slider (the draw distance's 17)
 
 // A value's spelling as the ini reads it, so that "on", "1" and "true" are one value: the menu matches the file's text to a row's values by it.
@@ -119,6 +119,7 @@ std::vector<std::size_t> SettingsMenu::rowsOfPage(std::size_t page) const {
 void SettingsMenu::home() {
   page_ = 0;
   cursor_ = 0;
+  binding_ = -1;
   ++revision_;
 }
 
@@ -151,6 +152,13 @@ SettingsMenu::Step SettingsMenu::change(std::size_t row, int by, bool wrap) {
 }
 
 SettingsMenu::Step SettingsMenu::press(OverlayKey key) {
+  if (binding_ >= 0) {   // waiting for a wheel button: Back or Select cancels, the other keys are not the game's
+    if (key == OverlayKey::Back || key == OverlayKey::Select) {
+      binding_ = -1;
+      ++revision_;
+    }
+    return {};
+  }
   switch (key) {
     case OverlayKey::Select:
     case OverlayKey::Back: return {Action::Close, 0};
@@ -163,9 +171,34 @@ SettingsMenu::Step SettingsMenu::press(OverlayKey key) {
   const std::vector<std::size_t> onPage = rowsOfPage(page_);
   if (cursor_ >= onPage.size()) return {};
   const std::size_t row = onPage[cursor_];
+  if (key == OverlayKey::Confirm && rows_[row].row->bindable) {   // Confirm starts the wait for a wheel button
+    binding_ = static_cast<int>(row);
+    ++revision_;
+    return {};
+  }
   if (key == OverlayKey::Left) return change(row, -1, false);
   if (key == OverlayKey::Right) return change(row, 1, false);
   return change(row, 1, true);   // Confirm: the next value, from the last to the first
+}
+
+SettingsMenu::Step SettingsMenu::bindWheelButton(int index) {
+  if (binding_ < 0 || index < 0) return {};
+  RowState& state = rows_[static_cast<std::size_t>(binding_)];
+  const std::size_t row = static_cast<std::size_t>(binding_);
+  binding_ = -1;
+  const std::string written = std::to_string(index);
+  for (std::size_t i = 0; i < state.values.size(); ++i) {
+    if (state.values[i].written != written) continue;
+    if (static_cast<int>(i) != state.chosen) {
+      state.chosen = static_cast<int>(i);
+      state.text = written;
+      ++revision_;
+      return {Action::Changed, row};
+    }
+    break;
+  }
+  ++revision_;   // the same button as before, or a number the row does not offer: the wait ends, nothing changed
+  return {};
 }
 
 ui::pc_settings::PageRow SettingsMenu::pageRow(const RowState& state) const {
@@ -192,6 +225,15 @@ ui::pc_settings::PageView SettingsMenu::view() const {
   if (cursor_ < onPage.size()) {
     const RowState& selected = rows_[onPage[cursor_]];
     out.info = selected.disabled ? "This graphics card has no ray queries, so this cannot be turned on." : std::string(selected.row->description);
+  }
+  if (binding_ >= 0) {
+    for (std::size_t i = 0; i < onPage.size(); ++i) {
+      if (onPage[i] != static_cast<std::size_t>(binding_)) continue;
+      out.rows[i].note = "press a button";
+      out.selected = static_cast<int>(i);
+      break;
+    }
+    out.info = "Press the wheel button for this action. Back cancels.";
   }
   return out;
 }

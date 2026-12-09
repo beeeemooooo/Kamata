@@ -47,6 +47,12 @@ class PlayerStage final : public PlayerRaces {
   void useSoundSteps(const core::LiveSoundSteps& steps) override { sounds_ = steps; }
   // The settings menu's extra chase camera (ours): the races loaded from now on start with it (a restart is a load too); the race in place keeps its start's.
   void useExtraChaseCamera(bool on) { options_.extraChaseCamera = on; }
+  // The wheel's force feedback for the race in place and every race loaded from now on (`RaceStage::useFfbSink`; null:
+  // none, the default of a headless or test run).
+  void useFfbSink(FfbSink* sink) {
+    ffb_ = sink;
+    if (current_) current_->useFfbSink(sink);
+  }
   void load(const RaceStart& start) override;
   core::Status reload() override;
   bool poll() override;
@@ -80,6 +86,7 @@ class PlayerStage final : public PlayerRaces {
   std::optional<core::LivePadSetups> pads_;   // the pads' set-up the menus left (`usePadSetups`); none: the designed one
   core::LiveSoundSteps sounds_ = core::kDefaultSoundSteps;   // the options' volume settings the menus left (`useSoundSteps`): the races loaded from now on start with them (`RaceStart::soundSteps`)
   RumbleSink* rumble_;
+  FfbSink* ffb_ = nullptr;   // ours: the wheel of the run, for every race this stage makes
   AudioRing* ring_;
   RaceRecordings recordings_;
   const core::Clock& clock_;

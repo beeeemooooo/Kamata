@@ -45,6 +45,13 @@ SettingsRow rangeRow(Page page, std::string_view section, std::string_view key, 
   return row;
 }
 
+// A wheel-button row: a number 0..127 with `none`, whose Confirm waits for a press of the wheel's button and binds it.
+SettingsRow bindRow(std::string_view key, std::string_view label, std::string_view description) {
+  SettingsRow row = rangeRow(Page::WheelButtons, "controls", key, label, description, 0, 127, {}, "none", SettingWhen::Now);
+  row.bindable = true;
+  return row;
+}
+
 std::vector<SettingsRow> makeRows() {
   std::vector<SettingsRow> rows;
   // Display
@@ -89,6 +96,47 @@ std::vector<SettingsRow> makeRows() {
   rows.push_back(std::move(rumble));
   rows.push_back(listRow(Page::Controls, "controls", "pad_layout", "Pad layout", "Game is the game's own pad layout. Analog puts the pedals on the triggers and the look back on Circle.", {{"game", "Game"}, {"analog", "Analog"}},
                          SettingWhen::Now));
+  // Wheel (the ini's [controls] keys; the calibration values are file-only)
+  rows.push_back(listRow(Page::Wheel, "controls", "wheel", "Wheel", "Whether a steering wheel is the player's steering and pedals.", onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "wheel_axis", "Steering axis", "The joystick axis that is the steering column (0 on the Moza R5).", {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}},
+                         SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "wheel_invert", "Steer invert", "On: right is left on the steering axis.", onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "wheel_range", "Wheel range",
+                         "How much of the wheel's travel turns the car. A whole turn (1.0) is the axis; less makes the arcade steering twitchier.",
+                         {{"0.5", "Half"}, {"0.6", "0.6"}, {"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1.0", "Full"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "pedals_on_wheel", "Pedals on base", "On: the throttle and brake axes are on the wheel base; Off: a separate pedal box is looked for.",
+                         onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "throttle_axis", "Throttle axis", "The throttle axis on the pedal box (or the base). The probe's --watch prints the axis that moves.",
+                         {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "brake_axis", "Brake axis", "The brake axis on the pedal box (or the base).",
+                         {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "throttle_invert", "Throttle invert", "On: the throttle axis is the other way round.", onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Wheel, "controls", "brake_invert", "Brake invert", "On: the brake axis is the other way round.", onOff("On", "Off", true), SettingWhen::Restart));
+  // Force feedback (the ini's [ffb] keys)
+  rows.push_back(listRow(Page::Ffb, "ffb", "preset", "Preset", "Custom uses the values below. A named preset sets all of them as a starting point.",
+                         {{"custom", "Custom"}, {"arcade", "Arcade"}, {"direct-drive-soft", "Direct-drive soft"}, {"direct-drive-firm", "Direct-drive firm"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "enabled", "Force feedback", "Whether the wheel's haptic device is opened and driven.", onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "gain", "Gain", "The master gain over every component.",
+                         {{"0", "0"}, {"0.1", "0.1"}, {"0.2", "0.2"}, {"0.3", "0.3"}, {"0.35", "0.35"}, {"0.4", "0.4"}, {"0.5", "0.5"}, {"0.6", "0.6"}, {"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1", "1"}},
+                         SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "max_torque", "Max torque", "The torque cap: how much of the wheel's full force it may use.",
+                         {{"0.1", "0.1"}, {"0.15", "0.15"}, {"0.2", "0.2"}, {"0.25", "0.25"}, {"0.3", "0.3"}, {"0.35", "0.35"}, {"0.5", "0.5"}, {"1", "1"}}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "sat", "Aligning torque", "The front tyres' self-aligning torque, percent: 100 is the model's own.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "damping", "Damping", "Damping against the rate the wheel turns at, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "spring", "Centring spring", "A centring spring at low speed, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "texture", "Road texture", "The road and kerb rattle, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "impact", "Impacts", "What a wall, car or hard kerb does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "landing", "Landings", "What a hard landing after a jump or a crest does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  // Buttons (the wheel's joystick buttons bound to the game's actions)
+  rows.push_back(bindRow("wheel_button_start", "Start", "Confirm, then press the wheel button for Start/pause. Back cancels."));
+  rows.push_back(bindRow("wheel_button_confirm", "Confirm", "Confirm, then press the wheel button for Confirm (the menus' Cross)."));
+  rows.push_back(bindRow("wheel_button_back", "Back", "Confirm, then press the wheel button for Back/cancel (the menus' Triangle)."));
+  rows.push_back(bindRow("wheel_button_gear_down", "Gear down", "Confirm, then press the wheel button or paddle for gear down (L1)."));
+  rows.push_back(bindRow("wheel_button_gear_up", "Gear up", "Confirm, then press the wheel button or paddle for gear up (R1)."));
+  rows.push_back(bindRow("wheel_button_view", "View", "Confirm, then press the wheel button for the race's view (Triangle)."));
+  rows.push_back(bindRow("wheel_button_look_back", "Look back", "Confirm, then press the wheel button for look back (L2)."));
+  rows.push_back(bindRow("wheel_button_square", "Square", "Confirm, then press the wheel button for Square (the menus' Square)."));
+  rows.push_back(bindRow("wheel_button_circle", "Circle", "Confirm, then press the wheel button for Circle (the menus' Circle)."));
   // Other
   rows.push_back(listRow(Page::Other, "sound", "sound", "Sound", "Whether Kamata opens a sound device.", onOff("On", "Off", true), SettingWhen::Restart));
   rows.push_back(rangeRow(Page::Other, "performance", "threads", "Load threads", "The threads that load a race and the menus. Auto uses the processor's own count, at most 8.", 1, 8, {}, "auto", SettingWhen::NextLoad));
@@ -151,7 +199,28 @@ SettingWhen effectiveWhen(const SettingsRow& row, const LiveCapabilities& live) 
 }
 
 const std::vector<FileOnlyKey>& fileOnlySettings() {
-  static const std::vector<FileOnlyKey> keys = {{"game", "disc"}, {"game", "career"}, {"kamata", "settings_shown"}, {"kamata", "check_updates"}, {"kamata", "update_notified"}};
+  static const std::vector<FileOnlyKey> keys = {{"game", "disc"},
+                                                {"game", "career"},
+                                                {"kamata", "settings_shown"},
+                                                {"kamata", "check_updates"},
+                                                {"kamata", "update_notified"},
+                                                // The wheel's device names and calibration, and the engine's subtle
+                                                // sine: typed in the ini, not worth a row on the page.
+                                                {"controls", "wheel_device"},
+                                                {"controls", "pedal_device"},
+                                                {"controls", "wheel_linearity"},
+                                                {"controls", "wheel_deadzone"},
+                                                {"controls", "clutch_axis"},
+                                                {"controls", "wheel_min"},
+                                                {"controls", "wheel_max"},
+                                                {"controls", "wheel_centre"},
+                                                {"controls", "throttle_min"},
+                                                {"controls", "throttle_max"},
+                                                {"controls", "brake_min"},
+                                                {"controls", "brake_max"},
+                                                {"ffb", "engine"},
+                                                {"ffb", "understeer"},
+                                                {"ffb", "friction"}};
   return keys;
 }
 

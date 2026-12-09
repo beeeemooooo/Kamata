@@ -17,6 +17,7 @@ Kamata was built by its author with AI coding agents (Anthropic's Claude) workin
 - [Features](#features)
   - [Plug and Play](#plug-and-play)
   - [Settings Menu](#settings-menu)
+  - [Steering Wheels and Force Feedback](#steering-wheels-and-force-feedback)
   - [The Original Race, Exactly](#the-original-race-exactly)
   - [High Frame Rate Support](#high-frame-rate-support)
   - [Ray-Traced Reflections and Shadows (Experimental)](#ray-traced-reflections-and-shadows-experimental)
@@ -60,6 +61,17 @@ Point Kamata at your disc image once and play. There is no emulator to set up, n
 #### Settings Menu
 
 Press **Select** on the controller or **F1** on the keyboard, anywhere in the game, to open the settings page, drawn in the game's own style. The game pauses while it is open. Display, graphics, controls and sound are there, with a line explaining each choice; your changes are saved to `kamata.ini` when you close it. The refresh rate, the full-screen resolution and turning rumble off change at once; the rest apply after a restart, and the menu says which. It opens by itself the first time you start Kamata. Editing `kamata.ini` by hand still works.
+
+#### Steering Wheels and Force Feedback
+
+Kamata plays with a PC steering wheel through SDL3 (tested on a MOZA R5). The wheel's steering is absolute (the game's own scheme 3) and its pedals are analog; the keyboard and a gamepad keep working beside it, and a wheel centred near straight ahead leaves them their steering. The settings menu has a **Wheel** page and an **FFB** page; the same keys are in `kamata.ini`:
+
+- **[controls]** `wheel`, `wheel_axis`, `wheel_invert`, `wheel_range`, `wheel_deadzone`, `pedals_on_wheel`, `throttle_axis`, `brake_axis`, `throttle_invert`, `brake_invert`. `wheel_device` and `pedal_device` name a device by part of its name; `wheel_linearity`, `clutch_axis` and the calibration values are file-only. The wheel's buttons are bound on the **Buttons** page and stored as `wheel_button_start`, `_confirm`, `_back`, `_gear_down`, `_gear_up`, `_view`, `_look_back`, `_square` and `_circle`.
+- **[ffb]** `preset` (`custom`, `arcade`, `direct-drive-soft`, `direct-drive-firm`), `enabled`, `gain`, `max_torque`, and `sat`, `damping`, `friction`, `spring`, `texture`, `impact`, `landing`, `engine`, `understeer` (percentages).
+
+The torque is built from the car the game is simulating: self-aligning torque from the front tyres, damping and friction against the wheel's motion, a centring spring at low speed, the road and kerb texture (a low burst over bumps, silent on smooth tarmac, a kerb the only case that rises), a short shake for impacts, a heavier shake when the car lands hard after a jump or a crest, the engine's firing vibration and a wheel that goes light and scrubs on understeer. The texture and the engine only take what the constant force leaves, so a vibration cannot drown it. It is off in a replay, a headless run or any run nobody plays, and it goes to rest when the window loses focus, the game pauses or the settings menu is open.
+
+To calibrate, close Kamata and run `ffb_probe.exe --watch 10` from `tools\ffb_probe`: it prints the axes and buttons that move, and the range of each axis. Put the ends in `wheel_min`/`wheel_max` (or `throttle_min`/`throttle_max`, `brake_min`/`brake_max`). To bind the wheel's buttons, open the settings menu's **Buttons** page, choose an action, press Confirm, then press the wheel button you want; it applies at once and Back cancels. The bindings are also in `kamata.ini` as `wheel_button_start`, `_confirm`, `_back`, `_gear_down`, `_gear_up`, `_view`, `_look_back`, `_square` and `_circle`. Start with `max_torque` at `0.15` to `0.25`: a direct-drive wheel is strong. The `KAMATA_*` environment variables listed in the handover still work and win over the ini for that run.
 
 #### The Original Race, Exactly
 
@@ -114,6 +126,7 @@ Settings, saves, the last replay and the log all live in the folder of `kamata.e
 - Ray tracing, DLAA and FSR are experimental. With the ray-traced look, a dark car in a tunnel can look darker than in the game, and car brightness differs from the game's from shot to shot.
 - Moving the window between monitors with different refresh rates is handled but has not been tested on real multi-monitor setups.
 - The program is not code-signed, so Windows SmartScreen warns on the first start. Each release lists the SHA-256 of its files.
+- Steering-wheel force feedback is new and has been tuned on one wheel (a MOZA R5): the strength and the direction may differ per base, and the exact arcade feel is not reproduced. Use `wheel_invert` and `max_torque` first if it pulls the wrong way or too hard.
 
 ## FAQ
 

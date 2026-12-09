@@ -10,6 +10,7 @@
 #include "host/gamepad_mapping.h"
 #include "host/menu_pad_driver.h"
 #include "host/rumble.h"
+#include "host/wheel_device.h"
 #include "sim/pad_controls.h"
 #include "sim/pad_data.h"
 #include "sim/pad_driver.h"
@@ -184,6 +185,98 @@ void aGamepadIsThePressureSensitiveAnalogPad() {
   CHECK(host::controllerSamples(gamepad())[0].analog[10] == 0 && (host::controllerSamples(gamepad())[0].buttons & 0x40) == 0);
 }
 
+// A wheel is the game's scheme 3 (host/controller_sample.h, sim/pad_controls.h): analog byte 0 steers around the
+// centre, bytes 1 and 2 are its pedals, and the setup in host/default_race.cpp maps the whole byte range to -127..127.
+void aWheelIsTheGamesSchemeThree() {
+  host::ControlState wheel;
+  wheel.wheel = true;
+  wheel.wheelSteering = 0xC0;
+  wheel.wheelPedals = true;
+  wheel.wheelThrottle = 0xFF;
+  wheel.wheelBrake = 0x00;
+  const sim::PadSample sample = host::controllerSamples(wheel)[0];
+  CHECK(sample.present && sample.type == 3);
+  CHECK(sample.analog[0] == 0xC0 && sample.analog[1] == 0xFF && sample.analog[2] == 0x00);
+  const sim::PadControls right = decoded(wheel);
+  CHECK((right.word & 0xFF) == 0x40 && sim::throttleLevel(right.word) == sim::kMaxLevel && sim::brakeLevel(right.word) == 0);
+
+  host::ControlState left = wheel;
+  left.wheelSteering = 0x00;
+  CHECK((decoded(left).word & 0xFF) == 0x81);   // -127
+  host::ControlState centre = wheel;
+  centre.wheelSteering = 0x80;
+  CHECK((decoded(centre).word & 0xFF) == 0);
+
+  // A wheel with no pedals of its own keeps the keyboard's or gamepad's: their pressures are the sample's bytes 1, 2.
+  host::ControlState noPedals = wheel;
+  noPedals.wheelPedals = false;
+  noPedals.throttle = 0x80;
+  noPedals.brake = 0x40;
+  const sim::PadSample keys = host::controllerSamples(noPedals)[0];
+  CHECK(keys.analog[1] == 0x80 && keys.analog[2] == 0x40);
+
+  // The raw axis to the bytes (host/wheel_device.h): centred at 0, the dead zone, the pedals' ends and their invert.
+  host::WheelConfig config;
+  host::WheelReading reading;
+  reading.present = true;
+  reading.steering = 32767;
+  CHECK(host::wheelAxesOf(reading, config).steering == 255);
+  reading.steering = -32768;
+  CHECK(host::wheelAxesOf(reading, config).steering == 1);   // 0x80 - 127: the byte the scheme reads as full left
+  reading.steering = 0;
+  CHECK(host::wheelAxesOf(reading, config).steering == 0x80);
+  reading.steering = 300;   // inside the 2 % dead zone
+  CHECK(host::wheelAxesOf(reading, config).steering == 0x80);
+  reading.pedals = true;
+  reading.throttle = -32768;
+  reading.brake = 32767;
+  const host::WheelAxes pedals = host::wheelAxesOf(reading, config);
+  CHECK(pedals.throttle == 0 && pedals.brake == 255);
+  config.invertThrottle = true;
+  CHECK(host::wheelAxesOf(reading, config).throttle == 255);
+  // The calibration (host/wheel_device.h) maps the raw ends the ini names; the centre is the byte's 0x80 wherever it is.
+  {
+    host::WheelConfig calibrated;
+    calibrated.steeringMin = -20000;
+    calibrated.steeringMax = 20000;
+    host::WheelReading at = reading;
+    at.steering = 20000;
+    CHECK(host::wheelAxesOf(at, calibrated).steering == 255);
+    at.steering = -20000;
+    CHECK(host::wheelAxesOf(at, calibrated).steering == 1);
+    at.steering = 0;
+    CHECK(host::wheelAxesOf(at, calibrated).steering == 0x80);
+    calibrated.steeringCentre = 1000;
+    calibrated.steeringMin = -19000;
+    calibrated.steeringMax = 21000;
+    at.steering = 1000;
+    CHECK(host::wheelAxesOf(at, calibrated).steering == 0x80);
+    // The range uses less of the travel; the linearity bends it, keeping the sign.
+    host::WheelConfig shortRange;
+    shortRange.range = 0.5f;
+    at.steering = 32767;
+    const int half = host::wheelAxesOf(at, shortRange).steering;
+    CHECK(half > 0x80 && half < 0xFF);
+    host::WheelConfig curved = calibrated;
+    curved.linearity = 2.0f;
+    at.steering = 10000;
+    CHECK(host::wheelAxesOf(at, curved).steering != host::wheelAxesOf(at, calibrated).steering);
+    // The pedals' own ends, not the whole axis.
+    host::WheelConfig pedalRange;
+    pedalRange.throttleMin = 0;
+    pedalRange.throttleMax = 1000;
+    pedalRange.brakeMin = 1000;
+    pedalRange.brakeMax = 2000;
+    host::WheelReading pedal = reading;
+    pedal.pedals = true;
+    pedal.throttle = 500;
+    pedal.brake = 1000;
+    CHECK(host::wheelAxesOf(pedal, pedalRange).throttle == 128 && host::wheelAxesOf(pedal, pedalRange).brake == 0);
+  }
+  CHECK(host::nameLooksLikeWheel("Gudsen MOZA R5 Base") && !host::nameLooksLikeWheel("Xbox Wireless Controller"));
+  CHECK(host::nameLooksLikePedals("MOZA SR-P Pedals") && !host::nameLooksLikePedals("Gudsen HGP Shifter"));
+}
+
 void theGameDecodesTheSticksAndPressuresOfItsOwnScheme() {
   host::ControlState stick = gamepad();
   CHECK(steering(decoded(stick)) == 0);                  // at rest
@@ -270,6 +363,7 @@ int main() {
   theTriggersAreTheGamesLookBack();
   theAnalogLayoutPutsThePedalsOnTheTriggers();
   theGameDecodesTheSticksAndPressuresOfItsOwnScheme();
+  aWheelIsTheGamesSchemeThree();
   theVibrationSwitchIsTheSetupsAndTheMotorsAreTheRecords();
   theSetupRecordGoesToTheFileAndBack();
   if (g_failures != 0) {

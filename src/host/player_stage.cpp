@@ -29,7 +29,9 @@ PlayerStage::PlayerStage(std::unique_ptr<RaceStage> first, MusicWord& music, con
 
 std::unique_ptr<RaceStage> PlayerStage::makeStage(PreparedRace race) const {
   if (ring_ != nullptr && race.sound) race.sound->borrowOutput(*ring_);
-  return std::make_unique<RaceStage>(std::move(race), rumble_, recordings_.any(), options_.devWinKey);
+  auto stage = std::make_unique<RaceStage>(std::move(race), rumble_, recordings_.any(), options_.devWinKey);
+  stage->useFfbSink(ffb_);
+  return stage;
 }
 
 // The load of the race `start` names on another thread: its data, session, frame builder and sound (its scene is staged for the GPU there too).

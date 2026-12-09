@@ -21,6 +21,8 @@
 #include "host/player_settings.h"
 #include "host/vibration.h"
 #include "host/view_choices.h"
+#include "host/wheel_device.h"
+#include "host/wheel_ffb.h"
 
 namespace kamata::host {
 
@@ -98,6 +100,11 @@ struct RaceOptions {
   bool sound = kDefaultSound;             // --no-sound: the windowed run opens no audio device (the mixer still runs: the simulation reads what it says, so the replay hash is one)
   bool rumble = kDefaultRumble;            // --no-rumble: the race plays with the game's vibration switch off and the controller is never told to vibrate (every test launch has it)
   PadLayout padLayout = kDefaultPadLayout;  // --pad-layout game|analog: the gamepads' layout (host/pad_layout.h)
+  // The wheel and its force feedback (kamata.ini [controls] and [ffb]; ours, RRV-arcade/FFB-IMPLEMENTATION-PLAN.md
+  // Phase 4). They reach a run played by hand only: the window makes the wheel and its haptic thread there.
+  WheelConfig wheel;                        // how the wheel is read: device, axes, calibration, dead zone, range
+  bool ffb = true;                          // the wheel's haptic device and torque are made
+  FfbTuning ffbTuning;                      // the model's gains and components
   bool extraChaseCamera = false;            // --extra-chase-camera / --no-extra-chase-camera (kamata.ini extra_chase_camera; ours): the view button has a farther chase camera after the game's (`RaceStart::extraChaseCamera`)
   // K9's graphics options (kamata.ini [graphics]): always off / Taa in a run nobody plays unless the switch is given (`applyPlayerSettings` never fills them there).
   bool rayShadows = false;                  // --ray-shadows / --no-ray-shadows

@@ -68,6 +68,12 @@ class SettingsMenu {
     ++revision_;
   }
 
+  // A bindable row (a wheel button) is waiting for a press: Confirm on it started the wait, the view says so, and
+  // `bindWheelButton` sets the index. Back or Select cancels it.
+  bool binding() const { return binding_ >= 0; }
+  // The wheel button `index` (0..127) as the waiting row's value; the row it changed, or none.
+  Step bindWheelButton(int index);
+
   // The page on the screen.
   ui::pc_settings::PageView view() const;
   // Counts every change of what `view()` shows; the drawing builds its picture again when it moved.
@@ -100,6 +106,7 @@ class SettingsMenu {
 
   std::vector<RowState> rows_;
   std::size_t page_ = 0, cursor_ = 0;   // the page, and the cursor's place among its rows
+  int binding_ = -1;                    // the row waiting for a wheel button, -1 none
   std::uint64_t revision_ = 1;
 };
 

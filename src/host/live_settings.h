@@ -6,6 +6,7 @@
 //
 // Thread contract: every call is made on the loop's thread (the one that runs `runRaceLoop` and the window's event pump), between pictures, as `RunHold` is used; the implementation touches the window, the swap
 // chain and the presenter, which that thread alone owns, and does no locking. A call from another thread is a defect.
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -30,6 +31,11 @@ class LiveSettings {
   virtual core::Status setWindowSize(std::uint32_t width, std::uint32_t height) = 0;
   // The gamepads' layout (kamata.ini `pad_layout`): from the next tick.
   virtual core::Status setPadLayout(PadLayout layout) = 0;
+
+  // One of the wheel's buttons (kamata.ini `[controls] wheel_button_*`): `place` is 0..8 in the order start, confirm,
+  // back, gear down, gear up, view, look back, square, circle; `index` is the joystick button or -1. From the next
+  // tick (the wheel's mapping is read each tick), so the Buttons page's learning applies at once.
+  virtual core::Status setWheelButton(std::size_t place, int index) = 0;
 
   // The full-screen mode (kamata.ini `fullscreen_resolution`): switched at once when the window is full screen, else kept for the next time. Returns what was asked and what the display gave, for the report.
   virtual std::string setFullScreenMode(FullScreenMode mode) = 0;
