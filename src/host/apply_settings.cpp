@@ -35,56 +35,95 @@ WheelConfig wheelConfigOf(const PlayerSettings& s) {
   return w;
 }
 
+// The component percentages' Nm bases: 100% at the arcade reference (a ~3.5 Nm belt wheel at the rim).
+constexpr float kSatNm = 3.0f;
+constexpr float kDampingNm = 1.0f;
+constexpr float kFrictionNm = 0.30f;
+constexpr float kSpringNm = 1.20f;
+constexpr float kImpactNm = 2.5f;
+constexpr float kLandingNm = 1.40f;
+constexpr float kEngineNm = 0.10f;
+constexpr float kTextureNm = 0.18f;
+constexpr float kKerbNm = 0.85f;
+
+// The arcade match: ~3.2 Nm at the rim, the belt's compliance and friction, and the arcade's component peaks.
+void arcadeBelt(FfbTuning& f, float maxTorqueNm) {
+  f.gain = 1.0f;
+  f.maxTorqueNm = maxTorqueNm;
+  f.satNm = 3.0f;
+  f.dampingNm = 1.0f;
+  f.frictionNm = 0.30f;
+  f.springNm = 1.20f;
+  f.texture = 1.0f;
+  f.impactNm = 2.5f;
+  f.landingNm = 1.4f;
+  f.engineNm = 0.10f;
+  f.understeer = 0.6f;
+  f.belt = true;
+  f.beltResonanceHz = 25.0f;
+  f.beltDampingRatio = 0.8f;
+  f.beltFrictionNm = 0.30f;
+  f.beltViscousNmPerRadSec = 0.08f;
+  f.beltSlewNmPerSec = 50.0f;
+}
+
+// A direct-drive wheel with no belt emulation: lower torque, less friction, no compliance.
+void directDrive(FfbTuning& f) {
+  f.gain = 1.0f;
+  f.maxTorqueNm = 2.2f;
+  f.satNm = 2.0f;
+  f.dampingNm = 0.5f;
+  f.frictionNm = 0.10f;
+  f.springNm = 0.40f;
+  f.texture = 0.5f;
+  f.impactNm = 1.2f;
+  f.landingNm = 1.4f;
+  f.engineNm = 0.10f;
+  f.understeer = 0.6f;
+  f.belt = false;
+}
+
 FfbTuning ffbTuningOf(const PlayerSettings& s) {
   FfbTuning f;
   f.gain = s.ffbGain;
-  f.maxTorque = s.ffbMaxTorque;
-  f.sat = s.ffbSat;
-  f.damping = s.ffbDamping;
-  f.friction = s.ffbFriction;
-  f.spring = s.ffbSpring;
+  f.devicePeakTorqueNm = s.ffbDevicePeakTorqueNm;
+  f.maxTorqueNm = s.ffbMaxTorqueNm;
+  f.satNm = s.ffbSat * kSatNm;
+  f.dampingNm = s.ffbDamping * kDampingNm;
+  f.frictionNm = s.ffbFriction * kFrictionNm;
+  f.springNm = s.ffbSpring * kSpringNm;
   f.texture = s.ffbTexture;
-  f.impactStrength = s.ffbImpact;
-  f.landingStrength = s.ffbLanding;
-  f.engine = s.ffbEngine;
+  f.textureNm = kTextureNm;
+  f.kerbNm = kKerbNm;
+  f.impactNm = s.ffbImpact * kImpactNm;
+  f.landingNm = s.ffbLanding * kLandingNm;
+  f.engineNm = s.ffbEngine * kEngineNm;
   f.understeer = s.ffbUndersteer;
+  f.belt = s.ffbBelt;
+  f.beltResonanceHz = s.ffbBeltResonanceHz;
+  f.beltDampingRatio = s.ffbBeltDamping;
+  f.beltFrictionNm = s.ffbBeltFrictionNm;
+  f.beltViscousNmPerRadSec = s.ffbBeltViscousNmPerRadSec;
+  f.beltSlewNmPerSec = s.ffbBeltSlewNmPerSec;
+  f.wheelRotationDegrees = s.ffbWheelRotationDegrees;
   // A named preset is a starting point for all of them (the component keys are its fallback's, so they are ignored
-  // while one is chosen; `custom` uses them). These numbers are what the first hardware session starts from.
-  if (s.ffbPreset == "arcade") {
-    f.gain = 0.30f;
-    f.maxTorque = 0.30f;
-    f.sat = 1.0f;
-    f.damping = 0.5f;
-    f.friction = 0.3f;
-    f.spring = 0.6f;
-    f.texture = 0.5f;
-    f.impactStrength = 0.8f;
-    f.landingStrength = 0.8f;
-    f.engine = 0.1f;
-    f.understeer = 0.5f;
-  } else if (s.ffbPreset == "direct-drive-soft") {
-    f.gain = 0.25f;
-    f.maxTorque = 0.25f;
-    f.sat = 0.8f;
-    f.damping = 0.4f;
-    f.friction = 0.2f;
-    f.spring = 0.3f;
-    f.texture = 0.3f;
-    f.impactStrength = 0.5f;
-    f.landingStrength = 0.5f;
-    f.engine = 0.05f;
-    f.understeer = 0.5f;
+  // while one is chosen; `custom` uses them). `arcade` and `direct-drive-soft` are kept for old ini files.
+  if (s.ffbPreset == "arcade-belt" || s.ffbPreset == "arcade") {
+    arcadeBelt(f, 3.2f);
+  } else if (s.ffbPreset == "arcade-belt-safe") {
+    arcadeBelt(f, 2.5f);
+    f.satNm = 2.4f;
+    f.impactNm = 2.0f;
+  } else if (s.ffbPreset == "dd-native" || s.ffbPreset == "direct-drive-soft") {
+    directDrive(f);
   } else if (s.ffbPreset == "direct-drive-firm") {
-    f.gain = 0.45f;
-    f.maxTorque = 0.5f;
-    f.sat = 1.2f;
-    f.damping = 0.8f;
-    f.friction = 0.45f;
-    f.spring = 0.5f;
-    f.texture = 0.7f;
-    f.impactStrength = 1.0f;
-    f.landingStrength = 1.0f;
-    f.engine = 0.15f;
+    arcadeBelt(f, 3.5f);
+    f.satNm = 3.2f;
+    f.dampingNm = 1.2f;
+    f.frictionNm = 0.35f;
+    f.impactNm = 2.8f;
+    f.landingNm = 1.6f;
+    f.engineNm = 0.15f;
     f.understeer = 0.7f;
   }
   return f;

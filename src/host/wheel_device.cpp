@@ -34,6 +34,14 @@ float calibratedAxis(std::int32_t raw, int min, int max, int centre) {
   return span > 0 ? clamp(static_cast<float>(raw - centre) / static_cast<float>(span), -1.0f, 1.0f) : 0.0f;
 }
 
+// The hand wheel's physical angle, -1..1: the calibration and the player's invert flag, but not the dead zone, the
+// range or the linearity, which shape the game's steering byte rather than say where the wheel is. The force
+// feedback's centring spring reads this, so a short wheel range or a steering curve does not change its strength.
+float physicalAxis(std::int32_t raw, const WheelConfig& config) {
+  const float value = calibratedAxis(raw, config.steeringMin, config.steeringMax, config.steeringCentre);
+  return config.invertSteering ? -value : value;
+}
+
 // The steering reading as -1..1: the calibration, the range, the dead zone removed, then the player's linearity
 // curve applied. `linearity` 1 is the identity; another value keeps the sign.
 float centredAxis(std::int32_t raw, const WheelConfig& config) {
@@ -63,6 +71,7 @@ WheelAxes wheelAxesOf(const WheelReading& reading, const WheelConfig& config) {
   WheelAxes axes;
   if (!reading.present) return axes;
   const float steering = centredAxis(reading.steering, config);
+  axes.steeringPosition = physicalAxis(reading.steering, config);
   axes.steering = static_cast<std::uint8_t>(std::lround(static_cast<float>(kCentre) + steering * 127.0f));
   if (reading.pedals) {
     axes.throttle = pedalByte(reading.throttle, config.throttleMin, config.throttleMax, config.invertThrottle);

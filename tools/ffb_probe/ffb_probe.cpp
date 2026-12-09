@@ -12,6 +12,7 @@
 //   ffb_probe --test --sine    also run the 20 Hz sine test
 //   ffb_probe --percent 15     the test strength (1..50; 20 by default)
 //   ffb_probe --seconds 3      how long each direction runs (1..10; 2 by default)
+//   ffb_probe --hold 5         hold a steady constant at --percent for 5 s (torque measurement)
 //   ffb_probe --device NAME    only test the device whose name contains NAME (case-insensitive)
 //   ffb_probe --no-prompt      same as --test
 //
@@ -39,6 +40,7 @@ struct Options {
   bool prompt = true;
   int percent = 20;
   int seconds = 2;
+  int hold = 0;    // seconds of a steady constant at --percent (torque measurement)
   int steerAxis = 0;
   int watch = 0;   // seconds of axis watching (pedal identification)
   std::string device;
@@ -247,8 +249,10 @@ Options parseOptions(int argc, char** argv) {
       options.steerAxis = std::clamp(std::atoi(argv[++i]), 0, 31);
     } else if (arg == "--watch" && i + 1 < argc) {
       options.watch = std::clamp(std::atoi(argv[++i]), 1, 60);
+    } else if (arg == "--hold" && i + 1 < argc) {
+      options.hold = std::clamp(std::atoi(argv[++i]), 1, 60);
     } else if (arg == "--percent" && i + 1 < argc) {
-      options.percent = std::clamp(std::atoi(argv[++i]), 1, 50);
+      options.percent = std::clamp(std::atoi(argv[++i]), 1, 100);
     } else if (arg == "--seconds" && i + 1 < argc) {
       options.seconds = std::clamp(std::atoi(argv[++i]), 1, 10);
     } else if (arg == "--device" && i + 1 < argc) {
@@ -261,7 +265,8 @@ Options parseOptions(int argc, char** argv) {
           "  --direction read the steering axis while torque is applied and report which way it moves\n"
           "  --steer-axis N  the joystick axis that is the steering column (0 by default)\n"
           "  --watch N   print the axes that move for N seconds (press each pedal in turn)\n"
-          "  --percent N test strength, 1..50 (default 20)\n"
+          "  --hold N    hold a steady constant at --percent for N seconds (measure the torque: 25, 50, 100 %%)\n"
+          "  --percent N test strength, 1..100 (default 20; 100 is the full base, be ready to let go)\n"
           "  --seconds N seconds each test runs, 1..10 (default 2)\n"
           "  --device N  only test a device whose name contains N\n");
       std::exit(0);
@@ -506,6 +511,13 @@ int main(int argc, char** argv) {
   SDL_SetHapticAutocenter(chosen->haptic, 0);   // the game provides its own spring: an autocenter would add a second one
   SDL_SetHapticGain(chosen->haptic, 100);       // the full gain; SDL_HAPTIC_GAIN_MAX is the environment's ceiling, not a constant
   const Sint16 level = static_cast<Sint16>(32767.0 * options.percent / 100.0);
+  if (options.hold > 0) {
+    std::printf("Holding %d%% along axis %d for %d s; measure the rim force now (a lever and a scale gives Nm).\n", options.percent, options.steerAxis,
+                options.hold);
+    runConstant(chosen->haptic, std::clamp(options.steerAxis, 0, 2), level, options.hold);
+    closeDevices(devices);
+    return 0;
+  }
   if (options.direction) directionTest(*chosen, options, level);
   interactionTest(*chosen, options, level);
   closeDevices(devices);

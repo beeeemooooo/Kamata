@@ -221,12 +221,19 @@ void aWheelIsTheGamesSchemeThree() {
   reading.present = true;
   reading.steering = 32767;
   CHECK(host::wheelAxesOf(reading, config).steering == 255);
+  CHECK(host::wheelAxesOf(reading, config).steeringPosition > 0.99f);   // the spring's physical -1..1 angle
   reading.steering = -32768;
   CHECK(host::wheelAxesOf(reading, config).steering == 1);   // 0x80 - 127: the byte the scheme reads as full left
+  CHECK(host::wheelAxesOf(reading, config).steeringPosition < -0.99f);
   reading.steering = 0;
-  CHECK(host::wheelAxesOf(reading, config).steering == 0x80);
+  CHECK(host::wheelAxesOf(reading, config).steering == 0x80 && host::wheelAxesOf(reading, config).steeringPosition == 0.0f);
   reading.steering = 300;   // inside the 2 % dead zone
   CHECK(host::wheelAxesOf(reading, config).steering == 0x80);
+  CHECK(host::wheelAxesOf(reading, config).steeringPosition > 0.0f && host::wheelAxesOf(reading, config).steeringPosition < 0.02f);   // the spring sees where the wheel is
+  config.invertSteering = true;
+  reading.steering = 32767;
+  CHECK(host::wheelAxesOf(reading, config).steering == 1 && host::wheelAxesOf(reading, config).steeringPosition < -0.99f);
+  config.invertSteering = false;
   reading.pedals = true;
   reading.throttle = -32768;
   reading.brake = 32767;
@@ -257,6 +264,7 @@ void aWheelIsTheGamesSchemeThree() {
     at.steering = 32767;
     const int half = host::wheelAxesOf(at, shortRange).steering;
     CHECK(half > 0x80 && half < 0xFF);
+    CHECK(host::wheelAxesOf(at, shortRange).steeringPosition > 0.99f);   // the spring still feels the full wheel angle
     host::WheelConfig curved = calibrated;
     curved.linearity = 2.0f;
     at.steering = 10000;

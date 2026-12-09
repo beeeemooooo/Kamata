@@ -28,12 +28,43 @@ void anInactiveOrPausedStateIsZero() {
   CHECK(host::wheelFfbTorque(paused, tuning, 0.0f).total == 0.0f);
 }
 
-void theSpringCentresAtLowSpeed() {
+void theSpringCentresTheHandWheel() {
   host::FfbState parked;
   parked.active = true;
-  parked.steeringAngle = 1.0f;
+  parked.wheelPosition = 1.0f;
   const host::FfbTorque torque = host::wheelFfbTorque(parked, host::FfbTuning{}, 0.0f);
-  CHECK(torque.spring < 0.0f && torque.total < 0.0f);   // a right angle is pushed left
+  CHECK(torque.spring < 0.0f && torque.total < 0.0f);   // a wheel turned one way is pushed back
+  parked.wheelPosition = -1.0f;
+  CHECK(host::wheelFfbTorque(parked, host::FfbTuning{}, 0.0f).spring > 0.0f);
+
+  // The car's own steering angle is not the spring's source: steering by keyboard or gamepad leaves the hand wheel free.
+  host::FfbState angleOnly;
+  angleOnly.active = true;
+  angleOnly.steeringAngle = 1.0f;
+  CHECK(host::wheelFfbTorque(angleOnly, host::FfbTuning{}, 0.0f).spring == 0.0f);
+}
+
+void theSpringFadesWithSpeedAndYieldsToTheSat() {
+  const host::FfbTuning tuning;
+  host::FfbState parked;
+  parked.active = true;
+  parked.wheelPosition = 1.0f;
+  const float atRest = std::fabs(host::wheelFfbTorque(parked, tuning, 0.0f).spring);
+
+  host::FfbState fast = parked;
+  fast.speed = 45.0f;
+  const float atSpeed = std::fabs(host::wheelFfbTorque(fast, tuning, 0.0f).spring);
+  CHECK(atRest > atSpeed * 1.5f);   // strongest at a crawl
+
+  fast.lateral = 40.0f;   // a loaded front: the SAT owns the wheel
+  const host::FfbTorque cornering = host::wheelFfbTorque(fast, tuning, 0.0f);
+  CHECK(std::fabs(cornering.sat) > 0.5f);
+  CHECK(std::fabs(cornering.spring) < atSpeed * 0.25f);   // the spring does not add to it
+
+  host::FfbState sliding = fast;
+  sliding.lateral = 0.0f;
+  sliding.slipRate = 6.0f;   // a saturated front: the wheel must still go light
+  CHECK(std::fabs(host::wheelFfbTorque(sliding, tuning, 0.0f).spring) < atSpeed * 0.5f);
 }
 
 void theSelfAligningTorqueFollowsTheLateralValue() {
@@ -89,29 +120,53 @@ void anImpactIsALevelForTheSenderNotAConstantBias() {
   hit.impact = 1.0f;
   const host::FfbTorque noHit = host::wheelFfbTorque(still, tuning, 0.0f);
   const host::FfbTorque withHit = host::wheelFfbTorque(hit, tuning, 0.0f);
-  CHECK(withHit.impact > 0.0f && withHit.impact <= tuning.maxTorque);
+  CHECK(withHit.impact > 0.0f && withHit.impact <= tuning.maxTorqueNm);
   CHECK(withHit.total == noHit.total);   // the shake is the sender's, so the constant force does not leak
 }
 
 void theMasterClampAndTheGainAreTheLastWord() {
   host::FfbTuning tuning;
   tuning.gain = 10.0f;
-  tuning.maxTorque = 0.2f;
+  tuning.maxTorqueNm = 0.2f;
   host::FfbState hard = straight();
   hard.steeringAngle = 1.5f;
   hard.lateral = 30.0f;
   hard.slipRate = -8.0f;
   const float total = host::wheelFfbTorque(hard, tuning, 8.0f).total;
-  CHECK(total <= tuning.maxTorque && total >= -tuning.maxTorque);
+  CHECK(total <= tuning.maxTorqueNm && total >= -tuning.maxTorqueNm);
   tuning.gain = 0.0f;
   CHECK(host::wheelFfbTorque(hard, tuning, 8.0f).total == 0.0f);
+}
+
+void theComponentsAreNmAtTheRim() {
+  host::FfbTuning tuning;
+  host::FfbState fast = straight();
+  fast.speed = 45.0f;
+  fast.frontForce = 6000.0f;   // the simulation's front force: the model's full 3 Nm
+  const host::FfbTorque sat = host::wheelFfbTorque(fast, tuning, 0.0f);
+  CHECK(std::fabs(sat.sat - tuning.satNm) < 1.0e-3f);   // the default is the arcade's ~3 Nm, not a fraction
+
+  host::FfbState hit = fast;
+  hit.impact = 1.0f;
+  CHECK(host::wheelFfbTorque(hit, tuning, 0.0f).impact == tuning.impactNm);
+
+  host::FfbState revving = fast;
+  revving.revs = 9000.0f;
+  revving.load = 1.0f;
+  CHECK(std::fabs(host::wheelFfbTorque(revving, tuning, 0.0f).engine - tuning.engineNm) < 1.0e-4f);
+
+  tuning.maxTorqueNm = 1.0f;
+  const float total = host::wheelFfbTorque(revving, tuning, 8.0f).total;
+  CHECK(total <= tuning.maxTorqueNm && total >= -tuning.maxTorqueNm);
 }
 
 }  // namespace
 
 int main() {
+  theComponentsAreNmAtTheRim();
   anInactiveOrPausedStateIsZero();
-  theSpringCentresAtLowSpeed();
+  theSpringCentresTheHandWheel();
+  theSpringFadesWithSpeedAndYieldsToTheSat();
   theSelfAligningTorqueFollowsTheLateralValue();
   dampingAndFrictionOpposeTheRate();
   understeerMakesTheWheelLighter();

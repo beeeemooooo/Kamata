@@ -6,9 +6,10 @@
 //
 // Safety is part of the interface: a snapshot that is not `active`, a pause, a window without focus (the window's
 // sink clears the state) and a snapshot that stops arriving for 100 ms all decay to zero. The output is clamped to
-// `FfbTuning::maxTorque`, soft-started over half a second, and the constant force low-passed and rate-limited, so a
-// 60 Hz tick cannot make a direct-drive wheel oscillate. The constant and the two periodic cues share one budget:
-// the constant keeps 88% and the texture/engine take only what is left, so a vibration never clips the torque.
+// `FfbTuning::maxTorqueNm` (Nm at the rim), soft-started over half a second, and the constant force low-passed,
+// belt-filtered and rate-limited, so a 60 Hz tick cannot make a direct-drive wheel oscillate. The constant and the
+// two periodic cues share one Nm budget: the constant keeps 88% and the texture/engine take only what is left, so a
+// vibration never clips the torque.
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>

@@ -578,6 +578,9 @@ void Window::applyWheel(ControlState& state) const {
   const WheelAxes axes = wheelAxesOf(reading, config);
   state.wheel = true;
   state.wheelSteering = axes.steering;
+  // The hand wheel's own angle, before the keyboard/gamepad fallback below can overwrite the steering byte: the force
+  // feedback's spring follows the physical wheel, not a key that happened to steer while the wheel sat at centre.
+  state.wheelPosition = axes.steeringPosition;
   state.wheelThrottle = axes.throttle;
   state.wheelBrake = axes.brake;
   state.wheelPedals = reading.pedals;

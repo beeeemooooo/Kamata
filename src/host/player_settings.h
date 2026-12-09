@@ -90,20 +90,29 @@ struct PlayerSettings {
   // square, circle (-1: unmapped; the settings menu's Buttons page learns one from a press, and each is a
   // `wheel_button_*` key in [controls]).
   std::array<int, 9> wheelButtons{{-1, -1, -1, -1, -1, -1, -1, -1, -1}};
-  // [ffb] (ours): the wheel's torque. `gain` and `max_torque` are fractions of the device's authority; the components
-  // are percentages (100 is the model's own, 0 off, up to 200).
+  // [ffb] (ours): the wheel's torque in Nm at the rim. `device_peak_torque_nm` is what full authority produces and
+  // `max_torque_nm` caps the arcade-sized torque; the components are percentages (100 is the model's own, 0 off, up
+  // to 200). The belt keys emulate the arcade's ~3.5 Nm belt-drive servo on a direct-drive wheel.
   bool ffb = true;
-  std::string ffbPreset = "custom";   // custom uses the component keys; a named preset sets all of them (see apply_settings)
-  float ffbGain = 0.35f;
-  float ffbMaxTorque = 0.35f;
+  std::string ffbPreset = "arcade-belt";   // custom uses the component keys; a named preset sets all of them (see apply_settings)
+  float ffbGain = 1.0f;
+  float ffbDevicePeakTorqueNm = 5.0f;
+  float ffbMaxTorqueNm = 3.2f;
+  bool ffbBelt = true;
+  float ffbBeltResonanceHz = 25.0f;
+  float ffbBeltDamping = 0.8f;
+  float ffbBeltFrictionNm = 0.30f;
+  float ffbBeltViscousNmPerRadSec = 0.08f;
+  float ffbBeltSlewNmPerSec = 50.0f;
+  float ffbWheelRotationDegrees = 270.0f;
   float ffbSat = 1.0f;
-  float ffbDamping = 0.6f;
-  float ffbFriction = 0.3f;
-  float ffbSpring = 0.4f;
-  float ffbTexture = 0.5f;
-  float ffbImpact = 0.8f;
-  float ffbLanding = 0.8f;
-  float ffbEngine = 0.1f;
+  float ffbDamping = 1.0f;
+  float ffbFriction = 1.0f;
+  float ffbSpring = 1.0f;
+  float ffbTexture = 1.0f;
+  float ffbImpact = 1.0f;
+  float ffbLanding = 1.0f;
+  float ffbEngine = 1.0f;
   float ffbUndersteer = 0.6f;
   unsigned threads = kAutomaticThreads;   // kAutomaticThreads: `automaticThreads` of this computer's processor (`applyPlayerSettings`)
   bool logFile = true;                 // a run with no terminal writes kamata.log

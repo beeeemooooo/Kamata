@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "check.h"
+#include "host/wheel_ffb_belt.h"
 #include "host/wheel_ffb_sender.h"
 
 int g_failures = 0;
@@ -90,7 +91,7 @@ void theMasterClampAndThePeriodicChannelsStayBounded() {
   FakeDevice device;
   host::FfbTuning tuning;
   tuning.gain = 10.0f;
-  tuning.maxTorque = 0.05f;
+  tuning.maxTorqueNm = 0.25f;
   host::FfbState hard = rolling();
   hard.lateral = 30.0f;
   hard.steeringAngle = 1.5f;
@@ -102,10 +103,11 @@ void theMasterClampAndThePeriodicChannelsStayBounded() {
   host::WheelFfbSender sender(device, tuning, waitOneMillisecond);
   hold(sender, hard, 600);
   const host::FfbOutput out = device.last();
-  CHECK(std::fabs(out.constant) <= tuning.maxTorque + 1.0e-4f);
-  CHECK(out.texture >= 0.0f && out.texture <= tuning.maxTorque + 1.0e-4f);
-  CHECK(out.engine >= 0.0f && out.engine <= tuning.maxTorque + 1.0e-4f);
-  CHECK(std::fabs(out.constant) + out.texture + out.engine <= tuning.maxTorque + 1.0e-4f);   // one budget
+  const float cap = tuning.maxTorqueNm / tuning.devicePeakTorqueNm;
+  CHECK(std::fabs(out.constant) <= cap + 1.0e-4f);
+  CHECK(out.texture >= 0.0f && out.texture <= cap + 1.0e-4f);
+  CHECK(out.engine >= 0.0f && out.engine <= cap + 1.0e-4f);
+  CHECK(std::fabs(out.constant) + out.texture + out.engine <= cap + 1.0e-4f);   // one budget
   CHECK(out.texture > 0.0f);                                                                 // a kerb is felt
 }
 
@@ -129,7 +131,7 @@ void theTextureIsSilentOnSmoothRoadAndLowOnABump() {
   sender.settle();
   const host::FfbOutput out = device.last();
   CHECK(out.texture > 0.0f);
-  CHECK(out.texture <= tuning.maxTorque * 0.10f + 1.0e-4f);   // the road texture never exceeds a tenth
+  CHECK(out.texture <= tuning.textureNm / tuning.devicePeakTorqueNm + 1.0e-4f);   // the road texture is a small share
 }
 
 void anImpactIsAShortShake() {
@@ -206,10 +208,29 @@ void aSoftLandingAndANormalWheelDownStayQuiet() {
 
   // The knob silences it even for the hardest fall.
   host::FfbTuning off = tuning;
-  off.landingStrength = 0.0f;
+  off.landingNm = 0.0f;
   sender.setTuning(off);
   touchdown(sender, -20.0f);
   CHECK(std::fabs(device.last().constant) < 0.01f);
+}
+
+void theBeltSoftensAStepAndIsStable() {
+  host::FfbTuning tuning;
+  host::BeltFilter belt;
+  // A step of the full arcade torque: the belt does not pass it instantly ...
+  belt.step(3.0f, 0.001f, tuning);
+  CHECK(belt.torque > 0.0f && belt.torque < 1.5f);
+  // ... and settles on it within a few belt time constants.
+  for (int i = 0; i < 200; ++i) belt.step(3.0f, 0.001f, tuning);
+  CHECK(std::fabs(belt.torque - 3.0f) < 0.15f);
+  // A stalled frame cannot leave a runaway state.
+  for (int i = 0; i < 50; ++i) belt.step(3.0f, 0.2f, tuning);
+  CHECK(std::fabs(belt.torque) < tuning.maxTorqueNm * 2.0f + 1.0f);
+
+  host::FfbTuning off = tuning;
+  off.belt = false;
+  host::BeltFilter direct;
+  CHECK(direct.step(3.0f, 0.001f, off) == 3.0f);   // no belt: the target at once
 }
 
 }  // namespace
@@ -223,6 +244,7 @@ int main() {
   anImpactIsAShortShake();
   aHardLandingShakes();
   aSoftLandingAndANormalWheelDownStayQuiet();
+  theBeltSoftensAStepAndIsStable();
   if (g_failures != 0) {
     std::printf("%d check(s) failed\n", g_failures);
     return 1;

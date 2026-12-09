@@ -55,9 +55,12 @@ struct WheelConfig {
   std::array<int, 9> buttons{{-1, -1, -1, -1, -1, -1, -1, -1, -1}};
 };
 
-// The pad bytes scheme 3 reads: steering 0..255 with 0x80 at centre, throttle and brake 0..255.
+// The pad bytes scheme 3 reads: steering 0..255 with 0x80 at centre, throttle and brake 0..255. `steeringPosition`
+// is the physical wheel angle (-1..1, 0 centre) after calibration and invert but before the dead zone, range and
+// linearity that shape the byte: the force feedback's spring reads it, so an input curve does not change its strength.
 struct WheelAxes {
   std::uint8_t steering = 0x80;
+  float steeringPosition = 0.0f;
   std::uint8_t throttle = 0;
   std::uint8_t brake = 0;
 };

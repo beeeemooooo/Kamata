@@ -13,12 +13,14 @@
 namespace kamata::host {
 
 // One tick of the player's car, for the torque model. `active` is false when nothing should turn the wheel (no
-// race, a pause, a menu, the window without focus, the race over): a default FfbState is that. The fields are
-// read from `sim::Car` in `stepTickCritical` (tick_step.cpp) and never written back.
+// race, a pause, a menu, the window without focus, the race over): a default FfbState is that. The car's fields are
+// read from `sim::Car` and the hand wheel's from `ControlState` in `stepTickCritical` (tick_step.cpp); none are
+// written back.
 struct FfbState {
   bool active = false;
   bool paused = false;
   float steeringAngle = 0.0f;    // car.steeringAngle, radians
+  float wheelPosition = 0.0f;    // the hand wheel itself, -1..1, 0 centre (ControlState::wheelPosition): the spring's source
   float speed = 0.0f;            // car.speed
   float lateral = 0.0f;          // car.velocityBearing: the lateral value the engine and steering tables read
   float frontForce = 0.0f;       // the front wheels' lateral force (a fallback is the slip angle)
@@ -34,20 +36,41 @@ struct FfbState {
   float verticalSpeed = 0.0f;    // car.lastVelocity.y: the fall speed at the tick a landing starts
 };
 
-// The torque model's constants (ours; Phase 3 tunes them on the wheel). A gain of 0 is FFB off. `maxTorque` and
-// `gain` are fractions of the device's full authority and are clamped in the sender as well.
+// The torque model's constants, in Nm at the rim (RRV-arcade/FFB-ARCADE-MATCH-PLAN.md). The arcade wheel is a
+// ~3.5 Nm servo through a belt; a direct-drive wheel is stiffer and faster, so `devicePeakTorqueNm` says what full
+// authority is and `maxTorqueNm` caps the arcade-sized torque. `gain` is a master trim (0..1).
 struct FfbTuning {
-  float gain = 0.35f;
-  float sat = 1.0f;
-  float damping = 0.6f;
-  float friction = 0.3f;
-  float spring = 0.4f;
-  float texture = 0.5f;
-  float impactStrength = 0.8f;
-  float landingStrength = 0.8f;
-  float engine = 0.1f;
-  float understeer = 0.6f;
-  float maxTorque = 0.35f;
+  float devicePeakTorqueNm = 5.0f;   // full SDL level; measure the wheel (the R5 is sold as 5.5 Nm peak)
+  float maxTorqueNm = 3.2f;          // never ask for more than this at the rim
+
+  // The components' peaks, Nm at the rim. The settings' percentages scale these.
+  float satNm = 3.0f;                // self-aligning torque in a loaded corner
+  float dampingNm = 1.0f;            // opposing the rate the wheel turns at
+  float frictionNm = 0.30f;          // Coulomb friction against any steering motion
+  float springNm = 1.20f;            // low-speed centring at full lock
+  float impactNm = 2.5f;             // a wall, a car, a hard kerb (the sender envelopes it)
+  float landingNm = 1.4f;            // a hard landing after a jump
+  float engineNm = 0.10f;            // the engine's firing sine
+
+  // The texture knob (0..2) and the peaks it scales: a road bump and a kerb.
+  float texture = 1.0f;
+  float textureNm = 0.18f;
+  float kerbNm = 0.85f;
+
+  float understeer = 0.6f;           // how much the wheel lightens and scrubs when the front slides
+  float gain = 1.0f;                 // master trim, applied once at the end
+
+  // Belt-drive emulation. The arcade wheel's belt adds compliance, inertia and friction; a direct-drive base has
+  // none of them, so without this a 3.2 Nm cap feels harsh and twitchy. `beltResonanceHz`/`beltDampingRatio` shape
+  // the compliance, and the friction terms use the hand wheel's own rate (`wheelRotationDegrees` converts it).
+  bool belt = true;
+  float beltResonanceHz = 25.0f;
+  float beltDampingRatio = 0.8f;
+  float beltFrictionNm = 0.30f;
+  float beltViscousNmPerRadSec = 0.08f;
+  float beltSlewNmPerSec = 50.0f;
+  float wheelRotationDegrees = 270.0f;   // the base's lock-to-lock, set in Pit House
+
   // The suspension jerk (the mean change of the four wheels' travel rate from one tick to the next) under which the
   // road is silent, so smooth tarmac gives no texture. Presentation-only; `KAMATA_FFB_TEXTURE_THRESHOLD` overrides it.
   float textureThreshold = 0.15f;
