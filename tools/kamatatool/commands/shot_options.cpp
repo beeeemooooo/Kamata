@@ -61,6 +61,14 @@ SceneOptionRead readSceneOption(std::span<const std::string_view> args, std::siz
   return SceneOptionRead::Taken;
 }
 
+SceneOptionRead readCarSplit(std::span<const std::string_view> args, std::size_t& i, std::optional<bool>& carSplit) {
+  if (args[i] != "--dev-car-split") return SceneOptionRead::NotOne;
+  if (i + 1 >= args.size() || (args[i + 1] != "on" && args[i + 1] != "off")) return SceneOptionRead::Refused;
+  carSplit = args[i + 1] == "on";
+  ++i;
+  return SceneOptionRead::Taken;
+}
+
 bool parseShotOptions(std::span<const std::string_view> args, ShotOptions& o, std::string_view fieldFlag) {
   bool haveField = false, haveFrom = false;
   for (std::size_t i = 0; i < args.size(); ++i) {

@@ -10,6 +10,7 @@
 #include "host/live/menu_scene_painter.h"
 #include "host/menu_data.h"
 #include "host/options.h"
+#include "render/execute/texture_encode_device.h"
 #include "host/screen_picture.h"
 #include "host/steady_clock.h"
 #include "render/frame/menu_recorder.h"
@@ -33,6 +34,7 @@ struct MenuShotRig {
   // The path of one of a series of shots: `out` without its ".png" (when it ends so), then "-", `name` and ".png" (`--out f.png` and the tick 12 give `f-12.png`).
   static std::string seriesPath(const std::string& out, const std::string& name);
 
+  std::unique_ptr<render::DeviceTextureEncoder> textureEncoder;   // (--texture-compression on; before the painter, which keeps a pointer)
   std::unique_ptr<rhi::Device> device;
   std::shared_ptr<rhi::Texture> target;
   SteadyClock clock;

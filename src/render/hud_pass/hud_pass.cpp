@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "render/hud_pass/hud_pass_layout.h"
+#include "render/hud_pass/scale/hud_bands.h"
 #include "render/hud_pass/scale/hud_scale.h"
 #include "render/pass_names.h"
 #include "render/post/hud_target.h"
@@ -21,7 +22,7 @@
 #include "g_hud_ps_triangle_add.h"
 #include "g_hud_ps_scale.h"
 #include "g_hud_ps_triangle_scale.h"
-#include "g_hud_ps_resolve.h"
+#include "g_hud_ps_resolve_lean.h"
 #include "g_hud_vs.h"
 #include "g_hud_vs_resolve.h"
 #include "g_hud_vs_triangle.h"
@@ -255,17 +256,29 @@ void recordLayerPass(rhi::CommandList& cl, const LayerDraw& draw, const Layer2d&
 }
 
 // The layer's picture to the HUD target, shown 4:3 and centred (the target is cleared: outside the shown width it is transparent).
-void recordResolve(rhi::CommandList& cl, rhi::Texture& hud, rhi::Texture& layerPicture, const LayerPicture& slot, rhi::Pipeline& resolvePipeline, float layerWidth) {
+// Where the layer allows it, only the rows its quads can reach are drawn, the rest stay the pass's clear (the same values: `hudResolveBands`); otherwise the whole target.
+void recordResolve(rhi::CommandList& cl, rhi::Texture& hud, rhi::Texture& layerPicture, const LayerPicture& slot, rhi::Pipeline& resolvePipeline, const Layer2d& layer) {
   cl.use(&layerPicture, rhi::UseShaderRead);
   cl.use(&hud, rhi::UseRenderTarget);
   cl.beginPass(hudPass(hud));
   cl.bindLayout(kLayout);
   cl.setViewport({0.0f, 0.0f, static_cast<float>(hud.width()), static_cast<float>(hud.height())});
-  cl.setScissor({0, 0, static_cast<std::int32_t>(hud.width()), static_cast<std::int32_t>(hud.height())});
   cl.setPipeline(&resolvePipeline);
-  const RootConstants resolve{slot.set->baseIndex(), static_cast<float>(hud.width()), static_cast<float>(hud.height()), 0, layerWidth};
+  const RootConstants resolve{slot.set->baseIndex(), static_cast<float>(hud.width()), static_cast<float>(hud.height()), 0, layer.width};
   cl.setConstants(0, &resolve, 5);
-  cl.draw(3, 0);
+  const rhi::Rect whole{0, 0, static_cast<std::int32_t>(hud.width()), static_cast<std::int32_t>(hud.height())};
+  HudBands bands;
+  const bool banded = hudResolveBands(layer, hud.width(), hud.height(), bands);
+  if (!banded) {
+    cl.setScissor(whole);
+    cl.draw(3, 0);
+  } else {
+    for (std::size_t i = 0; i < bands.count; ++i) {
+      cl.setScissor({0, static_cast<std::int32_t>(bands.rows[i].first), whole.right, static_cast<std::int32_t>(bands.rows[i].end)});
+      cl.draw(3, 0);
+    }
+    cl.setScissor(whole);   // a command list keeps its scissor across passes (the RHI's state): a later pass that sets none must not inherit a band
+  }
   cl.endPass();
 }
 
@@ -326,7 +339,8 @@ HudPass::HudPass(rhi::Device& device, std::shared_ptr<const HudSheets> sheets, s
     rhi::GraphicsDesc d;
     d.layout = &kLayout;
     d.vs = {"hud-vs-resolve", rhi::ShaderStage::Vertex, g_hud_vs_resolve, sizeof g_hud_vs_resolve};
-    d.ps = {"hud-ps-resolve", rhi::ShaderStage::Pixel, g_hud_ps_resolve, sizeof g_hud_ps_resolve};
+    // The resample with no array of weights (`boxResolveShownLean`: a tile-based GPU kept the array in memory), the same arithmetic as the logo's `boxResolveShown`.
+    d.ps = {"hud-ps-resolve-lean", rhi::ShaderStage::Pixel, g_hud_ps_resolve_lean, sizeof g_hud_ps_resolve_lean};
     d.depthFormat = rhi::Format::Unknown;
     d.depthStencil.depthTest = false;
     d.depthStencil.depthWrite = false;
@@ -359,6 +373,15 @@ HudPass::HudPass(rhi::Device& device, std::shared_ptr<const HudSheets> sheets, s
 
 HudPass::~HudPass() = default;
 
+void HudPass::releaseLayerPictures() {
+  Impl& m = *impl_;
+  for (LayerPicture& slot : m.layerPictures) {
+    if (slot.picture) m.device->retire(slot.picture);
+    if (slot.set) m.device->retire(slot.set);
+    slot = LayerPicture{};   // (scale 0: the next record makes it)
+  }
+}
+
 void HudPass::useSheets(std::shared_ptr<const HudSheets> sheets) {
   if (!sheets) rhi::fail(rhi::kLimitExceeded, "hud pass: no sheets", __FILE__, __LINE__);
   impl_->sheets = std::move(sheets);
@@ -383,7 +406,7 @@ core::Status HudPass::record(rhi::CommandList& cl, rhi::Texture& hud, const Laye
 
   cl.beginScope(kHudPassName);
   recordLayerPass(cl, {buffer, triangleBuffer, m.sheets->baseIndex(), m.pipelines, m.trianglePipelines}, layer, layerPicture);
-  recordResolve(cl, hud, layerPicture, slot, *m.resolvePipeline, layer.width);
+  recordResolve(cl, hud, layerPicture, slot, *m.resolvePipeline, layer);
   cl.endScope();
   return core::done();
 }

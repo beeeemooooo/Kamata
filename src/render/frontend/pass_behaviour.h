@@ -28,7 +28,8 @@ inline constexpr AlphaTestState kGlassTest = {true, Compare::Greater, 0x00, Alph
 
 // The smoke's sprites (`0x209978`, docs/behaviour/render-smoke.md 2). The mask (ALPHA 0x48, TEST 0x71001) adds its colour and writes its alpha into the picture's alpha and nothing else: the alpha test never
 // passes and a failing pixel still writes its colour and alpha, not its depth. The two layers (ALPHA 0x58, TEST 0x73001) add their colour through the alpha the mask wrote, `Cs Ad + Cd`, and write neither
-// alpha nor depth. Both test the depth against the scene's (greater is nearer) and write none.
+// alpha nor depth. Both test the depth against the scene's (greater is nearer) and write none. (The layers read the picture's alpha only where the particle's own mask has just written it: the solid course
+// items write an alpha of one where the game's leave it, `makeItemSteps`, and rely on that.)
 inline constexpr BlendState kSmokeLayerBlend = {true, BlendTerm::Source, BlendTerm::Zero, BlendFactor::DestinationAlpha, BlendTerm::Destination, 0};
 inline constexpr AlphaTestState kSmokeMaskTest = {true, Compare::Never, 0, AlphaFail::ColourOnly};
 inline constexpr AlphaTestState kSmokeLayerTest = {true, Compare::Never, 0, AlphaFail::RgbOnly};

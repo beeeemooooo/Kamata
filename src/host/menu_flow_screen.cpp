@@ -150,7 +150,11 @@ flow::ScreenStatus MenuFlowScreen::step(const flow::ScreenInput& input, flow::Sc
   }
   // Every entry (from the title, a race, the ending or a failed load) starts the sound again as the set-up leaves it: the race start stops the music and the menus' first tick stops it again (0x217678, 0x24C838 state 4).
   // Never inside a tick: the sound's state is swapped only here, before `beginTick`.
-  if (entry && parts_.sound != nullptr) parts_.sound->restart();
+  // The loader's sound set-up (`0x29A580`, called by `0x24C838` once the sound data is in) then sets the reverb's depth.
+  if (entry && parts_.sound != nullptr) {
+    parts_.sound->restart();
+    setScreenReverbDepth(*parts_.sound, kMenusReverbDepth);
+  }
   if (endingFirst_) {   // `--screen ending_*`: once, before any menu tick
     endingFirst_ = false;
     exit_ = flow::ScreenExit::Ending;

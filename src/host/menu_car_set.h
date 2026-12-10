@@ -28,9 +28,9 @@ core::Outcome<std::unique_ptr<FrameBuilder>> makeEmptyMenuFrames(const render::S
 class MenuCarSet {
  public:
   // Reads the cars of `plan` and prepares the scene for pictures of `settings`' size, on `threads` threads. Fails, saying which part.
-  // `colours`: the menus' colour table's words, which the scene's floor tiles take their vertex colours from.
+  // `colours`: the menus' colour table's words, which the scene's floor tiles take their vertex colours from. `compression`: the device's BC7 support and the store, for `settings.textureCompression`.
   static core::Outcome<std::unique_ptr<MenuCarSet>> make(assets::GameFiles& game, const assets::ExecutableImage& image, const std::vector<std::uint32_t>& colours, const MenuCarPlan& plan, const render::Settings& settings,
-                                                         unsigned threads);
+                                                         unsigned threads, const TextureCompressionLoad& compression);
 
   const MenuCarPlan& plan() const { return plan_; }
   std::span<const MenuCarShape> shapes() const { return shapes_; }

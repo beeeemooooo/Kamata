@@ -28,8 +28,9 @@ const char* gpuOnlyPassName(GpuOnlyPass pass);
 // **Version 4's `gpu_frame_span_ns` is not comparable with version 3's** when the picture was recorded in parts: it then runs from the first list's first stamp to the last list's last and holds the GPU's idle time between the lists
 // (waiting for the CPU to submit the next part); in a version 3 log, and for a picture of one list, it is the one list's length. Compare `gpu_end_from_start_ns` and the passes' columns across versions, not the span.
 // 5 (K10 cinematic parts) the GPU time of the post passes (the cinematic's and the flyover's effects over the scene: the pre-grade layer's laying over it, the grade, the depth of field, the fades), which no other column holds.
+// 6 (K13 round 10, the Mac's rate ladder) the picture period of the pacing in force (`picture_period_ns`: the ladder's level, 8,333,333 at 120 a second, 16,666,666 at 60 (two of the display's periods)), so a visible run shows the level of every picture.
 // The log a run writes is the newest; the reading takes all of them (a column a version lacks reads 0).
-constexpr unsigned kFrameLogVersion = 5;
+constexpr unsigned kFrameLogVersion = 6;
 
 struct FrameLogRecord {
   std::uint64_t frame = 0;                     // the picture's number
@@ -61,6 +62,8 @@ struct FrameLogRecord {
   std::int64_t gpuEndFromStartNs = 0;
   // Version 5: the GPU time of the post passes' scope (`kPostPassName`; the passes' own columns do not hold it), read as gpuPassNs is; 0: no such pass in the picture, or its time is not in yet.
   std::int64_t gpuPostNs = 0;
+  // Version 6: the pacing's picture period for this picture (`FrameTiming::picturePeriod`); 0 in an older log.
+  std::int64_t picturePeriodNs = 0;
   // Not columns: what the collector needs to time the row. The fence of the picture's first list (`firstFence`, 0: the picture is one list, its last), and the loop's clock at the picture's start (0: none).
   std::uint64_t firstFence = 0;
   std::int64_t pictureStartNs = 0;

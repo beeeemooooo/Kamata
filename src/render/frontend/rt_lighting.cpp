@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -191,6 +192,7 @@ bool rtLitMaterial(const Material& material) {
 }
 
 std::array<float, 3> meanColourOf(const SceneTexture& texture) {
+  if (texture.storage != TextureStorage::Rgba8) throw std::logic_error("meanColourOf: a compressed texture (the scene is compressed after its lighting is planned)");
   if (texture.levels.empty()) return {0.5f, 0.5f, 0.5f};
   const SceneTextureLevel& level = texture.levels[0];
   if (level.width == 0 || level.height == 0 || level.texels.size() < std::size_t{level.width} * level.height) return {0.5f, 0.5f, 0.5f};
@@ -214,6 +216,7 @@ std::array<float, 3> skyAverageOf(const Scene& scene, TextureId sky) {
   const auto index = static_cast<std::size_t>(sky);
   if (index >= scene.textures.size() || scene.textures[index].levels.empty()) return {0.5f, 0.5f, 0.5f};
   const SceneTexture& texture = scene.textures[index];
+  if (texture.storage != TextureStorage::Rgba8) throw std::logic_error("skyAverageOf: a compressed texture (the scene is compressed after its lighting is planned)");
   const SceneTextureLevel& level = texture.levels[0];
   if (level.width == 0 || level.height == 0 || level.texels.size() < std::size_t{level.width} * level.height) return {0.5f, 0.5f, 0.5f};
   const std::uint32_t fullHeight = texture.crop.cropped() ? texture.crop.fullHeight : level.height;

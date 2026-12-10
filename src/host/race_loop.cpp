@@ -143,6 +143,7 @@ class Loop {
   // tick's are not.
   Beat stepTicks(std::uint32_t ticks) {
     for (std::uint32_t k = 0; k < ticks; ++k) {
+      if (loop_.flowLimit && loop_.lead != nullptr && loop_.lead->ticks() >= *loop_.flowLimit) return Beat::Ended;
       const bool screenTick = loop_.lead != nullptr && loop_.lead->stepping();
       const bool racing = !screenTick || loop_.lead->raceInFront();   // a tick of the race: the loop's own, or the race screen's
       const std::uint64_t raced = totals_.ticks + (loop_.lead != nullptr ? loop_.lead->raceTicks() : 0);
@@ -263,7 +264,10 @@ class Loop {
 
   // What the presenter learned of the compositor (told once, with the picture it applies to).
   static void announce(const render::PacingEvent& event) {
-    if (event.kind == render::PacingEventKind::RefreshRejected) {
+    if (event.kind == render::PacingEventKind::RefreshRejected && event.tookExpectedRate) {
+      std::printf("pacing: the compositor reports a refresh period of %lld ns but the pictures are shown every %lld ns (no presentation feedback to settle it): the display mode's %lld a second on the program's own clock instead, as the pictures show\n",
+                  static_cast<long long>(event.reported), static_cast<long long>(event.measured), hertz(event.fallbackPeriod));
+    } else if (event.kind == render::PacingEventKind::RefreshRejected) {
       std::printf("pacing: the compositor reports a refresh period of %lld ns but the pictures are shown every %lld ns (no presentation feedback to settle it): 60 a second on the program's own clock instead, the ticks of pictures the display cannot show caught up\n",
                   static_cast<long long>(event.reported), static_cast<long long>(event.measured));
     } else if (event.kind == render::PacingEventKind::MultipleBelieved) {
@@ -273,6 +277,8 @@ class Loop {
       std::printf("pacing: the pictures miss flips at %lld a second, stepped to %lld (the game still runs 60 ticks a second; back up when the GPU has room)\n", hertz(event.reported), hertz(event.measured));
     } else if (event.kind == render::PacingEventKind::SteppedUp) {
       std::printf("pacing: the GPU has room at %lld a second again, stepped back up to %lld\n", hertz(event.reported), hertz(event.measured));
+    } else if (event.kind == render::PacingEventKind::ProbedUp) {
+      std::printf("pacing: trying %lld a second again (from %lld; kept if the pictures hold it, else back down and a longer wait)\n", hertz(event.measured), hertz(event.reported));
     }
   }
 
@@ -289,6 +295,7 @@ class Loop {
     row.dropped = timing.dropped;
     row.ticksStepped = timing.ticks;
     row.pacingEvent = static_cast<std::uint32_t>(timing.event.kind);
+    row.picturePeriodNs = timing.picturePeriod;
     announce(timing.event);
     row.cpuFrameNs = spent;
     row.cpuPassNs = loop_.sink.passTimes();

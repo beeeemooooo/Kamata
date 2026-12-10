@@ -16,7 +16,7 @@
 // A compositor's refresh period can be wrong (render-present.md 5b). With a `refreshFallback` the presenter watches it (`RefreshMonitor`) and, when the pictures are not shown at the
 // period it reports, switches for the rest of the session to the fallback's pacing on the own timeline, and tells the loop once through `FrameTiming::event`.
 //
-// The presenter does not know the flip times (the RHI gives none): PresentMon is the arbiter of pacing, the frame log's actual-time column stays 0.
+// The presenter does not know the flip times; a swap chain that does (Metal) gives them by the picture's number (`Swapchain::shownAt`) and the host's log writes them into the frame log's actual-time column; otherwise PresentMon is the arbiter of pacing and the column stays 0.
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -34,9 +34,19 @@ enum class TimingSource : std::uint8_t { Display, Synthetic };
 
 // What the presenter switches to when the compositor's refresh period turns out not to be the one the pictures are shown at: the program's own timeline at `pacing`, presented in `mode`.
 struct RefreshFallback {
+  // The pacing for a rate the host expects the pictures to be shown at, when the compositor's period is not that rate (a compositor whose period drifts from a display mode that is right).
+  struct ExpectedRate {
+    core::Nanoseconds period = 0;   // the period the pictures are expected at
+    Pacing pacing;                  // the program's own timeline at that period
+  };
+  // How far, in percent, a rejected window's measured interval may be from `ExpectedRate::period` for the expected rate to be taken.
+  static constexpr std::int64_t kExpectedRatePercent = 2;
+
   Pacing pacing;
   rhi::PresentMode mode = rhi::PresentMode::NoSync;
   bool earlyStart = false;   // as `SwapchainPresenterConfig::earlyStart`
+  // Taken instead of `pacing` when the rejected window's measured interval is within `kExpectedRatePercent` of its `period` (same present mode and early start); otherwise `pacing` is.
+  std::optional<ExpectedRate> ifMeasured;
 };
 
 // The even rates a display-timed run can step down to (`RateStepper`; render-present.md 5g): for each level below the configured pacing's pictures to a tick, a Fixed pacing on the program's own timeline whose period
@@ -45,6 +55,7 @@ struct RateLadder {
   std::vector<Pacing> lower;   // one per level below the top (framesPerTick descending, each a divisor of the top's)
   rhi::PresentMode mode = rhi::PresentMode::NoSync;
   bool earlyStart = true;      // as `SwapchainPresenterConfig::earlyStart`: the swap chain's wait paces the pictures on the own timeline
+  RatePolicy policy;           // the stepper's rules (the default: Windows'; the Mac's probes its way up: `RatePolicy::probing`)
 };
 
 struct SwapchainPresenterConfig {
@@ -130,6 +141,8 @@ class SwapchainPresenter final : public Presenter {
   SwapchainPresenterConfig config_;   // the run's, until a display change (`rearm`) replaces it
   Active active_;
   PacerState state_;
+  core::Nanoseconds planned_ = 0;       // the picture in progress's plan for the swap chain (`rhi::PresentPlan`): the refresh after the next one on the grid, or a slot of the own timeline; 0: none. Not the predicted display time
+  std::uint64_t picture_ = 0;           // the picture in progress's number (`FrameTiming::frame`)
   core::Nanoseconds timeline_ = 0;      // the last display time the timeline gave
   bool timelineStarted_ = false;
   RefreshSnapHistory snap_;             // the last picture timed on the grid, for the start that is too near an edge to be told by the grid (plan/refresh_snap.h)
@@ -140,6 +153,7 @@ class SwapchainPresenter final : public Presenter {
   RefreshMonitor monitor_;
   std::vector<PacingEvent> pendingEvents_;    // told with the next pictures, one each, oldest first (a step and a refresh notice can fall in one picture)
   bool switchPending_ = false;                // a Reject to apply before the next picture is timed
+  bool switchToExpected_ = false;             // ... and it goes to the fallback's expected rate (`RefreshFallback::ifMeasured`), not its pacing
   RateStepper stepper_;                       // off unless the config has a ladder and a Fixed pacing on the display's timing; off for good after a refresh switch
   std::uint32_t stepTarget_ = 0;              // the level (pictures to a tick) the stepper decided on and the presenter has not reached yet: a move waits for the start of a tick
   std::optional<core::Nanoseconds> capStart_;   // `Pacing::minPicturePeriod`: the last picture's slot on the cap's grid

@@ -21,6 +21,7 @@ const char* keptWholeName(KeptWhole why) {
     case KeptWhole::RepeatPastEdge: return "a repeat past an edge";
     case KeptWhole::NotPowerOfTwo: return "a size that is not a power of two";
     case KeptWhole::NoSmaller: return "the rectangle is the whole";
+    case KeptWhole::FilteredRepeat: return "a repeat (texture filtering)";
     case KeptWhole::Count: break;
   }
   return "?";
@@ -67,7 +68,7 @@ struct TextureBox {
 // The boxes of every texture of a scene, sampler by sampler.
 class SamplerBoxes {
  public:
-  explicit SamplerBoxes(const Scene& scene) : scene_(scene), boxes_(scene.textures.size()) {}
+  SamplerBoxes(const Scene& scene, CropOptions options) : scene_(scene), options_(options), boxes_(scene.textures.size()) {}
 
   void keepWhole(MaterialId material, KeptWhole why) {
     if (const auto t = textureOf(material)) mark(*t, why);
@@ -94,6 +95,7 @@ class SamplerBoxes {
       switch (wrap) {
         case Wrap::Repeat:
           if (lo < 0.0 || hi > size) return mark(*t, KeptWhole::RepeatPastEdge);
+          if (options_.wholeRepeatAxes) return mark(*t, KeptWhole::FilteredRepeat);
           to.repeats = true;
           break;
         case Wrap::Clamp:
@@ -182,6 +184,7 @@ class SamplerBoxes {
   }
 
   const Scene& scene_;
+  CropOptions options_;
   std::vector<TextureBox> boxes_;
 };
 
@@ -273,7 +276,7 @@ void keepMenusWhole(SamplerBoxes& boxes, const SceneMenuFloor& floor, const Scen
 
 }  // namespace
 
-TextureCrops planTextureCrops(const Scene& scene) {
+TextureCrops planTextureCrops(const Scene& scene, CropOptions options) {
   // Every field of the scene, so that a new one does not compile until it is handled here (as `hashScene` binds them).
   const auto& [meshes, materials, textures, courseBlocks, courseLamps, sky, cars, props, scenery, shadowMaterial, wheelFacing, reflection, smoke, haloMaterial, trails, sparks, effects, cinematic, menus,
                animation] = scene;
@@ -283,7 +286,7 @@ TextureCrops planTextureCrops(const Scene& scene) {
   // Sample no texture: the shadow volumes and the course glow's halo (their passes read none; an untextured material each in every scene the builder makes), the wheels' facing points and the effects'
   // numbers.
   static_cast<void>(shadowMaterial), static_cast<void>(haloMaterial), static_cast<void>(wheelFacing), static_cast<void>(effects);
-  SamplerBoxes boxes(scene);
+  SamplerBoxes boxes(scene, options);
   const auto& [character] = cinematic;
   const auto& [floor, models, sweep] = menus;
   sampleMeshDraws(boxes, courseBlocks, sky, props, cars, scenery, models);
@@ -307,7 +310,7 @@ std::string TextureCropStats::summary() const {
   return text;
 }
 
-core::Outcome<TextureCropStats> applyTextureCrops(Scene& scene, std::span<const IndexedTexture> indexed) {
+core::Outcome<TextureCropStats> applyTextureCrops(Scene& scene, std::span<const IndexedTexture> indexed, CropOptions options) {
   using Result = core::Outcome<TextureCropStats>;
   std::vector<const assets::CourseTexture*> sources(scene.textures.size(), nullptr);
   for (const IndexedTexture& source : indexed) {
@@ -321,7 +324,7 @@ core::Outcome<TextureCropStats> applyTextureCrops(Scene& scene, std::span<const 
     if (!fits) return Result::failure("indexed texture " + std::to_string(id) + ": the scene's texture there is not its levels' sizes without texels (or it is named twice)");
     sources[id] = source.texture;
   }
-  const TextureCrops crops = planTextureCrops(scene);
+  const TextureCrops crops = planTextureCrops(scene, options);
   TextureCropStats stats;
   for (std::size_t t = 0; t < scene.textures.size(); ++t) {
     const TextureCrop& crop = crops[t];

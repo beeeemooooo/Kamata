@@ -42,7 +42,7 @@ void fillStaticSamplers(D3D12_STATIC_SAMPLER_DESC (&out)[kStaticSamplerCount], u
         sd = D3D12_STATIC_SAMPLER_DESC{};
         sd.Filter = kinds[k].filter;
         sd.AddressU = sd.AddressV = sd.AddressW = kinds[k].address;
-        sd.MaxAnisotropy = anisotropy; // 1 to 16 is required of every device; used by the anisotropic filters only
+        sd.MaxAnisotropy = kinds[k].filter == D3D12_FILTER_ANISOTROPIC ? anisotropy : 1; // 1 to 16 is required of every device; the anisotropic filters' alone (measured 2026-12-09: a point or linear sampler given 16 draws differently on the RTX)
         sd.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER;
         sd.BorderColor = D3D12_STATIC_BORDER_COLOR_TRANSPARENT_BLACK;
         sd.MinLOD = 0.0f;

@@ -15,7 +15,8 @@ namespace kamata::rhi::d3d12 {
 void requireBindlessHeap(ID3D12Device *device);
 
 // The capabilities of `device` (`device5`: its raytracing interface, null on a runtime without it; `queue`: the direct queue,
-// for the timestamp frequency); `stencilRef`: what the adapter's report of the shader-written stencil reference is made into. Needs no other state of the device.
-Caps probeCaps(ID3D12Device *device, ID3D12Device5 *device5, ID3D12CommandQueue *queue, ShaderStencilRef stencilRef);
+// for the timestamp frequency); from the options: what the adapter's report of the shader-written stencil reference is made into (`shaderStencilRef`) and the car split
+// (`carSplit`: `resolveCarSplit`, off unless asked). Needs no other state of the device.
+Caps probeCaps(ID3D12Device *device, ID3D12Device5 *device5, ID3D12CommandQueue *queue, const DeviceOptions &o);
 
 } // namespace kamata::rhi::d3d12

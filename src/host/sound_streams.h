@@ -18,7 +18,6 @@ namespace kamata::host {
 // What the streams did not turn into a command, by cause.
 struct StreamCounts {
   std::uint64_t memoryClips = 0;       // `sim::StreamMemoryClip` that names no clip of a bound package (a race's): a clip in the game's own memory, which this program has none of: the slot goes silent
-  std::uint64_t pairWhilePlaying = 0;  // `sim::StreamDiscPair` for a music that already plays: the mixer has no change of pair
   std::uint64_t badStream = 0;         // a stream event that names a slot outside 0 to 2
 };
 
@@ -41,7 +40,8 @@ class SoundStreams {
   void apply(const sim::StreamStop& stop, Commands& out);
   void apply(const sim::StreamDiscStart& start, Commands& out);
   void apply(const sim::StreamDiscRun&, Commands& out);
-  void apply(const sim::StreamDiscPair& pair);
+  // A music not yet running takes the pair at its start; a playing one switches to it (`audio::SetStreamPair`: the status report's and the garage's car loop to their engine loop, Kamata#23).
+  void apply(const sim::StreamDiscPair& pair, Commands& out);
   void apply(const sim::StreamDiscStop&, Commands& out);
 
   // The events of the stream voices (`isStreamVoice`): the levels and the reverb flag are remembered (their keys are not: the driver's stream voices run whatever the key says, `report`); a level change of a playing slot is its `SetStreamLevel`.

@@ -92,10 +92,18 @@ std::uint32_t get32(std::span<const std::uint8_t> ram, std::uint32_t address) {
 }
 void put32(std::span<std::uint8_t> ram, std::uint32_t address, std::uint32_t value) { std::memcpy(ram.data() + address, &value, 4); }
 
-void recordSprite(std::uint8_t*, R5900Context* ctx, PS2Runtime*) {
+constexpr std::int32_t kLapArrowSprite = 0x102;   // the lap sign's arrow: `0x254870` writes its width into the sprite table before each call (`0x254FC0`)
+
+void recordSprite(std::uint8_t* rdram, R5900Context* ctx, PS2Runtime*) {
   // The callee declares its position and cell as shorts: they are truncated as the callee reads them.
-  g_log.push_back(draw::Sprite{argument(ctx, 0), static_cast<std::int16_t>(argument(ctx, 1)), static_cast<std::int16_t>(argument(ctx, 2)), static_cast<std::int16_t>(argument(ctx, 3)),
-                               static_cast<std::int16_t>(argument(ctx, 4)), colourOf(uargument(ctx, 5))});
+  draw::Sprite call{argument(ctx, 0), static_cast<std::int16_t>(argument(ctx, 1)), static_cast<std::int16_t>(argument(ctx, 2)), static_cast<std::int16_t>(argument(ctx, 3)),
+                    static_cast<std::int16_t>(argument(ctx, 4)), colourOf(uargument(ctx, 5))};
+  if (call.index == kLapArrowSprite) {   // the width the caller wrote is part of the call (Kamata's `draw::Sprite::width`); a zero-wide arrow draws nothing, and Kamata leaves it out
+    std::int16_t width = 0;
+    std::memcpy(&width, rdram + kSpriteTable + 24 * static_cast<std::uint32_t>(kLapArrowSprite) + 16, 2);
+    call.width = width;
+  }
+  if (call.width != 0) g_log.push_back(call);
   giveBack(ctx);
 }
 void recordPointer(std::uint8_t*, R5900Context* ctx, PS2Runtime*) {

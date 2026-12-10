@@ -15,6 +15,7 @@
 #include "core/outcome.h"
 #include "render/frontend/character_tick.h"
 #include "render/frontend/rt_lighting.h"
+#include "render/frontend/texture_filtering.h"
 #include "render/frontend/command_stream.h"
 #include "render/frontend/frame_history.h"
 #include "render/frontend/frame_views.h"
@@ -25,10 +26,18 @@
 #include "render/frontend/scene.h"
 #include "render/frontend/settings.h"
 #include "render/frontend/texture_crop_stats.h"
+#include "render/texture_codec/scene_compression.h"
 #include "view/cinematic_frame.h"
 #include "view/view_facts.h"
 
 namespace kamata::host {
+
+// What a scene's texture compression needs from where it is loaded (`FrameBuilder::compressTextures`): whether the frames' device samples BC7, and the run's encoder on the GPU (it outlives every
+// load that uses it: host/live/device_support.h `textureEncoderFor`; null: the textures are encoded on the processor).
+struct TextureCompressionLoad {
+  bool deviceSamplesBc7 = false;
+  render::TextureEncoder* encoder = nullptr;
+};
 
 class FrameBuilder {
  public:
@@ -73,27 +82,37 @@ class FrameBuilder {
   // texels); today no path uploads or stages a builder's scene twice. Nothing the frames build reads a texel.
   void releaseTexels();
   // `releaseTexels` without the freeing: the texels are moved out (cheap) and handed back, to be destroyed on a task of their own (freeing 1.2 GB of them took 9 ms on the drawing thread).
-  using Texels = std::vector<std::vector<std::uint32_t>>;
+  struct Texels {
+    std::vector<std::vector<std::uint32_t>> texels;   // RGBA8 levels'
+    std::vector<std::vector<std::uint8_t>> bytes;     // compressed levels' blocks and alpha planes
+  };
   Texels takeTexels();
 
   std::uint32_t frames() const { return frameIndex_; }       // the frames built
   const render::Scene& scene() const { return scene_; }       // what the executor uploads
   const render::Settings& settings() const { return settings_; }  // what the frames are drawn with
   const assets::HudArt& hudArt() const { return hudArt_; }    // what the HUD's pass uploads
-  // The ray-tracing options of this scene, decided once by its load (`render::chooseRayTracing`; K9): off until `chooseRayTracing` is called (a menu's or the title's builder never is), then the frames carry the record.
+  // The ray-tracing options of this scene, decided once by its load (`render::chooseRayTracing`; K9): off until `decideSceneLoad` is called (a menu's or the title's builder never is), then the frames carry the record.
   // Set before the first frame is built, with the same options the scene's GPU side is made with.
   const render::RtOptions& rayTracing() const { return rayTracing_; }
   const std::shared_ptr<const render::RtGeometryTable>& rayTracingTable() const { return rtTable_; }   // null when ray tracing is off
   // Decides and keeps the options from the builder's settings and scene and the device's ray-query support; returns them. `downgrade` (null: none) says why a player's request was turned off.
-  render::RtOptions chooseRayTracing(bool deviceHasRayQuery, const char** downgrade = nullptr);
-  // RT lighting (L2a): the viewer's light at the start line, from which the sun is derived at load (before any frame); set by the race's preparation, read by `chooseRayTracing`. Not set: no sun at load.
+  render::RtOptions decideSceneLoad(bool deviceHasRayQuery, const char** downgrade = nullptr);
+  // The player's texture filtering alone (`render::prepareTextureFiltering`; nothing when `settings().textureFiltering` is off): what `decideSceneLoad` runs first, and what a menus' scene (no course, no ray tracing) calls before it is uploaded.
+  void prepareTextureFiltering();
+  // The scene's textures compressed (`render::compressSceneTextures`, through `load.store`; nothing when `settings().textureCompression` is off, and a line saying so when the device cannot sample
+  // BC7): the last step of a scene's preparation, after `decideSceneLoad` or `prepareTextureFiltering` (each reader of the RGBA8 texels has run) and before the upload.
+  void compressTextures(const TextureCompressionLoad& load);
+  const std::optional<render::SceneCompressionStats>& textureCompressionStats() const { return compression_; }   // what it did (none: it was off)
+  // RT lighting (L2a): the viewer's light at the start line, from which the sun is derived at load (before any frame); set by the race's preparation, read by `decideSceneLoad`. Not set: no sun at load.
   // RT lighting (L2b): the material class of every texture of the scene (the runtime table: signals and labels), for the class factors; not set: the signals alone.
   void setTextureClasses(std::vector<render::MaterialClass> classes) { textureClasses_ = std::move(classes); }
   void setStartLight(const view::LightFacts& light) { startLight_ = light; }
   // RT lighting, tunnels: the course's nodes as the game's tunnel table sees them (the race's preparation); not set: no tunnel is known.
   void setTunnelNodes(std::vector<render::RtTunnelNode> nodes) { tunnelNodes_ = std::move(nodes); }
   const render::RtSceneState& rayTracingState() const { return rtState_; }   // (the sun check reads what the first frame chose)
-  std::uint64_t reflectionMipBytes() const { return reflectionMipBytes_; }   // what the reflections' mip levels added to the scene's pictures (0: none were made)
+  const std::optional<render::TextureFilteringStats>& textureFilteringStats() const { return filtering_; }   // what the load's texture filtering did (none: it was off)
+  std::uint64_t mipBytes() const { return mipBytes_; }   // what the load's mip levels (ray-traced reflections, texture filtering) added to the scene's pictures (0: none were made)
   std::uint32_t skipped() const { return skipped_; }         // the calls that had no camera
 
  private:
@@ -110,7 +129,9 @@ class FrameBuilder {
   render::Settings settings_;
   render::RtOptions rayTracing_;   // off unless the load chose it
   std::shared_ptr<const render::RtGeometryTable> rtTable_;   // the table of that choice, for the GPU side (made once)
-  std::uint64_t reflectionMipBytes_ = 0;
+  std::uint64_t mipBytes_ = 0;
+  std::optional<render::TextureFilteringStats> filtering_;
+  std::optional<render::SceneCompressionStats> compression_;
   std::optional<view::LightFacts> startLight_;
   std::vector<render::RtTunnelNode> tunnelNodes_;
   std::vector<render::MaterialClass> textureClasses_;

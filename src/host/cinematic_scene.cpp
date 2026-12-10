@@ -81,7 +81,7 @@ core::Status addLayerPictures(std::span<const std::uint8_t> pack, const Cinemati
 
 }  // namespace
 
-core::Outcome<std::unique_ptr<CinematicScene>> CinematicScene::load(assets::GameFiles& game, const CinematicLoad& loaded, const render::Settings& settings, unsigned threads) {
+core::Outcome<std::unique_ptr<CinematicScene>> CinematicScene::load(assets::GameFiles& game, const CinematicLoad& loaded, const render::Settings& settings, unsigned threads, const std::optional<TextureCompressionLoad>& compression) {
   using Result = core::Outcome<std::unique_ptr<CinematicScene>>;
   const assets::ReleaseInfo& release = game.release();
   auto bytes = assets::readWholeFile(game.files(), release.bootExecutable);
@@ -156,6 +156,7 @@ core::Outcome<std::unique_ptr<CinematicScene>> CinematicScene::load(assets::Game
   scene->fogGreen_ = static_cast<float>(words.value.fogColour[1]) / 255.0f;
   scene->fogBlue_ = static_cast<float>(words.value.fogColour[2]) / 255.0f;
   scene->facts_ = std::make_unique<view::ViewFacts>();
+  if (compression) scene->frames_->compressTextures(*compression);   // last: nothing above reads the scene's texels after the builder is made
   return Result::success(std::move(scene));
 }
 

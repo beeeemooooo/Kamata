@@ -62,7 +62,7 @@ std::vector<SettingsRow> makeRows() {
   SettingsRow vrr = listRow(Page::Display, "display", "vrr", "VRR", "For a G-Sync or FreeSync display: pictures come as fast as the computer draws them, below the display's top rate.", onOff("On", "Off", true), SettingWhen::Restart);
   vrr.madeNowBy = LiveCapability::DisplayPacing;
   rows.push_back(std::move(vrr));
-  rows.push_back(listRow(Page::Display, "display", "frame_latency", "Frame latency", "How many pictures the computer may prepare ahead. Auto picks 2 on the Steam Deck and 1 on Windows.",
+  rows.push_back(listRow(Page::Display, "display", "frame_latency", "Frame latency", "How many pictures the computer may prepare ahead. Auto picks 2 on the Steam Deck and on the Mac, and 1 on Windows.",
                          {{"auto", "Auto"}, {"1", "1"}, {"2", "2"}}, SettingWhen::Restart));
   rows.push_back(rangeRow(Page::Display, "display", "draw_distance", "Draw distance", "How far the course is drawn. 0 is the game's own; more sections show buildings and trees sooner and cost more time.", 0, 16, "Game's", {},
                           SettingWhen::NextRace));
@@ -71,6 +71,10 @@ std::vector<SettingsRow> makeRows() {
   // Graphics
   rows.push_back(listRow(Page::Graphics, "graphics", "anti_aliasing", "Anti-aliasing", "Off is the sharpest, with jagged edges. TAA is Kamata's own. DLAA needs an NVIDIA RTX card; FSR runs on any card.", {{"off", "Off"}, {"taa", "TAA"}, {"dlaa", "DLAA", true}, {"fsr", "FSR"}},
                          SettingWhen::Restart));
+  rows.push_back(listRow(Page::Graphics, "graphics", "texture_filtering", "Texture filtering", "On sharpens the course's textures at a distance (16x anisotropic filtering, full mipmaps). Off is the game's own filtering.", onOff("On", "Off", false),
+                         SettingWhen::NextRace));
+  rows.push_back(listRow(Page::Graphics, "graphics", "texture_compression", "Texture compression", "On holds the textures compressed, using about half the video memory; each load takes about a second longer. Off keeps them as they are.",
+                         onOff("On", "Off", false), SettingWhen::NextRace));
   SettingsRow lighting = listRow(Page::Graphics, "graphics", "lighting", "Lighting", "Original is the game's own lighting. Ray traced is a new look and needs a graphics card with ray queries.", {{"game", "Original"}, {"rt", "Ray traced"}},
                                  SettingWhen::NextRace);
   lighting.needsRayQueries = true;
@@ -125,7 +129,21 @@ const std::vector<SettingsRow>& settingsRows() {
 }
 
 std::vector<SettingsValue> settingsValues(const SettingsRow& row, const SuppliedValues& supplied) {
-  if (row.kind == SettingsValueKind::List) return row.values;
+  if (row.kind == SettingsValueKind::List) {
+    if (!supplied.tearing && (row.key == "vrr" || row.key == "rate")) {   // no tearing presents: no variable refresh, no uncapped
+      std::vector<SettingsValue> kept;
+      for (const SettingsValue& value : row.values) {
+        if (value.written != "true" && value.written != "uncapped") kept.push_back(value);
+      }
+      return kept;
+    }
+    if (supplied.vendorUpscalers || row.key != "anti_aliasing") return row.values;
+    std::vector<SettingsValue> kept;   // no vendor upscaler in this build: the row keeps the own ones
+    for (const SettingsValue& value : row.values) {
+      if (value.written != "dlaa" && value.written != "fsr") kept.push_back(value);
+    }
+    return kept;
+  }
   if (row.kind == SettingsValueKind::Range) return rangeValues(row);
   std::vector<SettingsValue> out;
   if (row.supplier == SettingsSupplier::FullScreenModes) {

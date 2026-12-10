@@ -7,6 +7,7 @@
 
 #include "core/clock.h"
 #include "host/audio_ring.h"
+#include "host/graphics_choice.h"
 #include "host/music_word.h"
 #include "host/options.h"
 #include "host/player_races.h"
@@ -52,6 +53,13 @@ class RunRaces {
   bool useExtraChaseCamera(bool on) {
     if (!players_) return false;
     players_->useExtraChaseCamera(on);
+    return true;
+  }
+
+  // The settings menu's graphics choice for the races the player stage loads from now on; false before `handToPlayers`.
+  bool useGraphicsChoice(GraphicsChoice which, bool on) {
+    if (!players_) return false;
+    players_->useGraphicsChoice(which, on);
     return true;
   }
 

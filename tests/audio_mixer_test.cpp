@@ -232,7 +232,7 @@ void commandsOfAVoiceThatIsNotThereAreIgnored() {
   Mixer mixer(source, nullptr, MixerOutput::Flat);
   const std::vector<Command> list = {start(kVoiceCount, 0), start(0, 99), ChangeVoice{3, PitchRatio{0x2000}, std::nullopt, std::nullopt}, ReleaseVoice{3}, StopVoice{3}};
   mixer.render(list, 1);
-  CHECK(mixer.ignored().badVoice == 1 && mixer.ignored().missingSample == 1 && mixer.ignored().badHalf == 0 && mixer.ignored().unknownPreset == 0);  // a change, a release and a stop of an idle voice are not errors
+  CHECK(mixer.ignored().badVoice == 1 && mixer.ignored().missingSample == 1 && mixer.ignored().badHalf == 0 && mixer.ignored().unknownMode == 0);  // a change, a release and a stop of an idle voice are not errors
   for (const VoiceState state : mixer.voiceStates()) CHECK(state == VoiceState::Off);
 
   // A stop is at once; a start on a playing voice begins again.

@@ -13,6 +13,7 @@
 #include "commands/frame_facts.h"
 #include "commands/frame_hud.h"
 #include "commands/frame_source.h"
+#include "commands/shot_options.h"
 #include "frame_submit.h"
 #include "core/hash.h"
 #include "core/png_writer.h"
@@ -27,6 +28,9 @@
 #include "render/raytrace/rt_debug_pass.h"
 #include "render/raytrace/rt_material_palette.h"
 #include "rhi/error.h"
+#if KAMATA_RHI_METAL
+#include "commands/frame_metal_bench.h"
+#endif
 
 namespace kamata::tool {
 namespace {
@@ -47,7 +51,9 @@ struct DrawOptions {
   std::string hudOut;  // with --hud: the HUD target alone over black, as a PNG (for tools/study/measure_hud.py)
   std::string rtView, rtOut;   // K9 RT1's check picture: the view (distance, instance, material) and the PNG it is written to
   unsigned rtBench = 0;        // K9 RT1's numbers: the frame recorded this many times with ray tracing off and on (and the cost of making the structures)
+  unsigned gpuBench = 0;       // Metal only (K13 slice 7): the frame recorded this many times, with the GPU time of each from the command buffer
   unsigned rtCarLevels = 1;    // with --rt-view or --rt-bench: the levels of detail of a car that get structures
+  std::optional<bool> carSplit;   // --dev-car-split on|off: the developer's switch of the device (`rhi::DeviceOptions::carSplit`), as the window's; not given, the backend's default
   FrameFactsOptions facts;
 };
 
@@ -83,7 +89,9 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
     const std::string a(args[i]);
     const bool hasValue = i + 1 < args.size();
     const std::string value = hasValue ? std::string(args[i + 1]) : std::string();
-    if (a == "--no-debug") {
+    if (const SceneOptionRead split = readCarSplit(args, i, o.carSplit); split != SceneOptionRead::NotOne) {
+      if (split == SceneOptionRead::Refused) return false;
+    } else if (a == "--no-debug") {
       o.debug = false;
     } else if (a == "--hud") {
       o.hud = true;
@@ -112,6 +120,13 @@ bool parseOptions(std::span<const std::string_view> args, DrawOptions& o) {
       o.rtOut = value, ++i;
     } else if (a == "--rt-bench" && hasValue) {
       if (!parseWholeNumber(value, o.rtBench)) return false;
+      ++i;
+    } else if (a == "--gpu-bench" && hasValue) {
+      if (!parseWholeNumber(value, o.gpuBench)) return false;
+#if !KAMATA_RHI_METAL
+      std::fprintf(stderr, "kamatatool: --gpu-bench is for the Metal backend (use --rt-bench for the scope times)\n");   // refused here, before the disc loads
+      return false;
+#endif
       ++i;
     } else if (a == "--rt-car-levels" && hasValue) {
       if (!parseWholeNumber(value, o.rtCarLevels)) return false;
@@ -186,6 +201,15 @@ void benchStream(rhi::Device& gpu, render::Executor& executor, const render::Com
     }
   }
   std::printf("%s: record CPU %.3f ms, scene GPU %.3f ms, tlas build GPU %.4f ms (medians of %u frames)\n", label, medianOf(cpu), medianOf(scene), medianOf(tlas), iterations);
+}
+
+// --gpu-bench (Metal only): the command buffer's times need the hook set before the first submit.
+void startGpuBench(rhi::Device& gpu) {
+#if KAMATA_RHI_METAL
+  metalBenchStart(gpu);
+#else
+  (void)gpu;
+#endif
 }
 
 // The build's numbers, then the frame recorded `rtBench` times without and with the ray-tracing record.
@@ -271,12 +295,24 @@ int writeRtPicture(rhi::Device& gpu, render::Executor& executor, const DrawOptio
   return kExitOk;
 }
 
+// The dev numbers after the first frame: --gpu-bench (Metal) and --rt-bench.
+int runBenches(rhi::Device& gpu, render::Executor& executor, const DrawOptions& options, const render::Settings& settings, const render::Scene& scene, const view::ViewFacts& facts, const render::CommandStream& stream,
+               const render::SceneTargets& targets) {
+#if KAMATA_RHI_METAL
+  if (options.gpuBench > 0) {
+    if (const int status = metalBench(gpu, executor, stream, targets, options.gpuBench); status != kExitOk) return status;
+  }
+#endif   // (a build without Metal refuses --gpu-bench in parseOptions)
+  return options.rtBench > 0 ? runRtBench(gpu, executor, options, settings, scene, facts, stream, targets) : kExitOk;
+}
+
 }  // namespace
 
 int runFrameDraw(std::span<const std::string_view> args) {
   DrawOptions options;
   if (!parseOptions(args, options)) {
-    std::fprintf(stderr, "usage: kamatatool frame-draw <disc: CHD or folder> --out <file.png> [--map N (alias --course)] [--adapter name] [--size WxH] [--hud [--hud-lit] [--hud-kind K] [--hud-revs R] [--hud-gear G] [--hud-speed S] [--hud-manual 0|1] [--hud-out <hud.png>]] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--no-debug]\n");
+    std::fprintf(stderr, "usage: kamatatool frame-draw <disc: CHD or folder> --out <file.png> [--map N (alias --course)] [--adapter name] [--size WxH] [--hud [--hud-lit] [--hud-kind K] [--hud-revs R] [--hud-gear G] [--hud-speed S] [--hud-manual 0|1] [--hud-out <hud.png>]] [--yaw radians] [--eye x,y,z] [--section N] [--octant N] [--no-debug] [--gpu-bench N (Metal only)] [--dev-car-split on|off]\n");
+    std::fputs(kCarSplitUsage, stderr);
     return kExitError;
   }
   auto source = loadFrameSource(options.disc, options.course, kLiftThreads);
@@ -308,7 +344,10 @@ int runFrameDraw(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    device.passTimings = true;   // the command prints each pass's GPU time
+    device.carSplit = options.carSplit;
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
+    if (options.gpuBench > 0) startGpuBench(*gpu);
     render::Executor executor(*gpu, scene.value, 1);
     if (settings.rayShadows) {
       render::RtOptions rt = choice.options;   // the decision's options (and its table, below), not re-derived from the settings
@@ -329,9 +368,7 @@ int runFrameDraw(std::span<const std::string_view> args) {
     if (!options.rtView.empty()) {
       if (const int status = writeRtPicture(*gpu, executor, options); status != kExitOk) return status;
     }
-    if (options.rtBench > 0) {
-      if (const int status = runRtBench(*gpu, executor, options, settings, scene.value, facts, frame.value.stream, targets); status != kExitOk) return status;
-    }
+    if (const int status = runBenches(*gpu, executor, options, settings, scene.value, facts, frame.value.stream, targets); status != kExitOk) return status;
     std::vector<std::uint8_t> image;
     if (options.hud) {
       auto composed = composeOwnersRaceHud(options.disc, static_cast<std::uint32_t>(options.course), options.hudLit, HudOverrides{options.hudKind, options.hudRevs, options.hudGear, options.hudSpeed, options.hudManual}, *gpu, targets);

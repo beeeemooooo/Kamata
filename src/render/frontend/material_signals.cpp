@@ -189,10 +189,11 @@ MaterialSignal resolveSignal(const TextureEvidence& evidence) {
 }
 
 AlphaProfile alphaProfileOf(const SceneTexture& texture) {
-  if (texture.levels.empty() || texture.levels[0].texels.empty()) return AlphaProfile::Unknown;
+  if (texture.levels.empty() || texture.levels[0].width == 0 || texture.levels[0].height == 0 || !holdsLevel(texture.storage, texture.levels[0])) return AlphaProfile::Unknown;
   bool clear = false;
-  for (const std::uint32_t texel : texture.levels[0].texels) {
-    const std::uint32_t alpha = texel >> 24;
+  const SceneTextureLevel& level = texture.levels[0];
+  for (std::size_t i = 0; i < std::size_t{level.width} * level.height; ++i) {
+    const std::uint32_t alpha = texelAlpha(texture.storage, level, i);
     if (alpha == 255u) continue;
     if (alpha != 0u) return AlphaProfile::Blended;
     clear = true;

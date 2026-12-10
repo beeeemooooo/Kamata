@@ -26,7 +26,9 @@ struct GpuScene {
   std::shared_ptr<rhi::Buffer> vertices;
   std::shared_ptr<rhi::Buffer> indices;
   std::vector<MeshPlacement> meshes;                       // by MeshId
-  std::vector<std::shared_ptr<rhi::Texture>> textures;     // by TextureId
+  std::vector<std::shared_ptr<rhi::Texture>> textures;     // by TextureId: the colour (RGBA8, or BC7 for a compressed texture)
+  std::vector<std::shared_ptr<rhi::Texture>> alphaPlanes;  // by TextureId: a compressed texture's alpha (R8); null for an RGBA8 texture (its alpha entry is `opaqueAlpha`)
+  std::shared_ptr<rhi::Texture> opaqueAlpha;               // one R8 texel of 255: the alpha entry of every RGBA8 texture (execute_layout.h, SCENE_TEXTURE_ALPHA)
   std::shared_ptr<rhi::Buffer> materials;                  // MaterialGpu per MaterialId (execute_layout.h, scene.hlsl)
   std::uint32_t materialCount = 0;
   std::uint32_t characterSlots = 0;                        // the opening cinematic's character's slots (`SceneCharacterGeometry::slotCount`); 0 for every other scene

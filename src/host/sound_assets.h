@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "assets/game_files.h"
+#include "assets/sound/reverb_modes.h"
 #include "audio/bank_samples.h"
 #include "audio/stream_source.h"
 #include "core/outcome.h"
@@ -51,10 +52,14 @@ class MixerStreams final : public audio::StreamSource {
 struct SoundAssets {
   audio::BankSamples banks;
   MixerStreams streams;
+  assets::ReverbModes reverbModes;   // the driver's reverb modes; none for made-up assets, whose mixer then has no reverb (`AudioEngine`)
 };
 
+// The sound driver's reverb modes of the game's disc (RSPU2DRV.IRX read and parsed in one place, for the loader and for the tools). Fails, saying why, for a driver file that is missing or is not the release's.
+core::Outcome<assets::ReverbModes> loadReverbModes(assets::GameFiles& game);
+
 // Reads and decodes what `wants` names from the game's archive, and has the streams read from the disc `game` was opened from. Fails, saying which entry, for one that cannot be read, a bank entry that has no
-// samples or one the bank reader refuses, and a clip whose section the pack does not have.
+// samples or one the bank reader refuses, a clip whose section the pack does not have, and (when the reverb modes are wanted) a sound driver file that is missing or is not the release's.
 core::Outcome<SoundAssets> loadSoundAssets(assets::GameFiles& game, const SoundWants& wants);
 
 }  // namespace kamata::host

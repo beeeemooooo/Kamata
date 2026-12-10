@@ -26,9 +26,11 @@ class DialogProblemSink final : public ProblemSink {
  public:
   explicit DialogProblemSink(bool showDialogs) : showDialogs_(showDialogs) {}
   void tell(const std::string& what, const std::string& detail) override;
+  unsigned told() const { return told_; }   // the problems told so far (a recorded flow that was given one cannot be reproduced)
 
  private:
   bool showDialogs_;
+  unsigned told_ = 0;
 };
 
 }  // namespace kamata::host::live

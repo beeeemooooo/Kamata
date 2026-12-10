@@ -1,8 +1,8 @@
 #pragma once
 // Where the program's words go (ours, 2026-11-20, the owner's ask): `kamata` is a windowed program, as Fukami is, so starting it opens the game's window and no terminal of its own. What it says (the load's
 // times, a refusal, an error) goes, in this order of preference: to the pipes or files its parent gave it (a test, `> file`); to the terminal it was started from (it attaches to it); else to the log file
-// in the user's data folder, and a run that ends in an error then shows the log's last lines in a message box, so that a start from a shortcut never fails in silence. Windows only; elsewhere the program
-// keeps the terminal it was started from.
+// in the user's data folder, and a run that ends in an error then shows the log's last lines in a message box, so that a start from a shortcut never fails in silence. This is console.cpp's, Windows'; the Mac's is console_mac.cpp (a program has a terminal there already:
+// the log file is for a start with nowhere to say anything, and a crash is a signal that writes a text report).
 //
 // A terminal does not wait for a windowed program: typed at a prompt, `kamata` returns the prompt at once and its exit code is not the prompt's. A script that needs the code runs it with `start /wait`
 // (cmd) or `Start-Process -Wait` (PowerShell), or uses `kamata-console`, the same program built as a console one (tests and batch files wait either way).
@@ -32,6 +32,7 @@ void reportFailure(ConsoleKind kind, int exitCode, const std::string& logPath);
 // For a run played by hand, with no terminal (`LogFile`) or started from one (`Attached`): a crash (a fault, or an exception nothing caught) says so, writes a minidump in the folder of `logPath`
 // (`kamata-crash-<time>.dmp`, host/live/crash_dump.h; nothing is sent anywhere) and, with no terminal only, shows the log's last lines and the dump's path in a message box before the program ends, so that
 // it does not end in silence either. Nothing for pipes and files (tests, tools). `showDialog` false: no box (a test's crash).
-void reportCrashes(ConsoleKind kind, const std::string& logPath, bool showDialog = true);
+// `dataFolder` (the Mac's): where the report goes when `logPath` is empty (no log file); Windows writes beside the log or in the current folder, as it did.
+void reportCrashes(ConsoleKind kind, const std::string& logPath, bool showDialog = true, const std::string& dataFolder = {});
 
 }  // namespace kamata::host::live

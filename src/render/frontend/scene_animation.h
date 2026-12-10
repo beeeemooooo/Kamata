@@ -18,6 +18,6 @@ namespace kamata::render {
 // materials' state was chosen from it (`detail::TextureTable::translucent`): a variant that has a translucent texel its base picture has none of is refused, because the state of its material would be wrong. The variants'
 // textures are counted in `stats`. Fails, the scene left part done, for a triangle that reads both patches, a glare or a blinking strip that reads a patch (they are not animated), and a rectangle the expansion
 // refuses. Adds nothing for a course with no variants.
-core::Status addAnimatedVariants(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats);
+core::Status addAnimatedVariants(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats, CropOptions crop = {});
 
 }  // namespace kamata::render

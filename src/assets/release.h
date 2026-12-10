@@ -273,6 +273,13 @@ struct SoundRelease {
   std::uint32_t firstClipEntry = 0;
   std::uint32_t clipEntryCount = 0;
   std::array<std::uint32_t, 2> clipPackEntries{};
+  // The sound driver's reverb modes (docs/formats/SOUND_DRIVER.md): the driver's file in the disc root, its size, the file offsets of the table of work-area sizes (ten words) and of the ten
+  // records, and the sizes the table holds (`readReverbModes` refuses a file whose table differs).
+  std::string_view driverFile;
+  std::uint32_t driverBytes = 0;
+  std::uint32_t driverModeSizes = 0;
+  std::uint32_t driverModeRecords = 0;
+  std::array<std::uint32_t, 10> driverModeUnits{};
 };
 
 // Where a release keeps the scenery objects' data (docs/behaviour/scenery-objects.md 1, 3.4): the pack of course group g is the archive entry `firstPackEntry + g`; each group has four tables of

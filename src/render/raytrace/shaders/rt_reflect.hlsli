@@ -11,7 +11,7 @@
 //
 // The texture is read at one level, chosen from a ray cone (the width of the beam where it lands): the pixel's angle and the curvature of the paint (how fast the normal turns from pixel to pixel; a reflection doubles it) spread
 // the beam over the ray's length, and the width over the triangle's uv per world unit gives the texel footprint, so that a far wall is read from a small mip and not from a speckle of its finest texels. A texture that has
-// no mips of its own got them at load when reflections are on (`render::addReflectionMips`).
+// no mips of its own got them at load when reflections are on (`render::extendTextureMips`).
 #include "rhi/shaders/rhi_heap.hlsli"
 #include "render/raytrace/rt_layout.h"
 
@@ -95,7 +95,8 @@ RtSurface rtSurfaceAt(uint rtBase, RtRowGpu row, uint primitive, float2 barycent
 // The material is the hit's, so the texture differs from lane to lane: the index is marked non-uniform (Shader Model 6.5's heap arrays; without it a GPU may read one lane's texture for all).
 float4 rtTap(MaterialGpu m, float2 uv, float level)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_FIRST_TEXTURE + m.texture));
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_TEXTURE_COLOUR(m.texture)));
+    Texture2D<float4> a = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_TEXTURE_ALPHA(m.texture)));   // (scene.hlsl's tapLevel)
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 stored = float2(width, height);
@@ -123,13 +124,13 @@ float4 rtTap(MaterialGpu m, float2 uv, float level)
         }
     }
     coord = cropped ? (coord * size - corner) / stored : coord;
-    return allRepeat ? t.SampleLevel(gLinearWrap, coord, level) : t.SampleLevel(gLinearClamp, coord, level);
+    return allRepeat ? tapLevel(t, a, gLinearWrap, coord, level) : tapLevel(t, a, gLinearClamp, coord, level);
 }
 
 // The texture over a footprint of `footprint` world units on a surface of `uvPerWorld` uv per unit: one tap at the level that matches (the texture's last level at most: the course's got a full chain at load).
 float4 rtSampleTexture(MaterialGpu m, float2 uv, float footprint, float uvPerWorld)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_FIRST_TEXTURE + m.texture));   // (the hit's material: see rtTap)
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + SCENE_TEXTURE_COLOUR(m.texture)));   // (the hit's material: see rtTap; its size only)
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 size = m.fullSize != 0u ? float2(m.fullSize & 0xFFFFu, m.fullSize >> 16) : float2(width, height);

@@ -52,12 +52,14 @@ struct PlayerSettings {
   RateChoice rate = kDefaultRate;                 // host/rate_choice.h: the display's refresh, 60 to 1000 a second, or uncapped; as --rate
   bool vrr = kDefaultVrr;
   std::string adapter;                  // empty: the high-performance adapter (Windows' ranking)
-  FrameLatencySetting frameLatency = FrameLatencySetting::Auto;   // auto: 2 under Wine or Proton, else 1 (host/frame_latency_choice.h)
+  FrameLatencySetting frameLatency = FrameLatencySetting::Auto;   // auto: 2 under Wine or Proton and on the Mac (Metal), else 1 (host/frame_latency_choice.h)
   ViewChoices view;                    // what the race's picture shows beyond the game's: cars at their best detail, a longer draw distance (host/view_choices.h)
   bool extraChaseCamera = false;       // the view button's extra chase camera (ours): a chase camera farther back after the game's; part of the race (its recording keeps it), so not a `ViewChoices`
   // [graphics] (K9: ray tracing and the anti-aliasing; a run nobody plays has them off whatever they say: host/apply_settings.h)
   bool rayShadows = false;
   bool rayReflections = false;
+  bool textureFiltering = true;         // texture_filtering: the world's textures at 16x anisotropic filtering over full mip chains (on for the player; a run nobody plays has it off: host/apply_settings.h)
+  bool textureCompression = true;       // texture_compression: the scenes' textures held as BC7 with an exact alpha, cached on disk (on for the player; a run nobody plays has it off, as above)
   render::AntiAliasing antiAliasing = render::AntiAliasing::Taa;
   bool temporal = true;                 // anti_aliasing = off: false, the picture the scene pass gives (no temporal resolve, no jitter: RaceOptions::temporal); `antiAliasing` is then Taa
   render::Lighting lighting = render::Lighting::Game;   // RT piece S: game, or the ray-traced look (it implies the ray-traced shadows)

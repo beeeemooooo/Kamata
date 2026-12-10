@@ -7,6 +7,7 @@
 #include "check.h"
 #include "render/frontend/command_stream.h"
 #include "render/frontend/rt_frame.h"
+#include "render/frontend/texture_filtering.h"
 #include "render/frontend/rt_lighting_values.h"
 #include "render/frontend/rt_lights.h"
 #include "render/frontend/rt_occluder.h"
@@ -190,14 +191,14 @@ void testChoice(Scene& scene) {
   // The decision also makes the reflections' mip levels (one decision for everything that follows it), and only when it is on with reflections: shadows alone and a device without ray queries leave the pictures as they were.
   std::size_t levelsBefore = 0;
   for (const SceneTexture& t : scene.textures) levelsBefore += t.levels.size();
-  CHECK(on.reflectionMipBytes == 0 && noCaps.reflectionMipBytes == 0);
+  CHECK(on.mipBytes == 0 && noCaps.mipBytes == 0);
   Settings reflections;
   reflections.rayReflections = true;
-  CHECK(chooseRayTracing(reflections, scene, false).reflectionMipBytes == 0);
+  CHECK(chooseRayTracing(reflections, scene, false).mipBytes == 0);
   const RtChoice mips = chooseRayTracing(reflections, scene, true);
   std::size_t levelsAfter = 0;
   for (const SceneTexture& t : scene.textures) levelsAfter += t.levels.size();
-  CHECK(mips.options.reflections && (mips.reflectionMipBytes != 0) == (levelsAfter > levelsBefore));
+  CHECK(mips.options.reflections && (mips.mipBytes != 0) == (levelsAfter > levelsBefore));
 }
 
 void testHash() {
@@ -454,7 +455,7 @@ void testMips() {
   chained.levels.push_back({2, 2, {1, 2, 3, 4}});
   chained.levels.push_back({1, 1, {9}});
   scene.textures = {single, chained};
-  CHECK(addReflectionMips(scene) == (2 * 1 + 1 * 1) * 4);
+  CHECK(extendTextureMips(scene) == (2 * 1 + 1 * 1) * 4);
   const SceneTexture& t = scene.textures[0];
   CHECK(t.levels.size() == 3 && t.levels[1].width == 2 && t.levels[1].height == 1 && t.levels[2].width == 1 && t.levels[2].height == 1);
   CHECK(t.levels[1].texels[0] == 0xFF0000FFu);   // the opaque red keeps its colour and alpha

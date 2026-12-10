@@ -26,6 +26,9 @@ struct SoundWants {
   std::vector<std::uint32_t> banks;
   std::vector<ClipPlace> clips;
   std::uint32_t clipPackage = kNoClipPackage;
+  // The sound driver's reverb modes (RSPU2DRV.IRX, docs/formats/SOUND_DRIVER.md): wanted by default, by every load that plays sound; a test with made-up files opts out. Without them the mixer has
+  // no reverb and reports every depth it is given.
+  bool reverbModes = true;
 };
 
 // The banks of every group in use (a group whose sample names a bank other than the archive's first entry; the unused records are zero), each once, in order; the clips in the order of `data.clips`.

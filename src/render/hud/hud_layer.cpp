@@ -73,7 +73,8 @@ constexpr std::int16_t kSecondHalfSpriteY = kPlayerRows;
 constexpr std::int32_t kSecondHalfRows = 0xDF;
 Quad2d spriteQuad(const draw::Sprite& call, const assets::HudArtSprite& sprite, const assets::HudSheet& sheet, bool twoPlayer, const std::vector<std::uint32_t>& colours) {   // `sheet` is the picture the caller chose for the car's light
   Quad2d quad;
-  const float w = static_cast<float>(sprite.width), h = static_cast<float>(sprite.height);
+  // A width the caller wrote into the record (`draw::Sprite::width`) is the record's width for the whole call, as the original's 0x252CC0 reads it: the quad, the texels and the cell stride of a column.
+  const float w = static_cast<float>(call.width >= 0 ? call.width : sprite.width), h = static_cast<float>(sprite.height);
   const float sheetWidth = static_cast<float>(sheet.width), sheetHeight = static_cast<float>(sheet.height);
   quad.x = static_cast<float>(call.x + sprite.x + 1);
   quad.y = static_cast<float>((twoPlayer && sprite.y > kSecondHalfSpriteY ? call.y - kSecondHalfRows : call.y + 1) + sprite.y);

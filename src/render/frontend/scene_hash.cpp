@@ -50,13 +50,16 @@ std::uint64_t mixDrawList(std::uint64_t h, const std::vector<MeshDraws>& list) {
 }
 
 std::uint64_t mixTexture(std::uint64_t h, const SceneTexture& texture) {
-  const auto& [levels, crop] = texture;
+  const auto& [levels, crop, storage] = texture;
   h = mixValue(h, static_cast<std::uint64_t>(levels.size()));
   for (const SceneTextureLevel& level : levels) {
-    const auto& [width, height, texels] = level;
+    const auto& [width, height, texels, blocks, alpha] = level;
     h = mixValue(mixValue(h, width), height);
     for (const std::uint32_t texel : texels) h = mixValue(h, texel);
+    for (const std::uint8_t byte : blocks) h = mixValue(h, byte);   // (empty in an RGBA8 texture: it hashes as before)
+    for (const std::uint8_t byte : alpha) h = mixValue(h, byte);
   }
+  if (storage != TextureStorage::Rgba8) h = mixValue(h, static_cast<std::uint64_t>(storage));
   if (crop.cropped()) h = mixValue(mixValue(mixValue(mixValue(h, crop.x), crop.y), crop.fullWidth), crop.fullHeight);   // (a whole texture hashes as before)
   return h;
 }

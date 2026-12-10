@@ -257,7 +257,7 @@ core::Status MenuCarSet::addAwards(assets::GameFiles& game, unsigned threads, as
 }
 
 core::Outcome<std::unique_ptr<MenuCarSet>> MenuCarSet::make(assets::GameFiles& game, const assets::ExecutableImage& image, const std::vector<std::uint32_t>& colours, const MenuCarPlan& plan, const render::Settings& settings,
-                                                             unsigned threads) {
+                                                             unsigned threads, const TextureCompressionLoad& compression) {
   using Result = core::Outcome<std::unique_ptr<MenuCarSet>>;
   std::unique_ptr<MenuCarSet> set(new MenuCarSet());
   set->plan_ = plan;
@@ -281,6 +281,8 @@ core::Outcome<std::unique_ptr<MenuCarSet>> MenuCarSet::make(assets::GameFiles& g
   auto frames = FrameBuilder::make(assets, assets::HudArt{}, settings, render::MipRule::Lifted, true);
   if (!frames.ok()) return Result::failure(frames.error);
   set->frames_ = std::move(frames.value);
+  set->frames_->prepareTextureFiltering();   // the player's choice (`settings.textureFiltering`): the cars and models read through the anisotropic sampler over full mip chains, the floor and the platform as the game has them; before the scene is staged or uploaded
+  set->frames_->compressTextures(compression);   // last: after the mip levels filtering adds (`settings.textureCompression`; the cars' textures a race finds in the store too)
   return Result::success(std::move(set));
 }
 

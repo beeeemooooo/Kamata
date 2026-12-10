@@ -64,6 +64,16 @@ void MenuRecorder::replaceSheet(std::size_t index, const assets::HudSheet& sheet
   m.sheets->replace(index, sheet);
 }
 
+void MenuRecorder::releasePictures() {
+  Impl& m = *impl_;
+  for (const std::uint64_t fence : m.fences) m.device.wait(fence);   // the GPU is done with every menu that read them
+  m.sized.reset();
+  m.trail.reset();
+  m.figure.reset();
+  m.pass.releaseLayerPictures();
+  m.prepared = false;
+}
+
 core::Outcome<std::uint64_t> MenuRecorder::draw(const Layer2d& layer, bool clearFirst, rhi::Texture& output, std::uint32_t finalUse) { return impl_->record(layer, nullptr, nullptr, false, clearFirst, output, finalUse); }
 
 core::Outcome<std::uint64_t> MenuRecorder::draw(const Layer2d& layer, const CourseCardTrail& trail, const MenuFigureDraw& figure, bool newTick, bool clearFirst, rhi::Texture& output, std::uint32_t finalUse) {

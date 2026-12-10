@@ -74,11 +74,18 @@ core::Outcome<PresenterSetup> presenterSetupFor(const PacingRequest& request, co
   config.earlyStart = made.presentation == Presentation::OwnClock;   // the swap chain's wait paces the loop there; a variable-refresh panel's tearing presents keep the clock's slots
   if (!made.ownClock()) {
     config.refreshFallback = refreshFallbackOf(fallbackPacing());   // the compositor's period is believed only while the pictures bear it out
+    // Windows proper, a display mode that paces: when the compositor's period is wrong but the pictures are shown at the mode's refresh (DWM's drifts in full screen, 2026-12-09), the pacing `rate = <the mode's Hz>` gives
+    // is the fallback, not 60 (render-present.md 5b). It has catch-up, as the mode's own-clock pacing always does (no check, no ladder: the machine's misses must not slow the game). Under Wine or Proton the grid says
+    // nothing of the mode: the single 60 fallback. A mode whose pacing is the 60 fallback's own (a 60 Hz mode) adds nothing: no alternative.
+    if (!request.underWine && compositor.modePeriod > 0) {
+      const auto mode = pacingForMode(compositor.modePeriod);
+      if (mode.ok() && !(mode.value.pacing.kind == render::PacingKind::Fixed && mode.value.pacing.framesPerTick == 1)) config.refreshFallback->ifMeasured = render::RefreshFallback::ExpectedRate{compositor.modePeriod, mode.value.pacing};
+    }
     // A fixed display of 120 Hz or more whose pictures keep missing flips steps down to the even rates below it (render-present.md 5g). Windows proper only: under Wine or Proton the grid is not the display's
     // (5b), and its own measurements of missed flips are not these. `--rate`, `--vrr`, `--fast-forward` and the deterministic runs are own-clock or never get here.
     if (!request.underWine) {
       std::vector<render::Pacing> lower = lowerRates(made.pacing);
-      if (!lower.empty()) config.rateLadder = render::RateLadder{std::move(lower), presentMode(Presentation::OwnClock), true};
+      if (!lower.empty()) config.rateLadder = render::RateLadder{std::move(lower), presentMode(Presentation::OwnClock), true, request.probeLadder ? render::RatePolicy::mac() : render::RatePolicy{}};
     }
   }
   return Result::success(std::move(setup));

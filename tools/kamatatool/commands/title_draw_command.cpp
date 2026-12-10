@@ -80,7 +80,7 @@ int runTitleDraw(std::span<const std::string_view> allArgs) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     render::ScreenRecorder recorder(*gpu, pictures.value->images(), 1);   // the recorder the windowed run draws the title with
     const auto output = gpu->createTexture(shotOutputDesc(options, "title-draw output"));
     const render::ScreenFill screenFill = fill ? render::letterboxFillOf(options.width, options.height, view::kTitleBars[0].solidLine, view::kTitleBars[1].solidLine) : render::ScreenFill{};

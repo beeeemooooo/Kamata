@@ -181,6 +181,7 @@ core::Outcome<BlendState> carBlendOf(const geo::Material& lifted, ModelPass pass
   if (pass == ModelPass::SceneryBase) return Result::success({});   // ALPHA 0x64 with the fixed 0x80: (Cs - Cd) + Cd, the draw's colour as it is
   if (pass == ModelPass::MenuBase) return Result::success(behaviour::kSourceOver);   // the menus' ALPHA 0x44, whatever the part data's (it writes none)
   if (pass == ModelPass::EnvBody || pass == ModelPass::SceneryEnvironment) return Result::success({true, BlendTerm::Source, BlendTerm::Zero, BlendFactor::Fixed, BlendTerm::Destination, kWholeReflection});
+  // (the wheels' environment reads the picture's alpha where the wheel's own base draw wrote it, not the course's: `makeItemSteps` relies on that)
   if (pass == ModelPass::EnvWheel) return Result::success({true, BlendTerm::Source, BlendTerm::Zero, BlendFactor::DestinationAlpha, BlendTerm::Destination, 0});
   const core::Outcome<StreamBlend> classified = streamBlendOf(lifted);
   if (!classified.ok()) return Result::failure(classified.error);
@@ -264,13 +265,14 @@ std::uint64_t hashMaterial(const Material& material) {
   using core::mixValue;
   static_assert(sizeof(Material) == 52);
   // The structured binding names every member: one added to Material stops the build here until it is hashed.
-  const auto& [texture, fogged, lit, paintColour, magnify, minify, mipmapped, maxMipLevel, billboard, frontOnly, state, lodBias, wrapU, wrapV, regionMinU, regionMaxU, regionMinV, regionMaxV] = material;
+  const auto& [texture, fogged, lit, paintColour, magnify, minify, mipmapped, maxMipLevel, billboard, frontOnly, state, lodBias, wrapU, wrapV, regionMinU, regionMaxU, regionMinV, regionMaxV, aniso] = material;
   std::uint64_t h = mixValue(core::kFnvOffset, texture);
   h = mixValue(mixValue(mixValue(h, fogged), lit), paintColour);
   h = mixValue(mixValue(mixValue(mixValue(mixValue(mixValue(mixValue(h, magnify), minify), mipmapped), maxMipLevel), billboard), frontOnly), lodBias);
   h = hashPassState(h, state);
   h = mixValue(mixValue(h, wrapU), wrapV);
-  return mixValue(mixValue(mixValue(mixValue(h, regionMinU), regionMaxU), regionMinV), regionMaxV);
+  h = mixValue(mixValue(mixValue(mixValue(h, regionMinU), regionMaxU), regionMinV), regionMaxV);
+  return aniso ? mixValue(h, aniso) : h;   // (mixed only when set: every hash of a scene the player's texture filtering did not touch is what it was)
 }
 
 }  // namespace kamata::render

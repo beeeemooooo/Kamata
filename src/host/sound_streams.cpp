@@ -82,9 +82,10 @@ void SoundStreams::apply(const sim::StreamDiscRun&, Commands& out) {
   startMusic(out);
 }
 
-void SoundStreams::apply(const sim::StreamDiscPair& pair) {
-  if (music_.pending) music_.pair = pair.pair;
-  else if (music_.active) ++counts_.pairWhilePlaying;
+void SoundStreams::apply(const sim::StreamDiscPair& pair, Commands& out) {
+  const bool playing = music_.active && !music_.pending && slots_[kMusicSlot].active;
+  music_.pair = pair.pair;   // (a restart of the music after it ran out, `beginTick`, keeps the pair it was switched to; with no music it is harmless: the next start resets `music_`)
+  if (playing) out.push_back(audio::SetStreamPair{kMusicSlot, pair.pair});
 }
 
 void SoundStreams::apply(const sim::StreamDiscStop&, Commands& out) {

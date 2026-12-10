@@ -8,7 +8,8 @@
 
 namespace kamata::audio {
 
-Mixer::Mixer(const SampleSource& source, const StreamSource* streams, MixerOutput output) : voices_(source), streams_(streams) {
+Mixer::Mixer(const SampleSource& source, const StreamSource* streams, MixerOutput output, const assets::ReverbModes* reverbModes)
+    : voices_(source), streams_(streams), reverbs_(reverbModes) {
   if (output == MixerOutput::Game) stage_.emplace();
 }
 
@@ -54,7 +55,7 @@ void Mixer::apply(const SetReverb& c) {
   switch (reverbs_.configure(c)) {
     case ReverbBus::Setting::Applied: break;
     case ReverbBus::Setting::BadHalf: ++ignored_.badHalf; break;
-    case ReverbBus::Setting::UnknownPreset: ++ignored_.unknownPreset; break;
+    case ReverbBus::Setting::UnknownMode: ++ignored_.unknownMode; break;
   }
 }
 
@@ -77,8 +78,16 @@ void Mixer::apply(const SetStreamLevel& c) {
   if (!streams_.setLevel(c.slot, c.left, c.right)) ++ignored_.badStream;
 }
 
-std::span<const std::int16_t> Mixer::render(std::span<const Command> commands, std::uint32_t frames) {
+void Mixer::apply(const SetStreamPair& c) {
+  if (!streams_.setPair(c.slot, c.pair)) ++ignored_.badStream;
+}
+
+void Mixer::apply(std::span<const Command> commands) {
   for (const Command& command : commands) apply(command);
+}
+
+std::span<const std::int16_t> Mixer::render(std::span<const Command> commands, std::uint32_t frames) {
+  apply(commands);
 
   busLeft_.assign(frames, 0);
   busRight_.assign(frames, 0);

@@ -112,6 +112,24 @@ OptionTaken takeGraphicsSwitch(std::span<const std::string_view> args, std::size
     ++i;
     return {true, {}};
   }
+  if (bool refused = false, on = false; readOnOff(args, i, "--texture-filtering", on, refused)) {   // the world's textures at 16x anisotropic filtering: on or off, once
+    if (refused) return {true, "the value of --texture-filtering is on or off"};
+    if (given.textureFiltering && o.textureFiltering != on) return {true, "--texture-filtering was given two different values"};
+    o.textureFiltering = on;
+    given.textureFiltering = true;
+    return {true, {}};
+  }
+  if (bool refused = false, on = false; readOnOff(args, i, "--texture-compression", on, refused)) {   // the scene's textures as BC7 with an exact alpha: on or off, once
+    if (refused) return {true, "the value of --texture-compression is on or off"};
+    if (given.textureCompression && o.textureCompression != on) return {true, "--texture-compression was given two different values"};
+    o.textureCompression = on;
+    given.textureCompression = true;
+    return {true, {}};
+  }
+  if (bool refused = false, on = false; readOnOff(args, i, "--dev-car-split", on, refused)) {   // a developer's switch (K13 round 9): see RaceOptions::devCarSplit
+    if (!refused) o.devCarSplit = on;
+    return {true, refused ? "the value of --dev-car-split is on or off" : std::string{}};
+  }
   if (a == "--dev-stencil-ref") {   // a developer's switch (K10 draw steps): see RaceOptions::devStencilRef
     if (i + 1 >= args.size() || (args[i + 1] != "auto" && args[i + 1] != "off" && args[i + 1] != "on")) return {true, "the value of --dev-stencil-ref is auto, off or on"};
     o.devStencilRef = args[i + 1] == "auto" ? StencilRefChoice::Auto : args[i + 1] == "off" ? StencilRefChoice::Off : StencilRefChoice::On;
@@ -142,7 +160,10 @@ OptionTaken takeGraphicsSwitch(std::span<const std::string_view> args, std::size
 std::string graphicsRefusal(const RaceOptions& o) {
   if (o.antiAliasing != render::AntiAliasing::Taa && !o.vendorAntiAliasingAllowed()) return "--anti-aliasing dlaa and fsr are for a run played by hand: --headless, --deterministic, --shot, --hidden, --fast-forward and --expect draw with the own TAA (a developer's --dev-anti-aliasing allows them in --deterministic, --shot, --hidden and --expect)";
   if ((o.rayShadows || o.rayReflections || o.lighting == render::Lighting::Rt) && o.headless) return "--ray-shadows, --ray-reflections and --rt-lighting need a device, and --headless makes none";
+  if (o.textureFiltering && o.headless) return "--texture-filtering needs a device, and --headless makes none";
+  if (o.textureCompression && o.headless) return "--texture-compression needs a device, and --headless makes none";
   if (o.rtDebugMaterials && (!o.shot || o.menus)) return "--rt-debug materials is an option of a race's --shot (the picture is the view's)";
+  if (o.devCarSplit.has_value() && o.headless) return "--dev-car-split needs a device, and --headless makes none";
   if (o.devStencilRef != StencilRefChoice::Auto && o.headless) return "--dev-stencil-ref needs a device, and --headless makes none";
   if (o.devStencilRef == StencilRefChoice::On && (o.debug || o.gpuValidation)) return "--dev-stencil-ref on does not go with --debug or --gpu-validation: on a device that refuses the shader the debug layer reports the refusal and ends the run at the first submit, before the fallback can take over";
   return {};
@@ -500,6 +521,10 @@ OptionTaken takePlayerOption(Argument& arg, LineState& s) {
     if (!arg.hasValue) return missingValue(arg);
     o.record = std::string(value);
     ++arg.i;
+  } else if (a == "--record-flow" || a == "--play-flow") {
+    if (!arg.hasValue) return missingValue(arg);
+    (a == "--record-flow" ? o.recordFlow : o.playFlow) = std::string(value);
+    ++arg.i;
   } else {
     return {};
   }
@@ -582,6 +607,24 @@ std::string menusOptionsRefusal(const RaceOptions& o, bool race) {
   return {};
 }
 
+// What `--record-flow` (a flow played by hand writes its controls) and `--play-flow` (a hidden flow plays them again) do not go with: whatever feeds the flow controls or changes its ticks by another way than the recording
+// keeps (the scripted presses and Start, the screen browser, the developer's holds and win key, a race the pads do not reproduce), and a run of the other kind. Empty: none.
+std::string flowTrackRefusal(const RaceOptions& o, bool menusShot) {
+  if (o.recordFlow.empty() && o.playFlow.empty()) return {};
+  if (menusShot) return "--record-flow and --play-flow are options of the flow, and the menus' shot starts in the menus";
+  if (!o.recordFlow.empty() && !o.playFlow.empty()) return "--record-flow records a run played by hand and --play-flow plays a recording in a hidden run: not both";
+  if (!o.recordFlow.empty()) {
+    if (o.fastForward) return "--record-flow records a flow someone plays (or, with --hidden, a --press script: the tests' way): not with --fast-forward";
+    if (o.pressStartAt || o.browse) return "--record-flow records the flow's controls: not with --press-start-at or --browse, whose Start it would not keep";
+    if (o.settingsHold || o.settingsMenuAt || o.devWinKey || !o.padsReproduceRace()) return "--record-flow cannot be reproduced with --settings-hold, --settings-menu-at, --dev-win-key, --debug-camera-cycle or --autodrive";
+    return {};
+  }
+  if (!o.hidden) return "--play-flow is an option of a hidden flow (--hidden): the pictures of its ticks are --flow-shots";
+  if (o.settingsHold || o.settingsMenuAt || o.devWinKey || !o.padsReproduceRace()) return "--play-flow cannot be reproduced with --settings-hold, --settings-menu-at, --dev-win-key, --debug-camera-cycle or --autodrive";
+  if (!o.script.empty() || o.pressStartAt) return "--play-flow gives the flow its controls: not with --press or --press-start-at";
+  return {};
+}
+
 // What the flow (kamata without --race) and the menus' shot do not go with. The flow takes the game's menus as its own (`o.flow`, `o.menus`). Empty: none.
 std::string flowRefusal(RaceOptions& o, bool race, bool menusShot) {
   if (menusShot && !o.shot) return "--menus --deterministic needs --shot T";
@@ -591,11 +634,14 @@ std::string flowRefusal(RaceOptions& o, bool race, bool menusShot) {
       return "--headless, --deterministic, --shot, --expect and a replay are options of --race (--shot and --deterministic also of --menus); without it kamata starts at the logo in a window and runs the default race after the title";
     }
     if (!o.script.empty() && !o.hidden && !menusShot) return "--press is for a window that is never shown (--hidden): in a window someone plays, it would be ignored";
-    if (o.hidden && !o.pressStartAt && o.script.empty()) return "a hidden flow has no one to press Start: give --press-start-at N or --press start@N";
+    if (o.hidden && !o.pressStartAt && o.script.empty() && o.playFlow.empty()) return "a hidden flow has no one to press Start: give --press-start-at N, --press start@N or --play-flow file";
+    if (const std::string why = flowTrackRefusal(o, menusShot); !why.empty()) return why;
     if (!o.flowShots.empty() && (menusShot || !o.hidden)) return "--flow-shots is an option of a hidden flow (--hidden): the pictures of its ticks, as the window draws them";
     if (!o.flowShots.empty() && o.out.empty()) o.out = "shot.png";   // (the stem of the pictures)
     o.flow = !menusShot;
     if (o.flow) o.menus = true;   // the game's menus are the flow's (fast boot C): `--menus` is accepted and changes nothing there
+  } else if (!o.recordFlow.empty() || !o.playFlow.empty()) {
+    return "--record-flow and --play-flow are options of the flow (kamata without --race)";
   } else if (!o.flowShots.empty()) {
     return "--flow-shots is an option of a hidden flow (kamata without --race, with --hidden)";
   } else if (o.pressStartAt || !o.script.empty()) {
@@ -708,10 +754,18 @@ const char* raceUsage() {
   static const std::string text = std::string(
          "usage: kamata [--press-start-at N] [windowed options]: the game from its start (the logo, the title, the demo from its time-out and the title again, then the default race after a Start in a title; Enter or Space is Start), in a window\n"
          "       kamata --race [replay.krpl] [--headless] [--disc <CHD or folder>] [--expect <replay hash>] [--ticks N] [--threads N] [--size WxH]\n"
+#ifdef __APPLE__
+         "       kamata <disc.chd> [options]: the first start with that CHD (it is checked and unpacked once into the folder disc of the player's files)\n"
+         "  kamata.app keeps everything in ~/Library/Application Support/Kamata: kamata.ini (the player's settings, made with comments at the first start), career.kcar, last_race.krpl, kamata.log,\n"
+         "  disc/ (a kamata built and run outside an .app keeps them beside itself when that folder can be written); a run played by hand takes the display, sound, rumble and threads from kamata.ini\n"
+         "  where no switch is given\n"
+         "  the disc is --disc, else KAMATA_DISC_FOLDER, else KAMATA_DISC_CHD, else (a windowed run) the disc kamata.ini names, else the unpacked disc in that folder, else a run played by hand asks\n"
+#else
          "       kamata <disc.chd> [options]: the first start with the CHD dropped on kamata.exe (it is checked and unpacked once into the folder disc beside kamata.exe)\n"
          "  kamata keeps everything beside kamata.exe: kamata.ini (the player's settings, made with comments at the first start), career.kcar, last_race.krpl, kamata.log, disc\\\n"
          "  (%APPDATA%\\Kamata\\Kamata when that folder cannot be written); a run played by hand takes the display, sound, rumble and threads from kamata.ini where no switch is given\n"
          "  the disc is --disc, else KAMATA_DISC_FOLDER, else KAMATA_DISC_CHD, else (a windowed run) the disc kamata.ini names, else the unpacked disc beside kamata.exe, else a run played by hand asks\n"
+#endif
          "  for the CHD once; without a replay the designed default race runs with idle pads\n"
          "  --mode <slug>, --reverse, --time-of-day day|evening|night, --laps N: the designed race is another mode (grand-prix, oval, duel, battle-royal, time-attack, free-run, trial-99, pac-man, two-players, two-players-cars), where its own screen allows each; --two-players is --mode two-players\n"
          "  the two-player race is a split screen: player 1 the arrows or WASD, Q and E the gears, a gamepad; player 2 I J K L, U and O the gears, P Start, or a second gamepad\n"
@@ -729,6 +783,8 @@ const char* raceUsage() {
          "  --rear-mirror, --no-rear-mirror: (developer, parked: docs/status/k8/rear-mirror.md) the one-player race's rear-view mirror in the view from the car, or none (the default)\n"
          "  --draw-distance N (0 to 16): the course blocks of N sections on each side of yours are drawn too, 0 is the game's; it is what the picture shows and changes nothing of the race or its hashes (win over kamata.ini)\n"
          "  --ray-shadows, --ray-reflections (and --no-ray-shadows, --no-ray-reflections): ray tracing on or off (K9; off by default; win over kamata.ini [graphics]). A run nobody plays (--deterministic, --shot, --hidden, --expect) ignores kamata.ini and has them off unless a switch says so\n"
+         "  --texture-filtering on|off: the world's textures (course, sky, cars) read with 16x anisotropic filtering over full mip chains, or as the game's own filtering (kamata.ini [graphics] texture_filtering, on by default; wins over it). A run nobody plays (--deterministic, --shot, --hidden, --expect) ignores kamata.ini and has it off unless the switch says on\n"
+         "  --texture-compression on|off: the scene's textures (course, sky, cars) held on the GPU as BC7 with an exact alpha, about half the memory, encoded on the GPU at every load (kamata.ini [graphics] texture_compression, on by default). A run nobody plays has it off unless the switch says on\n"
          "  --rt-lighting (and --no-rt-lighting): the ray-traced lighting look on or off (RT; game's own by default; needs ray queries, else the game's is used; it turns --ray-shadows on; wins over kamata.ini [graphics] lighting; a run nobody plays has it off unless the switch is given)\n"
          "  --rt-debug materials (a developer's switch of a race's --shot, RT M4): the shot's picture is the ray tracer's material-class view, one colour per class, with its legend and the unclassified textures on stdout; it turns --ray-shadows on\n"
          "  --anti-aliasing taa|dlaa|fsr: the anti-aliasing of a run played by hand (kamata.ini anti_aliasing; wins over it); a run nobody plays always uses taa\n"
@@ -745,20 +801,29 @@ const char* raceUsage() {
          "  --menus-states: a line whenever the machine's screen or state changes;\n"
          "  --shots T1,T2,... (with --menus --shot T): the pictures of those menus ticks of one run, each to <--out stem>-<tick>.png\n"
          "  --flow-shots T1,T2,... (a hidden flow: --hidden, --press): the window's picture after each of those flow ticks, read before it is shown, each to <--out stem>-<tick>.png (--rate 60 for one picture a tick)\n"
+         "  --record-flow file.kflw (a flow played by hand): writes the flow's controls of every tick, the career it started from (the file holds the player's career bytes) and the changes of mode, every two minutes and when the run ends; the run waits for late loads as a hidden run does (a hitch, never a held tick), so that a replay has the same ticks. A change of the extra chase camera in the settings menu, or a race given up for want of memory, makes the file say it cannot be reproduced\n"
+         "  --play-flow file.kflw (a hidden flow): plays a recording in place of --press, on the recorded career (a scratch copy: kamata.ini's career file is ignored and never touched) and extra chase camera, and ends at the last recorded tick, or at the last --flow-shots tick if that is sooner; fails, saying where, if the flow's modes or random state drift from the recording's\n"
          "  --shot-times (with --shots): the milliseconds each picture's drawing took are printed; --shot-async: the 3D scenes' cars are built in the background as in the window (a picture shows the 2D alone until they are ready) and do not hold the picture\n"
          "  --shot-race N (with --menus --shot T): the menus run up to T ticks until they choose a race, which is then loaded and run on the deterministic run, and its tick N is the picture\n"
          "  --resize-at N WxH makes the window WxH after N pictures (the resize's check)\n"
-         "  --latency N sets the refresh periods the compositor holds a picture (default 2, measured): only the frame log's predicted display time follows it\n"
-         "  --frame-latency N (1 or 2; wins over kamata.ini's frame_latency; default auto: 2 under Wine or Proton, 1 on Windows) is how many pictures the CPU may be ahead of the display: 2 lets the next picture's CPU work overlap this one's GPU work, at up to one picture more of input latency\n"
+         "  --latency N sets the refresh periods the compositor holds a picture (default 2, measured): only the predicted display time follows it (the frame log's, and the pacing's alpha for rates that are not a whole number of pictures to a tick); it never holds a picture back\n"
+         "  --frame-latency N (1 or 2; wins over kamata.ini's frame_latency; default auto: 2 under Wine or Proton and on the Mac, 1 on Windows) is how many pictures the CPU may be ahead of the display: 2 lets the next picture's CPU work overlap this one's GPU work, at up to one picture more of input latency\n"
          "  --fast-forward (a developer's option, not for play) runs a tick a picture as fast as the machine goes, no display sync and no sound, to reproduce long flows in a fraction of the time; not with --rate, --vrr (kamata.ini's are not applied) or --record\n"
          "  --settings-hold TICK:PICTURES (a developer's option, not for play, windowed run only) holds the run as the settings menu will, at that tick (the flow's, as --press counts them; with --race the race's own) for that many pictures: nothing steps, the sound and the controller's rumble stop, the last picture is drawn again; no replay or audio hash changes\n"
          "  --live-rate PICTURES:RATE (a developer's option, not for play, windowed run only) changes the rate once, after that many pictures, as the settings menu will (the display's own is 0; the pacing is chosen again and the presenter re-armed, the 60 ticks a second unchanged)\n"
-         "  --scene-parts N (K10 deck pacing) records a picture's scene pass in at most N command lists, each submitted as soon as it is recorded, so the GPU starts while the CPU records the rest; a picture with few draws takes fewer, 0 or 1 is today's one list; the picture is the same (default 3)\n"
+         "  --scene-parts N (K10 deck pacing) records a picture's scene pass in at most N command lists, each submitted as soon as it is recorded, so the GPU starts while the CPU records the rest; a picture with few draws takes fewer, 0 or 1 is today's one list; the picture is the same (default 3; 1 on the Mac, where every list costs the scene's targets a store and a load)\n"
          "  --vrr is for a variable-refresh panel: pictures as fast as the machine draws them, presented with tearing allowed, capped at 97 % of the panel's top rate (an explicit --rate N is the top of its range instead)\n"
          "  --dev-win-key (a developer's option, not for play, off unless given): F9 in a race ends it at once as a win in first place (Grand Prix, Duel, Battle Royal, Time Attack), and the results, records, points, unlocks and ending go as for a real win;\n"
          "  the race is not recorded; refused in Free Run, the 99 trial, the two-player race and Pac-Man; with a window only (docs/status/k8/v8-dev-win.md)\n"
          "  exit codes: 0 ran (and equal when expected), 1 a different hash or a refusal by the simulation, 2 an error (usage, disc, replay, load)\n");
   return text.c_str();
+}
+
+bool readOnOff(std::span<const std::string_view> args, std::size_t& i, std::string_view name, bool& value, bool& refused) {
+  if (args[i] != name) return false;
+  refused = i + 1 >= args.size() || (args[i + 1] != "on" && args[i + 1] != "off");
+  if (!refused) value = args[++i] == "on";
+  return true;
 }
 
 }  // namespace kamata::host

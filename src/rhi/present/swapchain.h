@@ -1,6 +1,6 @@
 // rhi/present/swapchain.h -- the swap chain: the images the display shows, and the display's own timing. Public RHI surface (names no API type).
 //
-// A Swapchain is made on a Device from a window the host made, passed as an opaque pointer (Windows: the HWND; the RHI never makes or shows a window,
+// A Swapchain is made on a Device from a window the host made, passed as an opaque pointer (Windows: the HWND; macOS: the window's CAMetalLayer; the RHI never makes or shows a window,
 // never goes full screen and turns Alt+Enter off). It is flip-model: a few back buffers rotate, one is drawn into at a time.
 //
 // A frame is: waitForFrame (the frame-latency wait: returns when the swap chain can take another frame, so that the CPU runs at most `maxLatency`
@@ -37,6 +37,30 @@ enum class PresentStatus : uint8_t
     Occluded,
 };
 
+// What the pacer predicted for the picture it is presenting (K13 review of PR #626). `picture` is the presenter's `FrameTiming::frame`, the frame log's number; `displayNs` is the display time the picture is meant to appear at, in nanoseconds of
+// std::chrono::steady_clock: a refresh of the compositor's grid (plus what the pacer adds), or a slot of the program's own timeline; 0: no plan, present as soon as the display takes the picture. A backend that can time presents
+// (Metal: presentDrawable:atTime:) keeps the picture for that time, never showing it earlier and never as "immediately" (an untimed present can replace one not yet shown), and keeps the number to answer shownAt.
+struct PresentPlan
+{
+    std::uint64_t picture = 0;
+    std::int64_t displayNs = 0;
+};
+
+// The answer of Swapchain::shownAt. Unsupported: this backend cannot say when a picture was shown (a host needs no other check). Pending: not known yet (the system says it a refresh or two after the GPU has finished the picture; ask again).
+// NotShown: the system did not show the picture (dropped, or the window was hidden). Shown: `ns` is when, on the steady clock.
+struct PictureShown
+{
+    enum class State : std::uint8_t
+    {
+        Unsupported,
+        Pending,
+        NotShown,
+        Shown,
+    };
+    State state = State::Unsupported;
+    std::int64_t ns = 0; // Shown only
+};
+
 enum class PresentMode : uint8_t
 {
     Sync,    // wait for the vertical blank (interval 1)
@@ -71,7 +95,7 @@ class Swapchain
 {
 public:
     virtual ~Swapchain() = default;
-    // Throws rhi::Error (kLimitExceeded for a bad description). The device must be a Direct3D 12 device made by Device::create.
+    // Throws rhi::Error (kLimitExceeded for a bad description). The device must be one made by Device::create (Direct3D 12 or Metal).
     static std::unique_ptr<Swapchain> create(Device &device, const SwapchainDesc &desc);
 
     virtual uint32_t width() const = 0;
@@ -82,7 +106,10 @@ public:
     // The buffer to draw this frame into: a Texture of the RHI (RGBA8Unorm, render target and copy source). The pointer names the current buffer of the
     // chain and changes at every present(); each pointer stays valid until resize() or the swap chain's destruction.
     virtual Texture *backBuffer() = 0;
-    virtual PresentStatus present(PresentMode mode) = 0;
+    // The default is on this base declaration, which every caller holding a Swapchain& sees (the overrides repeat no default; a default is chosen by the static type). `plan`, when given, says what the pacer predicted for this picture; a backend that cannot time a present ignores it (the Direct3D 12 chain does).
+    virtual PresentStatus present(PresentMode mode, const PresentPlan *plan = nullptr) = 0;
+    // When the system showed picture `picture`, by its number (`PresentPlan::picture`): see PictureShown. A backend that cannot say answers Unsupported for every picture (the default, and the Direct3D 12 chain's answer).
+    virtual PictureShown shownAt(std::uint64_t picture) { (void)picture; return {}; }
     // Waits for the GPU, then makes the buffers `w` x `h`. The Texture pointers of before are gone.
     virtual void resize(uint32_t w, uint32_t h) = 0;
     virtual DisplayTiming displayTiming() = 0;

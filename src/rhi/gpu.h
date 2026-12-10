@@ -38,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,9 +50,14 @@ namespace kamata::rhi {
 
 enum class Backend : uint8_t
 {
-    D3D12, // the only one in the first version (plan section 8, Later ports)
+    D3D12, // Windows
+    Metal, // macOS (K13: docs/status/k13/phase1.md); a build holds one backend, CMake's KAMATA_RHI_BACKEND
 };
 const char *backendName(Backend b);
+Backend builtBackend(); // the one backend this program is built with: what a caller that just wants this platform's GPU asks Device::create for
+// What `Caps::splitCarItems` is on a device of backend `b` given `DeviceOptions::carSplit` (`asked`): the option when given, else the backend's default, on for Metal (on Apple silicon a discard in the pixel shader
+// turns off the hidden-surface removal of its draw, which the solid runs keep) and off for Direct3D 12 (slower on the RTX than the material's steps: the PC's A/B, 2026-12-09). Both backends ask this one function.
+bool resolveCarSplit(std::optional<bool> asked, Backend b);
 
 // Where a buffer lives: Gpu (D3D12 DEFAULT heap; Metal Private), Upload (CPU writes, GPU reads; Metal Shared) and Readback
 // (GPU writes, CPU reads; Metal Shared). Upload and Readback buffers are mapped for their whole life (Buffer::mapped).
@@ -201,6 +207,9 @@ struct Caps
     // A pixel shader may write the stencil reference of its own pixel (SV_StencilRef; Direct3D 12: PSSpecifiedStencilRefSupported): K10 draw steps. The NVIDIA adapter's driver refuses a pipeline whose shader writes it (D261).
     // What the adapter reports, unless DeviceOptions::shaderStencilRef says otherwise.
     bool shaderStencilRef = false;
+    // The car bodies' items drawn split by triangle (K13 round 9): the runs of triangles whose alpha is one everywhere are drawn with no blend and no discard in the step that keeps them (render-execute.md 2.3).
+    // `DeviceOptions::carSplit`, or the backend's default: on for Metal (Apple's tile GPU keeps its hidden-surface removal for them), off for Direct3D 12 (slower on the RTX, the PC's A/B of 2026-12-09).
+    bool splitCarItems = false;
     uint64_t timestampFrequency = 0; // ticks a second
 };
 
@@ -527,8 +536,8 @@ struct VertexBinding
 {
     Buffer *buffer;
     uint64_t offset;
-    uint32_t bytes;  // the size of the range the draws read
-    uint32_t stride;
+    uint32_t bytes;  // the size of the range the draws read; a fetch past it reads 0 on Direct3D 12 and is undefined on Metal: keep draws inside it
+    uint32_t stride; // a multiple of 4 (Metal refuses others; every layout of the renderer is)
 };
 
 // One command list: begin() hands it out, submit() takes it back. It belongs to one thread at a time. No call allocates.
@@ -694,6 +703,7 @@ enum class ShaderStencilRef : uint8_t
 struct DeviceOptions
 {
     ShaderStencilRef shaderStencilRef = ShaderStencilRef::Auto;
+    std::optional<bool> carSplit;   // Caps::splitCarItems (a developer's switch, `--dev-car-split on|off`: the A/B); not given, the backend's default (on for Metal, off for Direct3D 12)
     bool debug = false;       // the API's debug layer, whose errors the device throws (kDebugLayerError) at the next submit or wait; the layer is
                               // an optional system feature: Device::debugLayerActive says whether it came on
     bool debugCollect = false;  // with `debug`: the layer's errors are kept for takeDebugMessages like its warnings and not thrown (a tool that lists everything the layer says in one run; no test or shipped run sets it)
@@ -702,6 +712,7 @@ struct DeviceOptions
     std::string adapter;      // a position in Device::adapters() or a part of an adapter's name (case-insensitive); empty: the default one
     uint32_t anisotropy = 1;  // what the anisotropic samplers use (1 to 16)
     double parkedMs = 0.5;    // the retire queue's release budget per 1/60 s (parkedMs); 0: parked objects are kept
+    bool passTimings = false; // the GPU time of every named scope (takeScopeTimes): a backend that needs a timestamp pair a scope to give it (Metal: two small copy encoders a scope, about 3 % of a 1080p frame) times them only when asked; without it each submitted list still reports one scope, "gpu list". Direct3D 12 times scopes whatever this says
     std::string vendorFilesDirectory; // the folder (UTF-8) with a vendor's run-time files (NVIDIA's Streamline and DLSS DLLs), where the host settled them for DLAA; empty: DLSS is not available and no DLL of it is ever loaded
 };
 

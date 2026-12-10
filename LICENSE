@@ -1,5 +1,5 @@
 Kamata is licensed under the GNU General Public License version 3 (the
-additional permission comes first, then the text of the License).
+additional permissions come first, then the text of the License).
 
 ADDITIONAL PERMISSION UNDER GNU GPL VERSION 3 SECTION 7
 
@@ -13,6 +13,23 @@ for a work based on this program need not include the source code of those
 libraries, even though they are not System Libraries. You must obey the GNU
 General Public License in all respects for all of the code other than those
 libraries. This permission does not extend to any other library. You may remove this additional permission
+from your version of the program, or from any covered work, as section 7 of
+the License allows; if you do so, delete this paragraph and the heading above
+it.
+
+ADDITIONAL PERMISSION UNDER GNU GPL VERSION 3 SECTION 7
+
+If you modify this program, or any covered work, by linking or combining it
+with Apple's Metal Shader Converter library (libmetalirconverter.dylib, the
+dynamic library that the Mac version of this program links; it is not part of
+this program, and the Mac release carries Apple's file unmodified inside
+Kamata.app/Contents/Frameworks), the licensors of this program grant you
+additional permission to convey the resulting work, together with that library
+in its unmodified form, and to load that library at run time. Corresponding
+Source for a work based on this program need not include the source code of
+that library, even though it is not a System Library. You must obey the GNU
+General Public License in all respects for all of the code other than that
+library. This permission does not extend to any other library. You may remove this additional permission
 from your version of the program, or from any covered work, as section 7 of
 the License allows; if you do so, delete this paragraph and the heading above
 it.

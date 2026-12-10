@@ -10,6 +10,7 @@ static_assert(kWholeClipEntry == sim::kWholeEntry, "the host and the simulation 
 
 SoundWants soundWantsOf(const sim::SoundData& data) {
   SoundWants wants;
+  wants.reverbModes = data.enabled;   // a run with no sound reads nothing for it
   if (!data.enabled) return wants;
   for (const sim::SoundGroup& group : data.groups) {
     const std::uint32_t bank = group.sample.bank;

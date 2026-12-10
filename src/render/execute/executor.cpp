@@ -237,13 +237,17 @@ struct Executor::Impl {
       s.characterTable = nullptr;
     }
     // (the set's character entry is bound by `record`, each frame, to the table the stream's tick makes)
-    s.set = device.createDescriptorSet(SCENE_FIRST_TEXTURE + static_cast<std::uint32_t>(gpu.textures.size()), "scene");
+    s.set = device.createDescriptorSet(SCENE_TEXTURE_COLOUR(static_cast<std::uint32_t>(gpu.textures.size())), "scene");   // (two entries a texture: its colour and its alpha)
     s.set->setBuffer(SCENE_SLOT_MATERIALS, gpu.materials.get(), gpu.materialCount, kMaterialGpuBytes);
     s.set->setBuffer(SCENE_SLOT_TRANSFORMS, s.transforms.get(), kMaxTransforms, sizeof(ObjectTransform));
     s.set->setBuffer(SCENE_SLOT_LIT, s.constants.get(), kMaxLitConstants, sizeof(LitConstants));
     s.set->setBuffer(SCENE_SLOT_FRAME, s.frame.get(), static_cast<std::uint32_t>(kFrameBytes / 4), 0);
     s.set->setBuffer(SCENE_SLOT_CHARACTER, s.characterTable.get(), std::max(gpu.characterSlots, 1u), sizeof(CharacterVertexGpu));
-    for (std::size_t t = 0; t < gpu.textures.size(); ++t) s.set->set(SCENE_FIRST_TEXTURE + static_cast<std::uint32_t>(t), gpu.textures[t].get());
+    for (std::size_t t = 0; t < gpu.textures.size(); ++t) {
+      const auto id = static_cast<std::uint32_t>(t);
+      s.set->set(SCENE_TEXTURE_COLOUR(id), gpu.textures[t].get());
+      s.set->set(SCENE_TEXTURE_ALPHA(id), gpu.alphaPlanes[t] ? gpu.alphaPlanes[t].get() : gpu.opaqueAlpha.get());
+    }
     return s;
   }
 };
@@ -290,9 +294,21 @@ void Executor::Impl::bakeLighting(const std::shared_ptr<const RtLightingBake>& b
   objectLight = std::make_unique<RtObjectLight>(device, *rt, *bake, kMaxTransforms);   // the objects' light (L3): the lamp grid, the bounce albedo, the probe pass
 }
 
+namespace {
+
+// A scene's pipelines: its materials' steps, the steps of its course's and sky's items (`makeItemSteps`) and, on one that splits car items, its cars' splits (`makeCarSplits`).
+ScenePipelines scenePipelinesOf(rhi::Device& device, const Scene& scene) {
+  ScenePipelines made = makeScenePipelines(device, scene.materials);
+  makeItemSteps(device, scene, made);
+  makeCarSplits(device, scene, made);
+  return made;
+}
+
+}  // namespace
+
 struct StagedScene::Impl {
   Impl(rhi::Device& d, const Scene& scene, std::uint64_t ringBytes, bool keep, std::shared_ptr<rhi::Buffer> reused, const RtOptions& rayTracing, std::shared_ptr<const RtGeometryTable> table)
-      : device(d), upload(d, scene, ringBytes, std::move(reused)), pipelines(makeScenePipelines(d, scene.materials)), keepRing(keep) {
+      : device(d), upload(d, scene, ringBytes, std::move(reused)), pipelines(scenePipelinesOf(d, scene)), keepRing(keep) {
     if (rayTracing.enabled) rtTable = table && rayTracing.carLevels == 1 ? *table : buildRtGeometry(scene, rayTracing.carLevels);
     // The structures are sized and allocated here, on the loader's thread (RT2: the swap on the submit thread then only builds, compacts and makes the units); a scene with nothing to trace, a menu's, has none.
     if (rtTable && !rtTable->structures.empty()) rtPrepared = std::make_unique<RayTraceScene>(RayTraceScene::PrepareOnly{}, d, *rtTable, rtBuffersOf(upload.scene()));
@@ -342,7 +358,7 @@ RetireOnDrop StagedScene::takeRing() {
   return s.ring ? RetireOnDrop(s.device, std::move(s.ring), s.copied) : RetireOnDrop();
 }
 
-Executor::Executor(rhi::Device& device, const Scene& scene, unsigned frameSlots) : impl_(std::make_unique<Impl>(device, render::uploadScene(device, scene), makeScenePipelines(device, scene.materials))) {
+Executor::Executor(rhi::Device& device, const Scene& scene, unsigned frameSlots) : impl_(std::make_unique<Impl>(device, render::uploadScene(device, scene), scenePipelinesOf(device, scene))) {
   for (unsigned i = 0; i < std::max(frameSlots, 1u); ++i) impl_->slots.push_back(impl_->makeSlot());
 }
 
@@ -452,6 +468,10 @@ void Executor::swapIn(GpuScene&& scene, ScenePipelines&& pipelines, std::uint64_
   retire(old.lightFactors);   // (RT lighting, L2a: frames in flight read the course's baked light as a vertex buffer)
   if (old.objectLight) old.objectLight->retire(device, lastUse);   // (RT lighting, L3: the objects' lamp grid and albedo)
   for (const auto& texture : old.gpu.textures) retire(texture);
+  for (const auto& plane : old.gpu.alphaPlanes) {
+    if (plane) retire(plane);
+  }
+  if (old.gpu.opaqueAlpha) retire(old.gpu.opaqueAlpha);
   for (const auto& pipeline : old.pipelines.owned) retire(pipeline);
   for (const FrameSlot& slot : old.slots) retire(slot.set);   // (the slots' buffers go on in the new scene's slots)
   if (old.rt) old.rt->retire(device, lastUse);   // (the new scene has none until it builds its own)
@@ -711,18 +731,21 @@ struct PassRecorder {
       // RT lighting L3: the car-shaded passes (props, scenery objects, car bodies, glass, the environment passes) take the objects' light variant of the steps, the environment passes with the ray-traced reflections the one that has them.
       const std::vector<PassSteps>* steps = reflective ? reflectionSteps : nullptr;
       if (objectSteps != nullptr && usesObjectLight(info)) steps = reflective && objectReflectSteps != nullptr ? objectReflectSteps : objectSteps;
-      recordPass(info.shading, draws, steps, lit);
+      // The sky's and the course's passes draw the scene's items, whose own steps were made (`makeItemSteps`: they count on the picture's alpha being the cleared one, which holds until the course is drawn).
+      const bool items = p == static_cast<std::size_t>(PassKind::Sky) || p == static_cast<std::size_t>(PassKind::Course0) || p == static_cast<std::size_t>(PassKind::Course1);
+      const bool cars = p == static_cast<std::size_t>(PassKind::CarBodies) && steps == nullptr && !pipelines.carSplits.empty();   // (the plain steps' bodies: not the objects' light variant)
+      recordPass(info.shading, draws, steps, lit, items && !pipelines.itemSteps.empty(), cars);
     }
     reflectionScope(false);
     cl.endPass();
   }
 
-  // A shadow is drawn in its own three steps (the volume's front faces, its back faces, the darkening: `ScenePipelines::shadow`), a halo or a glare in its one (`ScenePipelines::overlay`); every other draw as many
+  // A shadow is drawn in its own three steps (the volume's front faces, its back faces, the darkening: `ScenePipelines::shadow`), a halo or a glare in its one (`ScenePipelines::halo`, `glare`); every other draw as many
   // times as its material's state needs (the pixels that pass its alpha test, the ones that fail it).
-  void recordPass(PassShading shading, std::span<const Draw> draws, const std::vector<PassSteps>* materialSteps = nullptr, bool lit = false) {
+  void recordPass(PassShading shading, std::span<const Draw> draws, const std::vector<PassSteps>* materialSteps = nullptr, bool lit = false, bool items = false, bool cars = false) {
     const auto mode = static_cast<std::uint32_t>(shading);
     StepState state;
-    if (materialSteps == nullptr) materialSteps = &pipelines.steps;
+    if (materialSteps == nullptr) materialSteps = worldShading(shading) ? &pipelines.worldSteps : &pipelines.steps;
     for (const Draw& draw : draws) {
       const auto material = static_cast<std::size_t>(draw.material);
       if (lit && draw.mesh != kEffectMesh && (*lightingSteps)[material].count != 0) {   // the baked light's variant (the frame's own geometry has no baked light): the factor of the class times the draw's tint (white for the course)
@@ -733,10 +756,50 @@ struct PassRecorder {
         for (unsigned s = 0; s < steps.count; ++s) recordStep(tinted, mode, steps.step[s], state);
         continue;
       }
-      const PassSteps& steps = shading == PassShading::Shadow ? pipelines.shadow : readsDepthAsTexture(shading) ? pipelines.overlay : (*materialSteps)[material];
+      if (cars && materialSteps == &pipelines.steps) {
+        if (const CarSplit* split = carSplitOf(draw)) {
+          recordSplit(draw, mode, *split, state);
+          continue;
+        }
+      }
+      const PassSteps* own = &(*materialSteps)[material];
+      if (own->count == 0 && materialSteps == &pipelines.worldSteps) own = &pipelines.steps[material];   // a material only a car's pass was expected to draw has no world steps: the general ones draw it, the same picture
+      if (items && materialSteps == &pipelines.worldSteps) own = itemStepsOf(draw, own);
+      const PassSteps& steps = shading == PassShading::Shadow ? pipelines.shadow : readsDepthAsTexture(shading) ? overlayOf(shading) : *own;
       for (unsigned s = 0; s < steps.count; ++s) recordStep(draw, mode, steps.step[s], state);
     }
   }
+
+  // The steps of a draw that is a whole item of a scene mesh with the item's own material, where the item's alpha bounds gave it steps of its own (`makeItemSteps`: the course's and the sky's); `own` otherwise.
+  const PassSteps* itemStepsOf(const Draw& draw, const PassSteps* own) const {
+    if (draw.mesh == kEffectMesh) return own;
+    const auto at = pipelines.itemSteps.find(itemKey(draw.mesh, draw.firstIndex));
+    if (at == pipelines.itemSteps.end() || at->second.indexCount != draw.indexCount || at->second.material != draw.material) return own;
+    const bool shifted = draw.uvShift[0] != 0.0f || draw.uvShift[1] != 0.0f;
+    return shifted && !at->second.anyShift ? own : &at->second.steps;   // (an item's bounds are of its own coordinates unless they were taken over the whole texture: a window glass's redraw)
+  }
+
+  // The split of a draw that is a whole car item with the item's own material, where the device split it (`makeCarSplits`); none otherwise.
+  const CarSplit* carSplitOf(const Draw& draw) const {
+    if (draw.mesh == kEffectMesh || draw.uvShift[0] != 0.0f || draw.uvShift[1] != 0.0f) return nullptr;
+    const auto at = pipelines.carSplits.find(itemKey(draw.mesh, draw.firstIndex));
+    if (at == pipelines.carSplits.end() || at->second.indexCount != draw.indexCount || at->second.material != draw.material) return nullptr;
+    return &at->second;
+  }
+
+  // A split car item (`CarSplit`): the material's steps in their order; in the one that keeps the pixels of alpha one the runs in index order, the solid ones with the split's own step, elsewhere the other runs alone.
+  void recordSplit(const Draw& draw, std::uint32_t mode, const CarSplit& split, StepState& state) {
+    const PassSteps& steps = pipelines.steps[static_cast<std::size_t>(draw.material)];
+    forEachSplitDraw(steps.count, split.oneStep, split.runs, [&](unsigned s, std::size_t run, bool solid) {
+      Draw part = draw;
+      part.firstIndex = split.runs[run].firstIndex;
+      part.indexCount = split.runs[run].indexCount;
+      recordStep(part, mode, solid ? split.solid : steps.step[s], state);
+    });
+  }
+
+  // The step of a halo or a glare.
+  const PassSteps& overlayOf(PassShading shading) const { return shading == PassShading::Halo ? pipelines.halo : pipelines.glare; }
 
   void recordStep(const Draw& draw, std::uint32_t mode, const PassStep& step, StepState& state) {
     if (step.pipeline != state.bound) cl.setPipeline(state.bound = step.pipeline);

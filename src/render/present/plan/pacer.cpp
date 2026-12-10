@@ -134,6 +134,7 @@ PacerStep advancePacer(const Pacing& pacing, const PacerState& state, core::Nano
   next = state;
   timing.display = predictedDisplay;
   timing.frame = state.frame;
+  timing.picturePeriod = pacing.framePeriod;
 
   const core::Nanoseconds elapsed = state.started ? std::max<core::Nanoseconds>(predictedDisplay - state.lastDisplay, 0) : 0;
   timing.dropped = state.started ? countDropped(pacing, elapsed) : 0;

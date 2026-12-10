@@ -80,10 +80,10 @@ struct RaceOptions {
   std::optional<HoldPlan> settingsHold;   // --settings-hold T:N (a developer's switch, settings plan S1): the run is held at tick T (the flow's, as --press counts; --race's own) for N pictures, as the settings menu will hold it (host/run_hold.h)
   std::optional<MenuPlan> settingsMenuAt;   // --settings-menu-at T:N[:PAGE] (a developer's switch, settings plan S3): the settings menu is opened at tick T for N pictures (host/menu_script.h), as Select and Back would; the deterministic run takes it too (its --shot is then the menu's picture)
   std::uint32_t sceneMinWeight = 400;   // --scene-part-weight N (a developer's option, tests): the least weight of a part (`render::kMinWeightPerPart`); a small one cuts a small scene, to check that parts draw the same picture
-  std::optional<unsigned> sceneParts;   // --scene-parts N (K10 deck pacing): at most N command lists for a picture's scene pass (0 or 1: one list); none: the windowed run's race, menu and cinematic recorders take `render::kDefaultSceneParts` and every other recorder, the deterministic run included, one list
-  // The swap chain's maximum frame latency asked for (K10 demo race; the number is `frameLatencyFor` of this and `runningUnderWine`, host/frame_latency_choice.h): auto unless kamata.ini's `[display] frame_latency` (a run
+  std::optional<unsigned> sceneParts;   // --scene-parts N (K10 deck pacing): at most N command lists for a picture's scene pass (0 or 1: one list); none: the windowed run's race, menu, cinematic and demo recorders take `render::kDefaultSceneParts` on Direct3D 12 and one list on Metal (`host::live::defaultSceneParts`), and every other recorder, the deterministic run included, one list
+  // The swap chain's maximum frame latency asked for (K10 demo race; the number is `live::frameLatencyFor` of this, `runningUnderWine` and the built backend, host/live/device_support.h): auto unless kamata.ini's `[display] frame_latency` (a run
   // played by hand) or --frame-latency 1|2 (a developer's override, which wins over the ini) says. 1: CPU and GPU in series (no added input latency); 2: the next picture's CPU work overlaps this one's GPU work, up to one picture more
-  // of input latency; auto: 2 under Wine or Proton (the Steam Deck, owner 2026-11-30), 1 on Windows. The recorders have two frame slots, so no more than 2. Only the windowed run makes a swap chain, so only it reads this.
+  // of input latency; auto: 2 under Wine or Proton (the Steam Deck, owner 2026-11-30) and on the Mac (Metal), 1 on Windows. The recorders have two frame slots, so no more than 2. Only the windowed run makes a swap chain, so only it reads this.
   FrameLatencyRequest frameLatency;
   std::uint32_t displayLatency = 2;  // --latency: refresh periods the compositor holds a picture after the next refresh (2 measured on the RTX, windowed flip model)
   bool fastForward = false;      // --fast-forward (a developer's option of the windowed run): a tick a picture as fast as the machine goes, no display sync, silent; the run is much faster than real time
@@ -102,10 +102,13 @@ struct RaceOptions {
   // K9's graphics options (kamata.ini [graphics]): always off / Taa in a run nobody plays unless the switch is given (`applyPlayerSettings` never fills them there).
   bool rayShadows = false;                  // --ray-shadows / --no-ray-shadows
   bool rayReflections = false;              // --ray-reflections / --no-ray-reflections
+  bool textureFiltering = false;            // --texture-filtering on|off: the world's textures at 16x anisotropic filtering (kamata.ini texture_filtering); off in a run nobody plays unless the switch says on
+  bool textureCompression = false;          // --texture-compression on|off: the scene's textures held as BC7 with an exact alpha (render/texture_codec); off in a run nobody plays unless the switch says on
   render::Lighting lighting = render::Lighting::Game;   // --rt-lighting / --no-rt-lighting (RT piece S; kamata.ini lighting): rt implies the ray-traced shadows, `render::rtOptionsOf`
   bool rtDebugMaterials = false;            // --rt-debug materials (RT M4, a developer's switch of --shot: the picture is the ray tracer's material-class view; it turns --ray-shadows on)
   render::AntiAliasing antiAliasing = render::AntiAliasing::Taa;   // --anti-aliasing taa|dlaa|fsr: a run played by hand only
   bool devAntiAliasing = false;             // --dev-anti-aliasing (a developer's switch, K9 V5): lets --anti-aliasing take effect in a --deterministic run and a --shot, whose pictures and hashes are then not the replay's (the own TAA's are the pins)
+  std::optional<bool> devCarSplit;          // --dev-car-split on|off (a developer's switch, K13 round 9; the A/B): the car bodies' runs of triangles whose alpha is one everywhere drawn solid (`rhi::DeviceOptions::carSplit`); not given, the backend's default (on for Metal, off for Direct3D 12)
   StencilRefChoice devStencilRef = StencilRefChoice::Auto;   // --dev-stencil-ref auto|off|on (a developer's switch, K10 draw steps): whether the scene's band pairs are one step with the stencil reference written by the pixel shader. auto: when the adapter says it may; off: never (the A/B of the Deck run); on: whatever the adapter says (a test of the fallback when the driver refuses the pipeline)
   ViewChoices view;                         // --draw-distance N: what the picture shows beyond the game's (host/view_choices.h); the simulation and its hashes are the game's whatever they say
   // The game's menus in the window (K8 H0, a developer's switch: the menus are not complete, so a run without `--menus` is exactly what it was):
@@ -123,6 +126,8 @@ struct RaceOptions {
   std::vector<ScriptedPress> raceScript;     // --race-press BUTTON@TICK (repeatable): the player's controls in the race of --shot-race, by race tick (K8 H3: the press that pauses it); with it the race runs through the player's race screen.
   std::string save;              // --save <file>: the career the menus show, a slot-0 entry of Kamata's career file (kamatatool save-presets makes three); empty: a fresh record
   std::string record;            // --record <file>: the windowed run writes the pad samples its ticks consumed as a replay (docs/formats/REPLAY.md) when it ends
+  std::string recordFlow;        // --record-flow <file> (ours): the flow run played by hand writes the controls of every flow tick, with what a replay needs, when it ends (host/flow_track.h, docs/formats/FLOW_TRACK.md)
+  std::string playFlow;          // --play-flow <file> (ours, a hidden flow): the flow is fed a recorded run's controls instead of --press, and ends at the last of them
   // A developer's option (V8, register D2013), by the command line alone (never kamata.ini): F9 in a race the player plays ends it as a win, in first place, and everything after goes the way a win goes (host/race_stage.h).
   // The race it was used in is not recorded (no last_race.krpl, no --record file). A run with no window and the deterministic run refuse it: nobody presses a key there.
   bool devWinKey = false;        // --dev-win-key
@@ -149,6 +154,9 @@ struct RaceOptions {
   // Whether the pad samples a recording holds reproduce the race: false for a race that needs something else to run (the camera cycle, the autopilot). The one rule `checkDebugOptions` and the recordings' plan read.
   bool padsReproduceRace() const { return !debugCameraCycle && !autodrive; }
   bool playedByHand() const { return !headless && !deterministic && !hidden && expect.empty(); }
+  // Whether a load that is late holds the run (the wait's black tick, the menus' entry, the garage's car gate): a run played by hand does, so that no picture stalls, but a held tick is a tick more than a run that waits has, and the
+  // flow's random seeds are made from the tick. A run that is recorded (--record-flow) therefore waits as a hidden run does: its ticks are the ticks of the replay, and a late load is a hitch in the picture instead.
+  bool holdsLateLoads() const { return playedByHand() && recordFlow.empty(); }
   // Whether DLAA or FSR may draw this run: the one rule (the parse's refusal and the settings' carry read it). A run played by hand (not a fast-forward, which nobody plays); a developer's --dev-anti-aliasing also
   // lets a run with a device that nobody plays (--deterministic, --shot, --hidden, --expect) draw with it, its pictures then not the replay's. Every other run is drawn with the own TAA.
   bool vendorAntiAliasingAllowed() const { return !fastForward && (playedByHand() || (devAntiAliasing && !headless)); }
@@ -164,9 +172,13 @@ struct RaceOptions {
 // `args` are the arguments after the program's name; without `--race` the options are the flow's. Fails, naming the argument, for one it does not know, a value it lacks or cannot read.
 core::Outcome<RaceOptions> parseRaceOptions(std::span<const std::string_view> args);
 
+// A developer's switch `name on|off` at `args[i]` (the window's and kamatatool's): true when `args[i]` is `name`; then `refused` says whether its value is missing or another word, and otherwise `value`
+// is set and `i` left on the value.
+bool readOnOff(std::span<const std::string_view> args, std::size_t& i, std::string_view name, bool& value, bool& refused);
+
 // Which of the options the player's settings also hold (kamata.ini) the command line gave: those keep the command line's value over the ini's (host/apply_settings.h, the portable launch).
 struct GivenOnCommandLine {
-  bool threads = false, size = false, fullScreen = false, rate = false, vrr = false, adapter = false, sound = false, rumble = false, padLayout = false, extraChaseCamera = false, drawDistance = false, rayShadows = false, rayReflections = false, lighting = false, antiAliasing = false, frameLatency = false, temporal = false;   // size: --size or --resize-at; temporal: --taa or --no-taa
+  bool threads = false, size = false, fullScreen = false, rate = false, vrr = false, adapter = false, sound = false, rumble = false, padLayout = false, extraChaseCamera = false, drawDistance = false, rayShadows = false, rayReflections = false, textureFiltering = false, textureCompression = false, lighting = false, antiAliasing = false, frameLatency = false, temporal = false;   // size: --size or --resize-at; temporal: --taa or --no-taa
 };
 
 // The options and what the command line gave of them.

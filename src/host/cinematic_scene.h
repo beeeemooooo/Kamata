@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "assets/cinematic_textures.h"
@@ -31,7 +32,10 @@ struct CinematicLoad;
 class CinematicScene {
  public:
   // Reads the city (entry 896: the models, the skies and the texture chain), lifts them on `threads` threads and prepares the scene for pictures of `settings' size; the cinematic's 2D pictures are `loaded`'s. Fails, saying which part.
-  static core::Outcome<std::unique_ptr<CinematicScene>> load(assets::GameFiles& game, const CinematicLoad& loaded, const render::Settings& settings, unsigned threads);
+  // `compression`: the device's BC7 support and the store, for `settings.textureCompression` (the scene's last step, `FrameBuilder::compressTextures`); none: not here (a caller whose device is made after
+  // the load compresses then, or nothing does).
+  static core::Outcome<std::unique_ptr<CinematicScene>> load(assets::GameFiles& game, const CinematicLoad& loaded, const render::Settings& settings, unsigned threads,
+                                                             const std::optional<TextureCompressionLoad>& compression);
 
   // The command stream of `frame`'s picture, or null for a tick with no 3D scene (a pre-roll tick, a card, the set-up: the caller draws black, or the bars alone). Valid until the next call. A new screen entry (the frame's
   // tick going back) and each shot start a cut, so no history crosses them. `fill` enlarges the letterboxed picture, the 3D and its 2D layers alike (render/frontend/screen_fill.h; none: the game's picture).

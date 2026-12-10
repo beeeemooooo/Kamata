@@ -27,6 +27,10 @@ class MenuRecorder {
   // Throws rhi::Error for an index or size that does not fit or a device failure.
   void replaceSheet(std::size_t index, const assets::HudSheet& sheet);
 
+  // The output-sized pictures go: the HUD target, the layer's pictures, the course card trail's and the silhouette's (memory audit 2026-12-10, C: a race holds none of the menus' pictures). Waits for the menus
+  // still in flight first. The next draw makes what it needs again; the trail begins black, as after its `reset`. The sheets stay.
+  void releasePictures();
+
   // Draws `layer` (built for `output`'s aspect) over `output` (RGBA8), cleared to black first when `clearFirst`, and gives `output` `finalUse`. Returns the fence value the GPU reaches after it. Fails, with nothing drawn, for a layer the
   // HUD pass refuses.
   core::Outcome<std::uint64_t> draw(const Layer2d& layer, bool clearFirst, rhi::Texture& output, std::uint32_t finalUse);

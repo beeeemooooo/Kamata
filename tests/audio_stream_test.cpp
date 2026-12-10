@@ -18,6 +18,7 @@
 #include "check.h"
 #include "core/hash.h"
 #include "core/status.h"
+#include "reverb_fixture.h"
 
 using namespace kamata;
 using namespace kamata::audio;
@@ -195,6 +196,30 @@ void theLevelsAndThePairsAndAClip() {
   CHECK(same);
 }
 
+// Kamata#23: a playing four-channel stream switched to its second pair (the status report's car loop to its engine loop). What the slot had already pulled plays out on the first pair; the runs pulled after
+// the switch are the second pair's, at the same place in the stream (the music goes on, it does not restart). A pair the stream has not, on a playing slot, is counted; an idle slot ignores it.
+void aPlayingStreamSwitchesItsPair() {
+  TestStreams streams;
+  streams.add(2, 4, 3);
+  streams.add(7, 2, 1);
+  const assets::StreamPcm four = streams.whole(2);
+  NoSamples samples;
+  Mixer mixer(samples, &streams, MixerOutput::Flat);
+  constexpr std::uint32_t kRun = assets::kStreamBlocksPerRun * assets::kSampleBlockFrames;   // 448 frames: one pull
+  const Channels before = play(mixer, {startStream(2, 4)}, 100, 100);
+  const Channels after = play(mixer, {SetStreamPair{0, 1}}, 3 * kRun - 100, 50);
+  CHECK(mixer.ignored().badStream == 0);
+  bool firstPair = true, secondPair = true;
+  for (std::uint32_t f = 0; f < 100; ++f) firstPair = firstPair && before.left[f] == four.frames[0][f] && before.right[f] == four.frames[1][f];
+  for (std::uint32_t f = 100; f < kRun; ++f) firstPair = firstPair && after.left[f - 100] == four.frames[0][f] && after.right[f - 100] == four.frames[1][f];   // pulled before the switch
+  for (std::uint32_t f = 2 * kRun; f < 3 * kRun; ++f) secondPair = secondPair && after.left[f - 100] == four.frames[2][f] && after.right[f - 100] == four.frames[3][f];   // pulled after it
+  CHECK(firstPair);
+  CHECK(secondPair);
+  Mixer two(samples, &streams, MixerOutput::Flat);
+  play(two, {startStream(7, 2), SetStreamPair{0, 1}, SetStreamPair{1, 1}}, 10, 10);   // a two-channel stream has no second pair; slot 1 plays nothing
+  CHECK(two.ignored().badStream == 1);
+}
+
 void badCommandsAreCounted() {
   TestStreams streams;
   streams.add(7, 2, 1);
@@ -228,13 +253,14 @@ void aStartReplacesAndAReverbSendIsHeard() {
   CHECK(mixer.streamStates()[0].blocks == 0);  // it began again
 
   // A stream's send goes to the second half's reverb; after the stream ends the tail goes on.
-  Mixer wet(samples, &streams, MixerOutput::Flat);
+  const assets::ReverbModes modes = test::echoModes();   // the second half's echo (mode 3) is 1,000 frames and a little more
+  Mixer wet(samples, &streams, MixerOutput::Flat, &modes);
   StartStream sending = startStream(7, 2);
   sending.reverbSend = true;
   const std::uint32_t length = static_cast<std::uint32_t>(streams.whole(7).frames[0].size());
-  const Channels out = play(wet, {sending, SetReverb{2, kFullLevel, kFullLevel, 1}}, length + 3000, 800);
+  const Channels out = play(wet, {sending, SetReverb{3, 0x7FFF, 0x7FFF, 1}}, length + 3000, 800);
   bool tail = false;
-  for (std::size_t f = length + 1500; f < out.left.size(); ++f) tail = tail || out.left[f] != 0;
+  for (std::size_t f = length + 100; f < out.left.size(); ++f) tail = tail || out.left[f] != 0;
   CHECK(tail);
 }
 
@@ -387,7 +413,7 @@ void aFailedStartDoesNotMarkTheReverbUsed() {
   Mixer mixer(samples, &streams, MixerOutput::Flat);
   StartStream missing = startStream(8, 2);
   missing.reverbSend = true;
-  const Channels out = play(mixer, {missing, SetReverb{3, 0, 0, 1}}, 800, 800);
+  const Channels out = play(mixer, {missing, SetReverb{std::nullopt, 0, 0, 1}}, 800, 800);
   for (const std::int32_t v : out.left) CHECK(v == 0);
   CHECK(mixer.ignored().missingStream == 1);
 }
@@ -430,6 +456,7 @@ int main() {
   theStreamPitchConsumesAboutNineTenths();
   aStopSilencesTheSlot();
   theLevelsAndThePairsAndAClip();
+  aPlayingStreamSwitchesItsPair();
   badCommandsAreCounted();
   aStartReplacesAndAReverbSendIsHeard();
   aFeedThatFailsEndsItsSlotAndIsCounted();

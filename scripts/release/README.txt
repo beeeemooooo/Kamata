@@ -34,7 +34,9 @@ Settings worth knowing (kamata.ini; every key has its own comment there)
 - [display] fullscreen_resolution = 1920x1080   switches the display to that resolution while the game is full screen (desktop, the default, switches nothing).
 - [display] adapter = Intel   picks a graphics card by name or number; empty, the default, takes the best card that can run Kamata.
 - [graphics] lighting = rt   the experimental ray-traced look: the course lit by the sun, the sky and every street lamp (needs a card with ray queries).
-- [graphics] ray_shadows and ray_reflections = on   the experimental ray-traced sun shadows and reflections.
+- [graphics] texture_filtering = off   turns off the 16x anisotropic filtering of the course's, sky's and cars' textures (on by default: sharper at a distance and along the road; also on the settings menu's Graphics page).
+- [graphics] texture_compression = off   keeps the textures uncompressed on the graphics card (on by default: about half the video memory; each load is up to a second longer, while the graphics card compresses them; also on the settings menu's Graphics page).
+- [graphics] ray_shadows and ray_reflections = on  the experimental ray-traced sun shadows and reflections.
 - [display] extra_chase_camera = true   adds a farther chase camera to the view button: from the car, chase, far chase (also on the settings menu's Display page).
 
 More
@@ -45,6 +47,6 @@ More
 - Licences of the libraries inside Kamata: THIRD_PARTY_NOTICES.txt.
 
 Licence and source
-Kamata is free software under the GNU General Public License version 3 (LICENSE in this folder), with one additional permission under its section 7: Kamata may load NVIDIA's Streamline and DLSS libraries, which you download on your own choice and which are never part of this download. You may use, study, change and share it under those terms.
+Kamata is free software under the GNU General Public License version 3 (LICENSE in this folder), with an additional permission under its section 7 (LICENSE also holds one for the Mac version's Apple library): Kamata may load NVIDIA's Streamline and DLSS libraries, which you download on your own choice and which are never part of this download. You may use, study, change and share it under those terms.
 Source code: {source_line}
 The same source is in the file Kamata-{version}-source.zip, published with this download: it is exactly what this kamata.exe was built from (BUILDING.md in it says how to build).

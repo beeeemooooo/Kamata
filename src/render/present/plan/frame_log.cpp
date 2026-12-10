@@ -28,10 +28,11 @@ constexpr std::size_t kVramColumn = kColumnsV1 + kGpuOnlyPassCount;      // vers
 constexpr std::size_t kSpanColumn = kVramColumn + 1;                      // version 3 adds the GPU span of the frame's list
 constexpr std::size_t kEndColumn = kSpanColumn + 1;                       // version 4 adds the time from the picture's start to the GPU's end of it
 constexpr std::size_t kPostColumn = kEndColumn + 1;                       // version 5 adds the GPU time of the post passes
-constexpr std::size_t kColumnCount = kPostColumn + 1;                     // the most any version has
+constexpr std::size_t kPeriodColumn = kPostColumn + 1;                    // version 6 adds the pacing's picture period
+constexpr std::size_t kColumnCount = kPeriodColumn + 1;                   // the most any version has
 
 std::size_t columnsOf(unsigned version) {
-  return version >= 5 ? kColumnCount : version >= 4 ? kEndColumn + 1 : version >= 3 ? kSpanColumn + 1 : version >= 2 ? kVramColumn + 1 : kColumnsV1;
+  return version >= 6 ? kColumnCount : version >= 5 ? kPostColumn + 1 : version >= 4 ? kEndColumn + 1 : version >= 3 ? kSpanColumn + 1 : version >= 2 ? kVramColumn + 1 : kColumnsV1;
 }
 
 // The text of column `index` (a pass column is named from the pass).
@@ -41,6 +42,7 @@ std::string columnName(std::size_t index) {
   if (index == kSpanColumn) return "gpu_frame_span_ns";
   if (index == kEndColumn) return "gpu_end_from_start_ns";
   if (index == kPostColumn) return std::string("gpu_") + kPostPassName + "_ns";
+  if (index == kPeriodColumn) return "picture_period_ns";
   if (index >= kColumnsV1) return std::string("gpu_") + kGpuOnlyNames[index - kColumnsV1] + "_ns";
   const std::size_t pass = index - kFixedCount;
   return pass < kLoggedPassCount ? std::string("cpu_") + kPassNames[pass] + "_ns" : std::string("gpu_") + kPassNames[pass - kLoggedPassCount] + "_ns";
@@ -103,6 +105,7 @@ std::string readRow(const std::array<std::string_view, kColumnCount>& c, std::si
   r.gpuFrameSpanNs = numbers[kSpanColumn];
   r.gpuEndFromStartNs = numbers[kEndColumn];
   r.gpuPostNs = numbers[kPostColumn];
+  r.picturePeriodNs = numbers[kPeriodColumn];
   return {};
 }
 
@@ -119,6 +122,7 @@ std::string frameLogHeader(unsigned version) {
 }
 
 unsigned frameLogVersionOf(std::string_view header) {
+  if (header == frameLogHeader(6)) return 6;
   if (header == frameLogHeader(5)) return 5;
   if (header == frameLogHeader(4)) return 4;
   if (header == frameLogHeader(3)) return 3;
@@ -151,6 +155,7 @@ std::string formatFrameLogRow(const FrameLogRecord& r, unsigned version) {
   if (version >= 3) add(std::to_string(r.gpuFrameSpanNs));
   if (version >= 4) add(std::to_string(r.gpuEndFromStartNs));
   if (version >= 5) add(std::to_string(r.gpuPostNs));
+  if (version >= 6) add(std::to_string(r.picturePeriodNs));
   return row;
 }
 

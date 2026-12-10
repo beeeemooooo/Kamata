@@ -3,6 +3,7 @@
 #include <utility>
 #include <vector>
 
+#include "host/sound_start_reverb.h"
 
 namespace kamata::host {
 
@@ -21,11 +22,17 @@ struct CommandCounter {
   void operator()(const audio::StartStream&) const { ++counts.startStream; }
   void operator()(const audio::StopStream&) const { ++counts.stopStream; }
   void operator()(const audio::SetStreamLevel&) const { ++counts.streamLevel; }
+  void operator()(const audio::SetStreamPair&) const { ++counts.streamPair; }
 };
 
 }  // namespace
 
-AudioEngine::AudioEngine(SoundAssets assets) : assets_(std::move(assets)), mixer_(assets_.banks, &assets_.streams, audio::MixerOutput::Game) {}
+AudioEngine::AudioEngine(SoundAssets assets)
+    : assets_(std::move(assets)), mixer_(assets_.banks, &assets_.streams, audio::MixerOutput::Game, assets_.reverbModes.empty() ? nullptr : &assets_.reverbModes) {
+  // The sound starts as the game's does (0x295AF8, host/sound_start_reverb.h): every half in its mode, before any command; no block, no tick and no count. Assets with no driver tables (a
+  // test's made-up assets, or a load that did not ask for them) have no reverb to start: the mixer then reports any depth it is given (`Ignored::unknownMode`, in the run's summary).
+  if (!assets_.reverbModes.empty()) mixer_.apply(soundStartReverb());
+}
 
 std::span<const std::int16_t> AudioEngine::renderTick(std::span<const audio::Command> commands) {
   for (const audio::Command& command : commands) std::visit(CommandCounter{counts_}, command);
@@ -53,7 +60,7 @@ void AudioEngine::silence() {
 
 IgnoredCommands AudioEngine::ignored() const {
   const audio::Mixer::Ignored i = mixer_.ignored();
-  return {i.badVoice, i.missingSample, i.badHalf, i.unknownPreset, i.badStream, i.missingStream, i.streamFailed};
+  return {i.badVoice, i.missingSample, i.badHalf, i.unknownMode, i.badStream, i.missingStream, i.streamFailed};
 }
 
 }  // namespace kamata::host

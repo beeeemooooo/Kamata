@@ -16,14 +16,14 @@ namespace kamata::host {
 
 // What the mixer did nothing with, by cause (plain numbers: the mixer's own struct stays inside the engine).
 struct IgnoredCommands {
-  std::uint64_t badVoice = 0, missingSample = 0, badHalf = 0, unknownPreset = 0, badStream = 0, missingStream = 0, streamFailed = 0;
-  std::uint64_t total() const { return badVoice + missingSample + badHalf + unknownPreset + badStream + missingStream + streamFailed; }
+  std::uint64_t badVoice = 0, missingSample = 0, badHalf = 0, unknownMode = 0, badStream = 0, missingStream = 0, streamFailed = 0;
+  std::uint64_t total() const { return badVoice + missingSample + badHalf + unknownMode + badStream + missingStream + streamFailed; }
 };
 
 // What the engine was given and what it made of it, for the summary line of a run (plain numbers): the commands by kind, the most voices that sounded together in a block, and the blocks in which
 // a stream slot played.
 struct EngineCounts {
-  std::uint64_t startVoice = 0, changeVoice = 0, releaseVoice = 0, stopVoice = 0, master = 0, voiceReverb = 0, reverb = 0, startStream = 0, stopStream = 0, streamLevel = 0;
+  std::uint64_t startVoice = 0, changeVoice = 0, releaseVoice = 0, stopVoice = 0, master = 0, voiceReverb = 0, reverb = 0, startStream = 0, stopStream = 0, streamLevel = 0, streamPair = 0;
   std::uint32_t mostVoices = 0;
   std::uint64_t blocksWithStream = 0;
 };

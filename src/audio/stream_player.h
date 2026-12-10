@@ -40,6 +40,8 @@ class StreamPlayer {
   bool stop(std::uint32_t slot);
   // False for a slot past the last; a slot that is not playing ignores the levels.
   bool setLevel(std::uint32_t slot, std::int16_t left, std::int16_t right);
+  // `SetStreamPair`: false for a slot past the last, or a playing slot whose stream has no such pair (a clip, a two-channel stream); a slot that is not playing ignores it.
+  bool setPair(std::uint32_t slot, std::uint32_t pair);
 
   // Adds the next `frames` frames of every playing slot to the target's dry bus, and those of the slots that send to its send too.
   void mix(std::uint32_t frames, const MixTarget& target);

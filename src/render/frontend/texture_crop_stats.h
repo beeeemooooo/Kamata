@@ -8,8 +8,16 @@
 
 namespace kamata::render {
 
+// What the plan is made for. `wholeRepeatAxes` (the player's texture filtering is on): a texture with a repeating axis is kept whole. The anisotropic read of such a texture takes up to 16 taps along its long axis at the level the
+// gradient asks for, over a chain extended to one texel (`extendTextureMips`), and the rectangle's border is a few texels of the authored chain's last level: at the rectangle's edge the taps and the added coarse levels would clamp to the rectangle's edge
+// where a repeating surface goes on with the texture's own next texels, a seam inside a tile. A clamped axis has no such seam (the clamp is the game's: the picture's edge), so only the repeating axes give up their crop (the other choice, cutting with the
+// full chain's level count, aligns every rectangle to the whole texture: no crop at all, about a gigabyte more a race).
+struct CropOptions {
+  bool wholeRepeatAxes = false;
+};
+
 // Why a texture is kept whole.
-enum class KeptWhole : std::uint8_t { Unsampled, OtherSampler, ShiftedCoordinates, RegionRepeat, RepeatPastEdge, NotPowerOfTwo, NoSmaller, Count };
+enum class KeptWhole : std::uint8_t { Unsampled, OtherSampler, ShiftedCoordinates, RegionRepeat, RepeatPastEdge, NotPowerOfTwo, NoSmaller, FilteredRepeat, Count };
 const char* keptWholeName(KeptWhole why);
 
 inline constexpr std::size_t kKeptWholeReasons = static_cast<std::size_t>(KeptWhole::Count);

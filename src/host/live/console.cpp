@@ -75,12 +75,6 @@ bool reopenShared(const std::wstring& file, FILE* stream) {
 
 }  // namespace
 
-std::string previousLogPath(const std::string& logPath) {
-  constexpr std::string_view kLog = ".log";
-  if (logPath.size() >= kLog.size() && logPath.compare(logPath.size() - kLog.size(), kLog.size(), kLog) == 0) return logPath.substr(0, logPath.size() - kLog.size()) + ".prev.log";
-  return logPath + ".prev";
-}
-
 ConsoleKind openConsole(const std::function<std::string()>& logPath, std::string& opened) {
   opened.clear();
 #ifdef _WIN32
@@ -171,7 +165,7 @@ void reportFailure(ConsoleKind kind, int exitCode, const std::string& logPath) {
   showLogTail(logPath, L"Kamata stopped");
 }
 
-void reportCrashes(ConsoleKind kind, const std::string& logPath, bool showDialog) {
+void reportCrashes(ConsoleKind kind, const std::string& logPath, bool showDialog, const std::string&) {
   if (kind != ConsoleKind::LogFile && kind != ConsoleKind::Attached) return;   // played by hand: no terminal (the log file) or one it was started from; pipes and files are tests and tools
   crashLog = logPath;
   crashDialog = showDialog && kind == ConsoleKind::LogFile;   // a terminal shows the crash itself

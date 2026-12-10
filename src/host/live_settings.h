@@ -11,6 +11,7 @@
 
 #include "core/status.h"
 #include "host/full_screen_mode.h"
+#include "host/graphics_choice.h"
 #include "host/pad_layout.h"
 #include "host/rate_choice.h"
 
@@ -41,6 +42,10 @@ class LiveSettings {
   // The extra chase camera (kamata.ini `[display] extra_chase_camera`, ours): the races the run loads from now on start with it or without it (`RaceStart::extraChaseCamera`); the race in place keeps what it started with. Refused
   // in a run that loads no races of the player's (the loop's own race).
   virtual core::Status setExtraChaseCamera(bool on) = 0;
+
+  // A graphics choice of the races (`GraphicsChoice`): the races the run loads from now on are made with it (the scene's load decides it: mip levels, ray tracing with its fallback where the device has no ray queries); the race in place keeps
+  // what it was loaded with. Refused in a run that loads no races of the player's (the loop's own race).
+  virtual core::Status setGraphicsChoice(GraphicsChoice which, bool on) = 0;
 };
 
 }  // namespace kamata::host

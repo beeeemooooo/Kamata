@@ -36,7 +36,7 @@ set(_sanitized_flag -DSANITIZED=$<BOOL:${KAMATA_SANITIZE}>)
 # probe: removed by the test review of 2026-11-24.)
 add_library(kamata_sim_avx2 STATIC ${CMAKE_CURRENT_SOURCE_DIR}/fp_probe.cpp)
 target_include_directories(kamata_sim_avx2 PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_compile_options(kamata_sim_avx2 PRIVATE /arch:AVX2)
+target_compile_options(kamata_sim_avx2 PRIVATE ${KAMATA_FMA_PROBE_FLAGS})
 kamata_sim_target(kamata_sim_avx2)
 kamata_warnings(kamata_sim_avx2)
 kamata_sanitize(kamata_sim_avx2)
@@ -140,6 +140,10 @@ kamata_add_test(assets_sound_sample_unit kamata_assets_sound_sample_tests SOURCE
 kamata_add_test(assets_sound_bank_unit kamata_assets_sound_bank_tests SOURCES assets_sound_bank_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_sound_stream_unit kamata_assets_sound_stream_tests SOURCES assets_sound_stream_test.cpp LIBS kamata_core kamata_assets)
 kamata_add_test(assets_dj_package_unit kamata_assets_dj_package_tests SOURCES assets_dj_package_test.cpp LIBS kamata_core kamata_assets)   # the music player's DJ package head
+# The sound driver's reverb tables (RSPU2DRV.IRX): over made-up bytes, and over the disc (modes 2 and 3 as the game sets them; skipped, exit 77, without KAMATA_DISC_FOLDER).
+kamata_add_test(assets_reverb_modes_unit kamata_assets_reverb_modes_tests SOURCES assets_reverb_modes_test.cpp LIBS kamata_core kamata_assets)
+kamata_add_test(host_sound_reverb_modes_disc kamata_host_sound_reverb_modes_disc_tests SOURCES host_sound_reverb_modes_disc_test.cpp LIBS kamata_core kamata_assets kamata_host_sound)
+set_tests_properties(host_sound_reverb_modes_disc PROPERTIES SKIP_RETURN_CODE 77 LABELS disc)
 kamata_add_test(assets_sound_engine_table_unit kamata_assets_sound_engine_table_tests SOURCES assets_sound_engine_table_test.cpp LIBS kamata_core kamata_assets)
 # The mixer (src/audio): pitch, loop, one-shot end, envelope lengths, levels, the voice read-back and the output hash, over made-up samples (K4 M1).
 kamata_add_test(audio_mixer_unit kamata_audio_mixer_tests SOURCES audio_mixer_test.cpp LIBS kamata_core kamata_assets kamata_audio)
@@ -168,6 +172,7 @@ kamata_add_test(ui_logo_unit kamata_ui_logo_tests SOURCES ui_logo_test.cpp LIBS 
 kamata_add_test(ui_title_unit kamata_ui_title_tests SOURCES ui_title_test.cpp LIBS kamata_core kamata_view kamata_ui_title)
 # K8 contract K2: the menus' frame of primitive calls as plain data (equality, hash, order).
 kamata_add_test(view_menu_calls_unit kamata_view_menu_calls_tests SOURCES view_menu_calls_test.cpp LIBS kamata_core kamata_view)
+kamata_add_test(host_race_load_hooks_unit kamata_host_race_load_hooks_tests SOURCES host_race_load_hooks_test.cpp LIBS kamata_host_race)
 kamata_add_test(host_menu_scene_facts_unit kamata_host_menu_scene_facts_tests SOURCES host_menu_scene_facts_test.cpp LIBS kamata_host_race)
 # K8 menus V5: the options menu's deferred picture files count as resident only while a sending page runs (host/menu_layers.h residentFiles, sendsDeferred).
 kamata_add_test(host_menu_residency_unit kamata_host_menu_residency_tests SOURCES host_menu_residency_test.cpp LIBS kamata_host_race)
@@ -352,6 +357,7 @@ set_tests_properties(host_race_stage_tail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT
 # The output policies (K10 B6; D2001, D80): the display-change watch and the presenter set-up a new display gets, the window-size policy and the scheduled resize; no window, no device.
 # The one atomic write of every file the game writes (K10 S1, D1244): flushed before the rename, and a write killed at any step leaves the old file or the new one whole.
 kamata_add_test(host_file_bytes_unit kamata_host_file_bytes_tests SOURCES host_file_bytes_test.cpp LIBS kamata_host_files kamata_core)
+kamata_add_test(host_lock_file_unit kamata_host_lock_file_tests SOURCES host_lock_file_test.cpp LIBS kamata_host_files kamata_core)
 kamata_add_test(host_output_unit kamata_host_output_tests SOURCES host_output_test.cpp LIBS kamata_core kamata_host_race)
 # The portable launch with no disc (docs/status/k8/portable-launch.md): kamata.ini (parsed, its schema, the file made, left alone or set aside), the command line over it, the data root and the career
 # copied in once, the dropped CHD; and the first start's disc: a made-up disc unpacked and checked, and every decision over a fake UI.
@@ -372,6 +378,8 @@ kamata_add_test(host_disc_setup_unit kamata_host_disc_setup_tests SOURCES host_d
 # The host's input layer with no disc: the controls as the game's pad sample (digital and analog), decoded by the game's own head over its own setup record, the motors a pad record asks for, and
 # the setup record's two directions (K5-B).
 kamata_add_test(host_controls_unit kamata_host_controls_tests SOURCES host_controls_test.cpp LIBS kamata_core kamata_sim kamata_host_replay kamata_host_race)
+# The flow's recorded controls (--record-flow, --play-flow): the changes-only writer, the lookup by tick and the file's round trip and refusals.
+kamata_add_test(host_flow_track_unit kamata_host_flow_track_tests SOURCES host_flow_track_test.cpp LIBS kamata_core kamata_host_race)
 # The mode machine (D489) over fake screens, and the stand-in screens: no disc, no window.
 kamata_add_test(flow_unit kamata_flow_tests SOURCES flow_test.cpp LIBS kamata_core kamata_flow)
 kamata_add_test(host_title_flow kamata_host_title_flow_tests SOURCES host_title_flow_test.cpp LIBS kamata_core kamata_flow kamata_ui_title kamata_view kamata_host_title)
@@ -443,6 +451,18 @@ kamata_add_test(host_demo_cycle kamata_host_demo_cycle_tests SOURCES host_demo_c
 set_tests_properties(host_demo_cycle PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS disc PROCESSORS 8)
 kamata_add_test(host_attract_timeline kamata_host_attract_timeline_tests SOURCES host_attract_timeline_test.cpp LIBS kamata_host_race)
 set_tests_properties(host_attract_timeline PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS disc)
+# Where the windowed program is not built (macOS until K13 phase 3), the headless hash tests run on a test-only driver of the same command (tests/headless_race_main.cpp): the
+# two-player split's replay, facts and stream hashes recorded on Windows (K6 H1a) are then checked on this platform too. The `kamata` block below registers the same test on it.
+if(NOT TARGET kamata)
+  add_executable(kamata_headless_race headless_race_main.cpp)
+  target_link_libraries(kamata_headless_race PRIVATE kamata_host_race)
+  kamata_large_stack(kamata_headless_race)
+  kamata_sim_target(kamata_headless_race)
+  kamata_warnings(kamata_headless_race)
+  kamata_sanitize(kamata_headless_race)
+  add_test(NAME host_split_hash COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata_headless_race> -DREPLAY=2f5a47530fcdeb82 -DFACTS=bd153c50cfcc710c -DSTREAM=adbc02d7ba85daad -P ${CMAKE_CURRENT_SOURCE_DIR}/host_split_hash.cmake)
+  set_tests_properties(host_split_hash PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS disc PROCESSORS 8)
+endif()
 if(TARGET kamata)
   # `kamata --race`'s five refusals (no disc, no replay file, a file that is not a replay, a disc not found, an unknown option), one process of the tool each, in one test (tests/host_race_refusals.cmake).
   add_test(NAME host_race_no_disc COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DNOT_A_REPLAY=${CMAKE_SOURCE_DIR}/CMakeLists.txt -P ${CMAKE_CURRENT_SOURCE_DIR}/host_race_refusals.cmake)
@@ -452,8 +472,10 @@ if(TARGET kamata)
     set_tests_properties(host_console_log_file PROPERTIES TIMEOUT 240)
   endif()
   # K10 H1, the real-machine cases: the memory refused in a race's load, a removed device, on the device with no disc and no window (the loading wait's side is in host_loading_flow).
-  kamata_add_test(host_real_machine kamata_host_real_machine_tests SOURCES host_real_machine_test.cpp LIBS kamata_host_live kamata_host_dlss_addon kamata_rhi_test_hooks)
-  set_tests_properties(host_real_machine PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  if(TARGET kamata_host_dlss_addon)   # Windows only: the test links the DLSS add-on (not built on the Mac) and uses the D3D12 hooks (a removed device, a refused allocation), which the Metal hooks do not have
+    kamata_add_test(host_real_machine kamata_host_real_machine_tests SOURCES host_real_machine_test.cpp LIBS kamata_host_live kamata_host_dlss_addon kamata_rhi_test_hooks)
+    set_tests_properties(host_real_machine PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  endif()
   kamata_add_test(host_relaunch_unit kamata_host_relaunch_tests SOURCES host_relaunch_unit_test.cpp LIBS kamata_host_live)
   kamata_add_test(host_crash_dump_files_unit kamata_host_crash_dump_files_tests SOURCES host_crash_dump_files_test.cpp LIBS kamata_host_live)   # K10 review N4: the dump's name and the pruning, on a folder
   # K10 H1: a crash writes a minidump beside the log. The program crashes on purpose (an access violation, an exception nothing caught); in the plain build only, where the crash is the program's own and not the sanitiser's.
@@ -462,8 +484,10 @@ if(TARGET kamata)
     set_tests_properties(host_crash_dump PROPERTIES TIMEOUT 240)
   endif()
   # Playtest 2 A: the player's recorder swaps the HUD's sheets with a race whose differ (`live::RecorderSceneGpu`), on the device (no disc: the scenes are of nothing).
-  kamata_add_test(host_recorder_hud_swap kamata_host_recorder_hud_swap_tests SOURCES host_recorder_hud_swap_test.cpp LIBS kamata_host_live kamata_host_dlss_addon kamata_rhi_test_hooks)
-  set_tests_properties(host_recorder_hud_swap PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  if(TARGET kamata_host_dlss_addon)   # Windows only: it links the DLSS add-on (not built on the Mac) and checks that no NVIDIA DLL was loaded (`dlss::streamlineLoaded`)
+    kamata_add_test(host_recorder_hud_swap kamata_host_recorder_hud_swap_tests SOURCES host_recorder_hud_swap_test.cpp LIBS kamata_host_live kamata_host_dlss_addon kamata_rhi_test_hooks)
+    set_tests_properties(host_recorder_hud_swap PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  endif()
   # docs/status/k8/memory.md P4: the cinematic's city dropped and loaded again (`live::CinematicStage`) on the device, the loads gated by the test: place, release, release during a load, finish after a join.
   kamata_add_test(host_cinematic_stage kamata_host_cinematic_stage_tests SOURCES host_cinematic_stage_test.cpp LIBS kamata_host_live)
   set_tests_properties(host_cinematic_stage PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "gpu;disc")
@@ -491,10 +515,15 @@ set_tests_properties(host_menu_park PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 L
     add_test(NAME host_live_smoke
       COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DTOOL=$<TARGET_FILE:kamatatool> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_live_tmp -DFLOW_HASH=${_menus_flow_hash} -DFLOW_TICKS=${_menus_flow_ticks} -P ${CMAKE_CURRENT_SOURCE_DIR}/host_live_smoke.cmake)
     set_tests_properties(host_live_smoke PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
-    add_test(NAME host_live_device_loss COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_live_device_loss_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_live_device_loss.cmake)
-    set_tests_properties(host_live_device_loss PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
+    if(KAMATA_RHI_BACKEND STREQUAL "D3D12")   # the Metal device cannot be removed on purpose (`removeDevice()` is false there: no test hook yet)
+      add_test(NAME host_live_device_loss COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_live_device_loss_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_live_device_loss.cmake)
+      set_tests_properties(host_live_device_loss PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
+    endif()
     add_test(NAME host_fast_boot_determinism COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DFLOW_HASH=${_menus_flow_hash} -DFLOW_TICKS=${_menus_flow_ticks} -P ${CMAKE_CURRENT_SOURCE_DIR}/host_fast_boot_determinism.cmake)
     set_tests_properties(host_fast_boot_determinism PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
+    # --record-flow and --play-flow: a hidden flow walked by --press, recorded and played again from the recording, gives the same flow ticks, race replay hash and window pictures (tests/host_flow_record_replay.cmake). Data tier (a windowed run).
+    add_test(NAME host_flow_record_replay COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_flow_record_replay_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_flow_record_replay.cmake)
+    set_tests_properties(host_flow_record_replay PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 480 LABELS "disc;gpu")
     # The settings plan's hold (S1, src/host/run_hold.h): a race held for 600 pictures gives the replay hash and audio hash of the race with no hold, at 240 and 60 a second; and the live rate change (S1b). Tier-gate (a windowed run, tests/TestTiers.cmake).
     add_test(NAME host_settings_hold COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -P ${CMAKE_CURRENT_SOURCE_DIR}/host_settings_hold.cmake)
     set_tests_properties(host_settings_hold PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 LABELS "disc;gpu")
@@ -543,14 +572,16 @@ set_tests_properties(host_menu_park PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 L
   add_test(NAME host_menu_pixel_pins COMMAND ${CMAKE_COMMAND} -DKAMATA=$<TARGET_FILE:kamata> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/host_menu_pixel_pins_tmp -P ${CMAKE_CURRENT_SOURCE_DIR}/host_menu_pixel_pins.cmake)
   set_tests_properties(host_menu_pixel_pins PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 LABELS "disc;gpu")
 endif()
-# The windowed run's clock wakes when it should (a timing test, Release only; no SDL, no device).
-add_executable(kamata_host_precise_clock_tests host_precise_clock_test.cpp)
-target_link_libraries(kamata_host_precise_clock_tests PRIVATE kamata_host_precise_clock kamata_core)
-target_include_directories(kamata_host_precise_clock_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
-kamata_warnings(kamata_host_precise_clock_tests)
-kamata_sanitize(kamata_host_precise_clock_tests)
-add_test(NAME host_precise_clock COMMAND kamata_host_precise_clock_tests $<IF:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>,--release,--debug>)
-set_tests_properties(host_precise_clock PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS timing)
+if(TARGET kamata_host_precise_clock)
+  # The windowed run's clock wakes when it should (a timing test, Release only; no SDL, no device). On both platforms: the Mac's is a `nanosleep` and a short spin (host/live/precise_clock_mac.cpp).
+  add_executable(kamata_host_precise_clock_tests host_precise_clock_test.cpp)
+  target_link_libraries(kamata_host_precise_clock_tests PRIVATE kamata_host_precise_clock kamata_core)
+  target_include_directories(kamata_host_precise_clock_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+  kamata_warnings(kamata_host_precise_clock_tests)
+  kamata_sanitize(kamata_host_precise_clock_tests)
+  add_test(NAME host_precise_clock COMMAND kamata_host_precise_clock_tests $<IF:$<OR:$<CONFIG:Release>,$<CONFIG:RelWithDebInfo>>,--release,--debug>)
+  set_tests_properties(host_precise_clock PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS timing)
+endif()
 # The steering rate kernels the steering response hands on to: the follow of mode 0, the pull, load, snap and aim of mode 1 (src/sim).
 kamata_add_test(steering_rate_unit kamata_steering_rate_tests SOURCES steering_rate_test.cpp LIBS kamata_core kamata_sim)
 # The per-car and per-player state of the race: ranking, neighbours, wheel particle requests, player flags, quad frame, voice fade (src/sim).
@@ -603,7 +634,7 @@ kamata_add_test(maths_fingerprint_notices_ftz kamata_maths_fingerprint_ftz_tests
 
 add_library(kamata_core_avx2 STATIC ${CMAKE_SOURCE_DIR}/src/core/hash.cpp ${CMAKE_SOURCE_DIR}/src/core/maths_fingerprint.cpp)
 target_include_directories(kamata_core_avx2 PUBLIC ${CMAKE_SOURCE_DIR}/src)
-target_compile_options(kamata_core_avx2 PRIVATE /arch:AVX2)
+target_compile_options(kamata_core_avx2 PRIVATE ${KAMATA_FMA_PROBE_FLAGS})
 kamata_sim_target(kamata_core_avx2)
 kamata_warnings(kamata_core_avx2)
 kamata_sanitize(kamata_core_avx2)
@@ -617,8 +648,10 @@ if(KAMATA_BUILD_HOST)
   # LABELS gpu: skip it with `ctest -LE gpu` while the owner is using the GPU.
   # --debug: the API's debug layer is on, so that an invalid call in a check fails the run (src/rhi/d3d12/d3d12_debug_sink.h); the baselines' timings are
   # taken without it.
-  add_test(NAME rhi_caps_smoke COMMAND kamata_rhi_caps_smoke --debug)
-  set_tests_properties(rhi_caps_smoke PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
+  if(TARGET kamata_rhi_caps_smoke)   # built with the Direct3D 12 backend (src/rhi/CMakeLists.txt)
+    add_test(NAME rhi_caps_smoke COMMAND kamata_rhi_caps_smoke --debug)
+    set_tests_properties(rhi_caps_smoke PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
+  endif()
 
   # The named GPU scopes: their GPU times come back in order with the submission's fence, the misuses are refused (tests/rhi_scope_test.cpp).
   add_executable(kamata_rhi_scope_tests rhi_scope_test.cpp)
@@ -631,8 +664,10 @@ if(KAMATA_BUILD_HOST)
 
   # The swap chain on a window that is never shown (src/rhi/present/swapchain_test.cpp): buffers, frames in every present mode, refusals, resize, the display
   # timing. It presents to a window that is never shown, so it needs nothing of the owner's display and shows nothing.
-  add_test(NAME rhi_swapchain_gpu COMMAND kamata_rhi_swapchain_tests)
-  set_tests_properties(rhi_swapchain_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  if(TARGET kamata_rhi_swapchain_tests)   # built with either backend (present/swapchain_test.cpp on Direct3D 12, present/swapchain_metal_test.mm on Metal)
+    add_test(NAME rhi_swapchain_gpu COMMAND kamata_rhi_swapchain_tests)
+    set_tests_properties(rhi_swapchain_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120 LABELS gpu)
+  endif()
 
   # The debug layer's sink: an invalid call is caught as an error with the layer's text, a valid frame leaves nothing. Skipped without the layer.
   add_executable(kamata_rhi_debug_layer_tests rhi_debug_layer_test.cpp)
@@ -714,8 +749,10 @@ kamata_add_test(oracle_sound_unit kamata_oracle_sound_tests SOURCES oracle_sound
 # The tree snapshot file of the V1 lockstep test (docs/formats/ORACLE_TREE.md).
 kamata_add_test(oracle_tree_unit kamata_oracle_tree_tests SOURCES oracle_tree_test.cpp LIBS kamata_oracle_import)
 
-# V0 harness self-test (bring-up only; plan 7.2).
-add_subdirectory(v0)
+# V0 harness self-test (bring-up only; plan 7.2). Fukami's generated code on an x86 EE runtime: Windows only.
+if(KAMATA_PLATFORM_WINDOWS)
+  add_subdirectory(v0)
+endif()
 add_subdirectory(v1)
 add_subdirectory(v4)
 add_subdirectory(render)
@@ -781,7 +818,7 @@ endif()
 # The built release program holds nothing that a release must not (K10 P2, scripts/check_release_binary.py): none of cmake/forbidden_names.txt, no Tracy or PIX, only the allowed system DLLs, no embedded
 # executable or PS2 program; with the user's disc, none of its bytes. Release presets only (the debug, profile and sanitiser builds hold Tracy, PIX or debug names on purpose); it reads the exe, so
 # it needs the build done first. The self-test plants each forbidden thing in a copy of the exe and demands that the check finds it.
-if(Python3_FOUND AND CMAKE_BUILD_TYPE STREQUAL "Release" AND TARGET kamata)
+if(Python3_FOUND AND CMAKE_BUILD_TYPE STREQUAL "Release" AND TARGET kamata AND KAMATA_PLATFORM_WINDOWS)   # reads a PE file; the Mac's release check comes with the .app (K13 slice 13)
   add_test(NAME release_binary_check
     COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/check_release_binary.py $<TARGET_FILE:kamata>)
   add_test(NAME release_binary_check_selftest
@@ -843,7 +880,7 @@ kamata_add_test(ui_cinematic_character_unit kamata_ui_cinematic_character_tests 
 add_library(kamata_ui_skin_avx2 STATIC ${CMAKE_SOURCE_DIR}/src/ui/cinematic/character_skin.cpp)
 target_include_directories(kamata_ui_skin_avx2 PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(kamata_ui_skin_avx2 PUBLIC kamata_core)
-target_compile_options(kamata_ui_skin_avx2 PRIVATE /arch:AVX2)
+target_compile_options(kamata_ui_skin_avx2 PRIVATE ${KAMATA_FMA_PROBE_FLAGS})
 kamata_sim_target(kamata_ui_skin_avx2)
 kamata_warnings(kamata_ui_skin_avx2)
 kamata_sanitize(kamata_ui_skin_avx2)
@@ -896,7 +933,7 @@ if(TARGET kamata_menu_trace)   # the menus' module is in the tree: both tests (t
     kamata_sim_target(kamata_menus_v5_frames)
     kamata_warnings(kamata_menus_v5_frames)
     kamata_sanitize(kamata_menus_v5_frames)
-    if(EXISTS "${CMAKE_SOURCE_DIR}/tools/study/k8/menus_v5_gate.py")   # a research script: not in the public source export
+    if(KAMATA_PLATFORM_WINDOWS AND EXISTS "${CMAKE_SOURCE_DIR}/tools/study/k8/menus_v5_gate.py")   # (the `py` launcher is Windows') a research script: not in the public source export
       add_test(NAME menus_v5 COMMAND py -I ${CMAKE_SOURCE_DIR}/tools/study/k8/menus_v5_gate.py --frames $<TARGET_FILE:kamata_menus_v5_frames> --threshold 8
              --known ${CMAKE_SOURCE_DIR}/tests/menu/v5_known_over.txt --sample ${CMAKE_SOURCE_DIR}/tests/menu/v5_sample.tsv --out ${CMAKE_BINARY_DIR}/menus_v5)
     set_tests_properties(menus_v5 PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900 LABELS "oracle-data;gpu;disc")

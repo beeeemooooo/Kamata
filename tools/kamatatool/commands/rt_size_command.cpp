@@ -338,7 +338,7 @@ int runRtSize(std::span<const std::string_view> args) {
     rhi::DeviceOptions options;
     options.adapter = o.adapter;
     options.debug = o.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, options);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), options);
     if (!gpu->caps().rayQuery) {
       std::fprintf(stderr, "kamatatool: %s has no inline ray queries\n", gpu->adapterName().c_str());
       return kExitError;

@@ -14,9 +14,23 @@ float hudShownHeight(float outputWidth, float outputHeight, float layerWidth) {
   return whole < outputHeight * (1.0f - 1.0f / 256.0f) ? whole : outputHeight;
 }
 
+float hudShownWidth(float outputWidth, float shownHeight, float layerWidth) {
+  const float unit = shownHeight / static_cast<float>(kGameScreenShownRows);
+  const float wide = layerWidth * unit;
+  return (wide < outputWidth && outputWidth - wide < unit) ? outputWidth : wide;
+}
+
 std::uint32_t hudLayerScaleFor(std::uint32_t outputWidth, std::uint32_t outputHeight, float layerWidth) {
   const float shown = hudShownHeight(static_cast<float>(outputWidth), static_cast<float>(outputHeight), layerWidth);
   return hudLayerScale(static_cast<std::uint32_t>(std::ceil(shown)));
+}
+
+HudRows hudShownRows(float layerTop, float layerBottom, float outputWidth, float outputHeight, float layerWidth) {
+  const float shown = hudShownHeight(outputWidth, outputHeight, layerWidth);
+  const float perRow = shown / static_cast<float>(kHudLayerRows), offset = (outputHeight - shown) * 0.5f;
+  const float top = std::floor(offset + (layerTop - 2.0f) * perRow) - 2.0f, bottom = std::ceil(offset + (layerBottom + 2.0f) * perRow) + 2.0f;
+  const float first = std::min(std::max(top, 0.0f), outputHeight), end = std::min(std::max(bottom, 0.0f), outputHeight);
+  return end > first ? HudRows{static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(end)} : HudRows{};
 }
 
 float hudSnapEdge(float e) {

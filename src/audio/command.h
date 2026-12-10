@@ -82,9 +82,11 @@ struct SetVoiceReverb {
   bool operator==(const SetVoiceReverb&) const = default;
 };
 
-// The reverb of one half of the voices: which room (the game's preset number), and how much of the sends comes back on each side, a level (docs/behaviour/audio-mixer.md 8).
+// The reverb of one half of the voices: its mode when there is one (the driver's mode number: setting one empties the reverb, as the driver's mode set does), and how much of the wet
+// output comes back on each side, the console's depth registers (0x7FFF is nearly full, a negative one inverts; docs/behaviour/audio-mixer.md 8). With no mode the half keeps the one it
+// has and its tail.
 struct SetReverb {
-  std::uint32_t preset = 0;
+  std::optional<std::uint32_t> mode;
   std::int16_t depthLeft = 0;
   std::int16_t depthRight = 0;
   std::uint32_t half = 0;
@@ -124,6 +126,16 @@ struct SetStreamLevel {
   bool operator==(const SetStreamLevel&) const = default;
 };
 
-using Command = std::variant<StartVoice, ChangeVoice, ReleaseVoice, StopVoice, SetMasterVolume, SetVoiceReverb, SetReverb, StartStream, StopStream, SetStreamLevel>;
+// Switches which two channels of a playing four-channel stream are heard (`StartStream::pair`), from the next piece the slot pulls from its feed: what is already pulled plays out, as the console's
+// change of the channel offset reaches the pages it loads next (the game's `0x2A12F0`: the status report's and the garage's car loop to their engine loop, Kamata#23). A slot that is not playing ignores it; a pair
+// the playing stream does not have (a clip, a two-channel stream) is ignored and counted as a bad stream command (`Mixer::ignored`).
+struct SetStreamPair {
+  std::uint32_t slot = 0;
+  std::uint32_t pair = 0;
+
+  bool operator==(const SetStreamPair&) const = default;
+};
+
+using Command = std::variant<StartVoice, ChangeVoice, ReleaseVoice, StopVoice, SetMasterVolume, SetVoiceReverb, SetReverb, StartStream, StopStream, SetStreamLevel, SetStreamPair>;
 
 }  // namespace kamata::audio

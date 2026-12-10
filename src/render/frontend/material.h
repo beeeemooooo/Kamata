@@ -31,6 +31,9 @@ struct Material {
   Wrap wrapU = Wrap::Repeat;
   Wrap wrapV = Wrap::Repeat;
   std::uint16_t regionMinU = 0, regionMaxU = 0, regionMinV = 0, regionMaxV = 0;  // texels, of the region wrap modes
+  // Anisotropic filtering (`enableAnisotropicFiltering`, texture_filtering.h): the surface is read through the 16x anisotropic sampler at the hardware's gradient level of detail, over every level its texture holds
+  // (`maxMipLevel` is then the last level); the game's own filter, level bias and cap are ignored. Set only by the player's "Texture filtering" choice, at the load; never by the game's data.
+  bool aniso = false;
 
   bool operator==(const Material&) const = default;
 };

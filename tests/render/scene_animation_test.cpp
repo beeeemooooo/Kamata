@@ -347,6 +347,24 @@ void testRepeatKeepsTheAxis() {
   CHECK(repeated == kHeight);                // the whole axis
 }
 
+// Texture filtering (`CropOptions::wholeRepeatAxes`): a variant read under a repeat that does not cross the edge is cut to a few rows, unless the player's filtering is on, which keeps it whole and counts it.
+void testFilteringKeepsRepeatingVariantsWhole() {
+  const assets::CourseTextureVariants variants = variantsOfStrips();
+  const auto heightOfFrame1 = [&](bool filtering, std::size_t& whole) {
+    Fixture f;
+    f.scene.materials[0].wrapU = f.scene.materials[0].wrapV = Wrap::Repeat;
+    f.item({{kSmallRow, kSmallRow + 2}});
+    if (!addAnimatedVariants(f.scene, f.textures, variants, f.translucent, f.stats, CropOptions{filtering}).ok() || f.scene.animation.materials.empty()) return 0u;
+    whole = f.stats.keptWhole[static_cast<std::size_t>(KeptWhole::FilteredRepeat)];
+    const MaterialId chosen = f.scene.animation.choose(f.scene.animation.materials[0].base, 1, 0);
+    return f.scene.textures[static_cast<std::size_t>(f.textureOf(chosen))].levels[0].height;
+  };
+  std::size_t offWhole = 0, onWhole = 0;
+  const std::uint32_t off = heightOfFrame1(false, offWhole), on = heightOfFrame1(true, onWhole);
+  CHECK(off > 0 && off < kHeight && offWhole == 0);
+  CHECK(on == kHeight && onWhole > 0);
+}
+
 }  // namespace
 
 int main() {
@@ -355,6 +373,7 @@ int main() {
   testEverySamplerIsHandled();
   testSharedTexturePictures();
   testRepeatKeepsTheAxis();
+  testFilteringKeepsRepeatingVariantsWhole();
   if (g_failures != 0) {
     std::printf("%d check(s) failed\n", g_failures);
     return 1;

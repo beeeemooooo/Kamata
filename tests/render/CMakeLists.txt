@@ -26,7 +26,10 @@ kamata_add_test(render_scene_animation_unit kamata_scene_animation_tests SOURCES
 kamata_add_test(render_material_signals_unit kamata_material_signals_tests SOURCES material_signals_test.cpp LIBS kamata_render_frontend)
 kamata_add_test(render_material_table_unit kamata_material_table_tests SOURCES material_table_test.cpp LIBS kamata_render_frontend kamata_render_raytrace)
 target_compile_definitions(kamata_material_table_tests PRIVATE KAMATA_MATERIALS_DIR="${CMAKE_SOURCE_DIR}/docs/materials")
+kamata_add_test(render_texture_filtering_unit kamata_texture_filtering_tests SOURCES texture_filtering_test.cpp LIBS kamata_render_frontend)   # the player's texture filtering: the one mip pass, the cut-outs' coverage, the material flag, the hash rule and the load's decision
 kamata_add_test(render_texture_crop_unit kamata_texture_crop_tests SOURCES texture_crop_test.cpp LIBS kamata_render_frontend)
+kamata_add_test(render_texture_codec_unit kamata_texture_codec_tests SOURCES texture_codec_test.cpp LIBS kamata_render_texture_codec)
+kamata_add_test(render_scene_compression_unit kamata_scene_compression_tests SOURCES scene_compression_test.cpp LIBS kamata_render_texture_codec)   # scene textures as BC7 colour and an exact alpha
 # The same piece: a course texture expanded in a rectangle (assets::expandTextureRect) is the whole expansion cut, and its translucency read from the indices is the expansion's.
 kamata_add_test(assets_texture_rect_unit kamata_texture_rect_tests SOURCES texture_rect_test.cpp LIBS kamata_render_frontend)
 # The logo pass's plan (src/render/logo_pass/plan): the field and the glow, two suites of one executable.
@@ -43,6 +46,12 @@ kamata_add_test(hud_scale_unit kamata_hud_scale_tests SOURCES hud_scale_test.cpp
 kamata_add_test(render_scene_parts_unit kamata_scene_parts_tests SOURCES scene_parts_test.cpp LIBS kamata_render_scene_parts)
 # K10 draw steps: the steps a pass state is drawn with, with and without the device's stencil-from-shader support (no device).
 kamata_add_test(render_step_plan_unit kamata_step_plan_tests SOURCES step_plan_test.cpp LIBS kamata_render_step_plan)
+# K13 performance round 6: the bounds of an item's alpha, from its vertices and the texels it can reach (what the items' steps are planned from, `makeItemSteps`). No device.
+kamata_add_test(render_alpha_bounds_unit kamata_alpha_bounds_tests SOURCES alpha_bounds_test.cpp LIBS kamata_render_step_plan)
+
+# K13 performance round 5: the scene pixel shader built with KAMATA_NO_DISCARD has no discard in its DXIL assembly (the no-discard builds' premise), the build with no defines being the control. No device; skipped with no DXC.
+add_test(NAME render_scene_discard_unit COMMAND ${CMAKE_COMMAND} -DDXC=${KAMATA_DXC} -DSRC=${CMAKE_SOURCE_DIR}/src -DOUT=${CMAKE_CURRENT_BINARY_DIR}/scene_discard -P ${CMAKE_CURRENT_SOURCE_DIR}/scene_discard_check.cmake)
+set_tests_properties(render_scene_discard_unit PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP: no DXC")
 
 # The executor on the GPU: a scene made here drawn through buildFrame and execute on every hardware adapter, with the debug layer on, read back and
 # compared with the shader's arithmetic. Exit code 77 (no adapter that can run the renderer) shows as skipped. Label gpu: `ctest -LE gpu` skips it.
@@ -74,6 +83,14 @@ kamata_warnings(kamata_texture_crop_gpu_tests)
 kamata_sanitize(kamata_texture_crop_gpu_tests)
 add_test(NAME render_texture_crop_gpu COMMAND kamata_texture_crop_gpu_tests)
 set_tests_properties(render_texture_crop_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
+# Compressed scene textures on the GPU: BC7 colour and the R8 alpha plane read as the codec wrote them, the alpha exact (texture_compression_gpu_test.cpp).
+add_executable(kamata_texture_compression_gpu_tests texture_compression_gpu_test.cpp)
+target_link_libraries(kamata_texture_compression_gpu_tests PRIVATE kamata_tool_frame_submit kamata_render_execute kamata_render_texture_codec kamata_render_frontend kamata_rhi kamata_core)
+target_include_directories(kamata_texture_compression_gpu_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+kamata_warnings(kamata_texture_compression_gpu_tests)
+kamata_sanitize(kamata_texture_compression_gpu_tests)
+add_test(NAME render_texture_compression_gpu COMMAND kamata_texture_compression_gpu_tests)
+set_tests_properties(render_texture_compression_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
 
 # The pass that draws the 2D layer (src/render/hud_pass), offscreen on every adapter with the debug layer on.
 add_executable(kamata_hud_pass_tests hud_pass_test.cpp)
@@ -128,6 +145,10 @@ target_link_libraries(kamata_post_tests PRIVATE kamata_render_post kamata_render
 target_include_directories(kamata_post_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 kamata_warnings(kamata_post_tests)
 kamata_sanitize(kamata_post_tests)
+# The depth ramp the folded depth of field is checked over (a depth crossing the bands' edges inside the grid's cells): test only.
+kamata_shaders(kamata_post_tests)
+kamata_bake_shader(kamata_post_tests ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_ramp.hlsl main_vs vs_6_5 g_depth_ramp_vs)
+kamata_bake_shader(kamata_post_tests ${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_ramp.hlsl main_ps ps_6_5 g_depth_ramp_ps)
 add_test(NAME render_post_gpu COMMAND kamata_post_tests)
 set_tests_properties(render_post_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
 

@@ -5,6 +5,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "render/execute/execute_layout.h"
@@ -50,6 +51,7 @@ MaterialGpu toGpu(const Material& m, const SceneTextureCrop& crop) {
   if (m.mipmapped) g.flags |= MAT_MIPMAPPED;
   if (m.frontOnly) g.flags |= MAT_FRONT_ONLY;
   if (m.billboard) g.flags |= MAT_BILLBOARD;
+  if (m.aniso) g.flags |= MAT_ANISO;
   g.wrapU = static_cast<std::uint32_t>(m.wrapU);
   g.wrapV = static_cast<std::uint32_t>(m.wrapV);
   g.regionU = m.regionMinU | (std::uint32_t{m.regionMaxU} << 16);
@@ -125,16 +127,25 @@ std::shared_ptr<rhi::Buffer> gpuBuffer(rhi::Device& device, std::uint64_t bytes,
   return device.createBuffer(d);
 }
 
-// Each texture's levels checked as the halving chain of the first, and the bytes the copies of each level move (its layout at offset 0: the ring places it at its own offset when it is copied).
+constexpr std::size_t kTexturesCursor = 4;          // `StagedUpload::Impl::cursor` past the three buffers and the opaque alpha texel
+constexpr std::uint64_t kOpaqueAlphaRoom = 4096;    // the opaque alpha texel's room in the ring (a placement's alignment at most is 512 on Direct3D 12; a row's pitch 256)
+
+// The format of a texture's colour: RGBA8, or BC7 for a compressed texture (whose alpha is an R8 plane beside it, execute_layout.h SCENE_TEXTURE_ALPHA).
+rhi::Format colourFormat(const SceneTexture& texture) { return texture.storage == TextureStorage::Bc7 ? rhi::Format::BC7 : rhi::Format::RGBA8Unorm; }
+
+// The pieces a texture's copies are made of: its colour's levels, then (a compressed texture) its alpha plane's levels.
+std::size_t piecesOf(const SceneTexture& texture) { return texture.levels.size() * (texture.storage == TextureStorage::Bc7 ? 2 : 1); }
+
+// Each texture's levels checked as the halving chain of the first, each holding what its storage needs, and the bytes the copies move (each piece's layout at offset 0: the ring places it at its own offset when it is
+// copied). A compressed texture needs a device that samples BC7.
 struct TexturePlan {
-  std::vector<std::vector<std::uint64_t>> levelBytes;
-  std::uint64_t bytes = 0;         // all levels, each at the placement alignment
-  std::uint64_t largestLevel = 0;
+  std::vector<std::size_t> pieces;   // by texture
+  std::uint64_t bytes = 0;           // all pieces, each at the placement alignment
+  std::uint64_t largestPiece = 0;
 };
 
 TexturePlan planTextures(rhi::Device& device, const Scene& scene) {
   TexturePlan plan;
-  plan.levelBytes.resize(scene.textures.size());
   std::vector<rhi::SubresourceLayout> chain;
   for (std::size_t t = 0; t < scene.textures.size(); ++t) {
     const SceneTexture& texture = scene.textures[t];
@@ -142,20 +153,38 @@ TexturePlan planTextures(rhi::Device& device, const Scene& scene) {
     const std::uint32_t w = texture.levels[0].width, h = texture.levels[0].height;
     for (std::size_t l = 0; l < texture.levels.size(); ++l) {
       const SceneTextureLevel& level = texture.levels[l];
-      if (level.width != std::max(1u, w >> l) || level.height != std::max(1u, h >> l) || level.texels.size() != std::size_t{level.width} * level.height) {
+      if (level.width != std::max(1u, w >> l) || level.height != std::max(1u, h >> l) || !holdsLevel(texture.storage, level)) {
         refuse("texture " + std::to_string(t) + " level " + std::to_string(l) + " is not the halving chain of the first level");
       }
     }
-    chain.resize(texture.levels.size());
-    device.copyLayoutChain(rhi::Format::RGBA8Unorm, w, h, static_cast<std::uint32_t>(texture.levels.size()), plan.bytes, chain.data());
-    for (const rhi::SubresourceLayout& at : chain) {
-      plan.levelBytes[t].push_back(at.bytes);
-      plan.largestLevel = std::max(plan.largestLevel, at.bytes);
-    }
-    plan.bytes = chain.back().offset + chain.back().bytes;
+    const bool compressed = texture.storage == TextureStorage::Bc7;
+    if (compressed && (w % 4 != 0 || h % 4 != 0)) refuse("texture " + std::to_string(t) + " is compressed and its first level's sides are not multiples of 4");
+    if (compressed && !device.supports(rhi::Format::BC7, rhi::FormatSample)) refuse("texture " + std::to_string(t) + " is compressed and the device does not sample BC7");
+    const auto addChain = [&](rhi::Format format) {
+      chain.resize(texture.levels.size());
+      device.copyLayoutChain(format, w, h, static_cast<std::uint32_t>(texture.levels.size()), plan.bytes, chain.data());
+      for (const rhi::SubresourceLayout& at : chain) plan.largestPiece = std::max(plan.largestPiece, at.bytes);
+      plan.bytes = chain.back().offset + chain.back().bytes;
+    };
+    addChain(colourFormat(texture));
+    if (compressed) addChain(rhi::Format::R8Unorm);
+    plan.pieces.push_back(piecesOf(texture));
   }
   return plan;
 }
+
+// The bytes of row `y` of a piece of `level` (a row of texels, or of BC7 blocks), and their count.
+std::span<const std::uint8_t> pieceRow(const SceneTextureLevel& level, rhi::Format format, std::uint32_t y) {
+  switch (format) {
+    case rhi::Format::BC7: {
+      const std::size_t bytes = std::size_t{(level.width + 3) / 4} * 16;
+      return {level.blocks.data() + bytes * y, bytes};
+    }
+    case rhi::Format::R8Unorm: return {level.alpha.data() + std::size_t{level.width} * y, level.width};
+    default: return {reinterpret_cast<const std::uint8_t*>(level.texels.data() + std::size_t{level.width} * y), std::size_t{level.width} * 4};
+  }
+}
+std::uint32_t pieceRows(const SceneTextureLevel& level, rhi::Format format) { return format == rhi::Format::BC7 ? (level.height + 3) / 4 : level.height; }
 
 // The texture ring's room: regions in the order they were taken, each held until the GPU passes the fence of the list that copies from it (0: the list is not submitted yet).
 struct RingRegion {
@@ -176,8 +205,29 @@ struct StagedUpload::Impl {
   std::uint64_t head = 0;                    // where the next level goes in the ring
   std::vector<RingRegion> inFlight;          // oldest first
   std::size_t textureCount = 0;
-  std::size_t cursor = 0;                    // the buffers done (0 to 3)
-  std::size_t texture = 0, level = 0;        // the next level of the textures
+  std::size_t cursor = 0;                    // the pieces before the textures done (0 to kTexturesCursor): the three buffers and the opaque alpha texel
+  std::size_t texture = 0, level = 0;        // the next piece of the textures (`level`: the piece's number, a level of the colour, then of the alpha plane)
+
+  // The piece `piece` of texture `t`: the level it copies, in which format, to which mip of which texture; the first and the last piece of that texture.
+  struct Piece {
+    const SceneTextureLevel* level = nullptr;
+    rhi::Format format = rhi::Format::RGBA8Unorm;
+    bool plane = false;
+    std::uint32_t mip = 0;
+    bool first = false, last = false;
+  };
+  Piece pieceAt(std::size_t t, std::size_t piece) const {
+    const SceneTexture& texture = scene.textures[t];
+    const std::size_t levels = texture.levels.size();
+    Piece p;
+    p.plane = piece >= levels;
+    p.mip = static_cast<std::uint32_t>(p.plane ? piece - levels : piece);
+    p.level = &texture.levels[p.mip];
+    p.format = p.plane ? rhi::Format::R8Unorm : colourFormat(texture);
+    p.first = p.mip == 0;
+    p.last = p.mip + 1 == levels;
+    return p;
+  }
 
   // The room the GPU has finished with comes back; an empty ring starts again at 0.
   void reclaim() {
@@ -188,9 +238,9 @@ struct StagedUpload::Impl {
     if (inFlight.empty()) head = 0;
   }
   // A place in the ring for a `width` x `height` level, or none when the ring has no room for it now: after `head` up to the oldest region (or the ring's end), else from 0 up to the oldest region.
-  std::optional<rhi::SubresourceLayout> place(std::uint32_t width, std::uint32_t height) {
+  std::optional<rhi::SubresourceLayout> place(rhi::Format format, std::uint32_t width, std::uint32_t height) {
     const auto fits = [&](std::uint64_t from, std::uint64_t limit) -> std::optional<rhi::SubresourceLayout> {
-      const rhi::SubresourceLayout at = device.copyLayout(rhi::Format::RGBA8Unorm, width, height, from);
+      const rhi::SubresourceLayout at = device.copyLayout(format, width, height, from);
       if (at.offset + at.bytes <= limit) return at;
       return std::nullopt;
     };
@@ -224,7 +274,7 @@ StagedUpload::StagedUpload(rhi::Device& device, const Scene& scene, std::uint64_
 
   m.plan = planTextures(device, scene);
   // The ring: room for a few slices (a slice is about 8 MB), never more than the scene's texels, never less than two of its largest level (so that a level always fits once the ring is empty, with room for the next).
-  m.ringBytes = std::min(m.plan.bytes, std::max(ringBytes, 2 * m.plan.largestLevel));
+  m.ringBytes = std::min(m.plan.bytes + kOpaqueAlphaRoom, std::max(ringBytes, 2 * m.plan.largestPiece));
   if (ring != nullptr && ring->bytes() >= std::max<std::uint64_t>(m.ringBytes, 16)) {
     m.textureRing = std::move(ring);
     m.ringBytes = m.textureRing->bytes();
@@ -236,12 +286,22 @@ StagedUpload::StagedUpload(rhi::Device& device, const Scene& scene, std::uint64_
   }
   for (const SceneTexture& texture : scene.textures) {
     rhi::TextureDesc d;
-    d.fmt = rhi::Format::RGBA8Unorm;
+    d.fmt = colourFormat(texture);
     d.w = texture.levels[0].width;
     d.h = texture.levels[0].height;
     d.mips = static_cast<std::uint32_t>(texture.levels.size());
     gpu_.textures.push_back(device.createTexture(d));
+    if (texture.storage == TextureStorage::Bc7) {
+      d.fmt = rhi::Format::R8Unorm;
+      gpu_.alphaPlanes.push_back(device.createTexture(d));
+    } else {
+      gpu_.alphaPlanes.push_back(nullptr);
+    }
   }
+  rhi::TextureDesc opaque;
+  opaque.fmt = rhi::Format::R8Unorm;
+  opaque.w = opaque.h = opaque.mips = 1;
+  gpu_.opaqueAlpha = device.createTexture(opaque);
   m.textureCount = scene.textures.size();
 }
 
@@ -251,7 +311,8 @@ std::vector<std::shared_ptr<rhi::Object>> StagedUpload::staging() const { return
 std::shared_ptr<rhi::Object> StagedUpload::takeRing() { return std::move(impl_->textureRing); }
 std::vector<std::shared_ptr<rhi::Object>> StagedUpload::takeStaging() { return {std::move(impl_->vertexStage), std::move(impl_->indexStage), std::move(impl_->materialStage), std::move(impl_->textureRing)}; }
 
-// The copies in order: the three buffers, then each texture's levels. `cursor` counts the pieces done (a buffer, or a level of a texture).
+// The copies in order: the three buffers, the opaque alpha texel, then each texture's pieces (its colour's levels, then a compressed texture's alpha plane's). `cursor` counts the pieces
+// before the textures; the textures advance by their own.
 bool StagedUpload::recordSlice(rhi::CommandList& cl, std::uint64_t budget) {
   Impl& m = *impl_;
   std::uint64_t spent = 0;
@@ -261,30 +322,43 @@ bool StagedUpload::recordSlice(rhi::CommandList& cl, std::uint64_t budget) {
     cl.use(&to, usage);
     spent += bytes;
   };
+  // `rows` rows of `rowBytes(y)` bytes into free room of the ring, copied to mip `mip` of `texture`; false when the ring has no room now.
+  const auto copyPiece = [&](rhi::Texture* texture, rhi::Format format, std::uint32_t width, std::uint32_t height, std::uint32_t mip, std::uint32_t rows, auto rowBytes) {
+    const auto at = m.place(format, width, height);
+    if (!at) return false;
+    for (std::uint32_t y = 0; y < rows; ++y) {
+      const std::span<const std::uint8_t> row = rowBytes(y);
+      std::memcpy(m.textureRing->mapped() + at->offset + std::size_t{at->rowPitch} * y, row.data(), row.size());
+    }
+    m.inFlight.push_back({at->offset, at->offset + at->bytes, 0});
+    m.head = at->offset + at->bytes;
+    cl.copyBufferToTexture(texture, mip, m.textureRing.get(), *at);
+    spent += at->bytes;
+    return true;
+  };
   m.reclaim();
   while (spent < budget || spent == 0) {
     if (m.cursor == 0) copyBuffer(*gpu_.vertices, *m.vertexStage, m.vertexBytes, rhi::UseVertex);
     else if (m.cursor == 1) copyBuffer(*gpu_.indices, *m.indexStage, m.indexBytes, rhi::UseIndex);
     else if (m.cursor == 2) copyBuffer(*gpu_.materials, *m.materialStage, m.materialBytes, rhi::UseShaderRead);
-    else {
-      while (m.texture < m.textureCount && m.level >= m.plan.levelBytes[m.texture].size()) ++m.texture, m.level = 0;
+    else if (m.cursor == 3) {
+      static constexpr std::uint8_t kOpaque = 255;
+      cl.use(gpu_.opaqueAlpha.get(), rhi::UseCopyDst);
+      if (!copyPiece(gpu_.opaqueAlpha.get(), rhi::Format::R8Unorm, 1, 1, 0, 1, [](std::uint32_t) { return std::span<const std::uint8_t>(&kOpaque, 1); })) break;
+      cl.use(gpu_.opaqueAlpha.get(), rhi::UseShaderRead);
+    } else {
+      while (m.texture < m.textureCount && m.level >= m.plan.pieces[m.texture]) ++m.texture, m.level = 0;
       if (m.texture >= m.textureCount) return true;
-      const SceneTextureLevel& level = m.scene.textures[m.texture].levels[m.level];
-      if (level.texels.size() != std::size_t{level.width} * level.height) {   // the scene's texels were released before the upload read them
-        refuse("texture " + std::to_string(m.texture) + " level " + std::to_string(m.level) + " has no texels to copy (released before its upload)");
+      const Impl::Piece piece = m.pieceAt(m.texture, m.level);
+      const SceneTextureLevel& level = *piece.level;
+      if (!holdsLevel(m.scene.textures[m.texture].storage, level)) {   // the scene's texels were released before the upload read them
+        refuse("texture " + std::to_string(m.texture) + " level " + std::to_string(piece.mip) + " has no texels to copy (released before its upload)");
       }
-      const auto at = m.place(level.width, level.height);
-      if (!at) break;   // no room until the GPU passes the lists before: the next slice goes on
-      for (std::uint32_t y = 0; y < level.height; ++y) {
-        std::memcpy(m.textureRing->mapped() + at->offset + std::size_t{at->rowPitch} * y, level.texels.data() + std::size_t{level.width} * y, std::size_t{level.width} * 4);
-      }
-      m.inFlight.push_back({at->offset, at->offset + at->bytes, 0});
-      m.head = at->offset + at->bytes;
-      rhi::Texture* const texture = gpu_.textures[m.texture].get();
-      if (m.level == 0) cl.use(texture, rhi::UseCopyDst);
-      cl.copyBufferToTexture(texture, static_cast<std::uint32_t>(m.level), m.textureRing.get(), *at);
-      spent += at->bytes;
-      if (++m.level == m.plan.levelBytes[m.texture].size()) cl.use(texture, rhi::UseShaderRead);
+      rhi::Texture* const texture = piece.plane ? gpu_.alphaPlanes[m.texture].get() : gpu_.textures[m.texture].get();
+      if (piece.first) cl.use(texture, rhi::UseCopyDst);
+      if (!copyPiece(texture, piece.format, level.width, level.height, piece.mip, pieceRows(level, piece.format), [&](std::uint32_t y) { return pieceRow(level, piece.format, y); })) break;   // no room until the GPU passes the lists before: the next slice goes on
+      if (piece.last) cl.use(texture, rhi::UseShaderRead);
+      ++m.level;
       continue;   // textures advance by their own cursor
     }
     ++m.cursor;
@@ -300,16 +374,16 @@ void StagedUpload::submitted(std::uint64_t fence) {
 
 bool StagedUpload::canRecord() {
   Impl& m = *impl_;
-  if (m.cursor < 3 || done()) return true;
+  if (m.cursor < kTexturesCursor || done()) return true;
   m.reclaim();
-  const SceneTextureLevel& level = m.scene.textures[m.texture].levels[m.level];
-  return m.place(level.width, level.height).has_value();
+  const Impl::Piece piece = m.pieceAt(m.texture, m.level);
+  return m.place(piece.format, piece.level->width, piece.level->height).has_value();
 }
 
 bool StagedUpload::done() const {
   Impl& m = *impl_;
-  while (m.cursor >= 3 && m.texture < m.textureCount && m.level >= m.plan.levelBytes[m.texture].size()) ++m.texture, m.level = 0;
-  return m.cursor >= 3 && m.texture >= m.textureCount;
+  while (m.cursor >= kTexturesCursor && m.texture < m.textureCount && m.level >= m.plan.pieces[m.texture]) ++m.texture, m.level = 0;
+  return m.cursor >= kTexturesCursor && m.texture >= m.textureCount;
 }
 
 void StagedUpload::waitForRoom() {
@@ -328,6 +402,10 @@ void StagedUpload::retireDestinations(rhi::Device& device, std::uint64_t fence) 
     if (object) device.retire(object, fence);
   }
   for (const auto& texture : gpu_.textures) device.retire(texture, fence);
+  for (const auto& plane : gpu_.alphaPlanes) {
+    if (plane) device.retire(plane, fence);
+  }
+  if (gpu_.opaqueAlpha) device.retire(gpu_.opaqueAlpha, fence);
   gpu_ = {};
 }
 

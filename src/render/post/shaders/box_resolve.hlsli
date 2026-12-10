@@ -34,6 +34,16 @@ BoxTaps boxTaps(float start, float length, float sourceSize)
     return taps;
 }
 
+// The width the picture is shown at: `shownHeight * layerWidth / 480`, except that any layer short of the output by under one unit is shown at the output's width, so that the edge
+// columns are covered whole: a layer built for the output's aspect is whole units wide (853 for the 853.33 a 16:9 output asks for; at 1920 x 1080 it was 1919.25 pixels wide and the first and last columns showed
+// 37 % of the picture under it), and the 640 picture of the game screen (and the logo's) on a near-4:3 output such as 1366 x 1024 is stretched to the full width too. `hudShownWidth` of hud_scale.cpp.
+float hudShownWidth(float outputWidth, float shownHeight, float layerWidth)
+{
+    const float unit = shownHeight / BOX_SHOWN_ROWS;                         // one layer unit, in output pixels
+    const float wide = layerWidth * unit;
+    return (wide < outputWidth && outputWidth - wide < unit) ? outputWidth : wide;
+}
+
 // The output pixel at `position` (SV_Position) of an output `outputWidth` x `outputHeight`: the box average of `picture` (premultiplied as it was drawn; outside the shown width it counts as transparent).
 // `shownHeight` is the height the picture is shown at, centred vertically (the output's own, or less for a layer that must be shown whole on an output narrower than 4:3: `hudShownHeight`).
 float4 boxResolveShown(Texture2D<float4> picture, float2 position, float outputWidth, float outputHeight, float layerWidth, float shownHeight)
@@ -41,7 +51,7 @@ float4 boxResolveShown(Texture2D<float4> picture, float2 position, float outputW
     float pictureWidth, pictureHeight;
     picture.GetDimensions(pictureWidth, pictureHeight);
     const float scale = pictureHeight / BOX_LAYER_ROWS;                      // k: the picture is the layer's grid times a whole number
-    const float shownWidth = shownHeight * layerWidth / BOX_SHOWN_ROWS;
+    const float shownWidth = hudShownWidth(outputWidth, shownHeight, layerWidth);
     const float2 step = float2(layerWidth * scale / shownWidth, pictureHeight / shownHeight);   // picture pixels in one output pixel
     const float2 corner = position - 0.5;                                    // the output pixel's own corner
     const BoxTaps across = boxTaps((corner.x - (outputWidth - shownWidth) * 0.5) * step.x, step.x, layerWidth * scale);
@@ -51,6 +61,59 @@ float4 boxResolveShown(Texture2D<float4> picture, float2 position, float outputW
         float4 row = 0.0;
         for (uint x = 0; x < across.count; ++x) row += across.weight[x] * picture.Load(int3(across.first + (int)x, down.first + (int)y, 0));
         sum += down.weight[y] * row;
+    }
+    return sum;
+}
+
+// The same resample with no array of weights (the HUD's resample, K13 performance round 4: the weights of an output pixel lived in a local array indexed by the loop, which a tile-based GPU keeps in
+// memory). Each weight is worked out where it is used, by the same operations on the same values as `boxTaps`'s, and the sums run in the same order: the same colour. Only the HUD's lean resample uses it.
+struct BoxRange {
+    int first;
+    uint count;
+    float low, high, length;
+};
+
+BoxRange boxRange(float start, float length, float sourceSize)
+{
+    BoxRange r;
+    r.first = 0;
+    r.count = 0;
+    const float longest = BOX_MAX_TAPS - 1;
+    if (length > longest) {
+        start += (length - longest) * 0.5;
+        length = longest;
+    }
+    r.low = start;
+    r.high = start + length;
+    r.length = length;
+    const float from = max(r.low, 0.0), to = min(r.high, sourceSize);
+    if (to <= from) return r;
+    r.first = (int)floor(from);
+    r.count = (uint)((int)ceil(to) - r.first);
+    return r;
+}
+
+float boxWeight(BoxRange r, uint i)
+{
+    const float pixel = (float)(r.first + (int)i);
+    return (min(r.high, pixel + 1.0) - max(r.low, pixel)) / r.length;
+}
+
+float4 boxResolveShownLean(Texture2D<float4> picture, float2 position, float outputWidth, float outputHeight, float layerWidth, float shownHeight)
+{
+    float pictureWidth, pictureHeight;
+    picture.GetDimensions(pictureWidth, pictureHeight);
+    const float scale = pictureHeight / BOX_LAYER_ROWS;
+    const float shownWidth = hudShownWidth(outputWidth, shownHeight, layerWidth);
+    const float2 step = float2(layerWidth * scale / shownWidth, pictureHeight / shownHeight);
+    const float2 corner = position - 0.5;
+    const BoxRange across = boxRange((corner.x - (outputWidth - shownWidth) * 0.5) * step.x, step.x, layerWidth * scale);
+    const BoxRange down = boxRange((corner.y - (outputHeight - shownHeight) * 0.5) * step.y, step.y, pictureHeight);
+    float4 sum = 0.0;
+    for (uint y = 0; y < down.count; ++y) {
+        float4 row = 0.0;
+        for (uint x = 0; x < across.count; ++x) row += boxWeight(across, x) * picture.Load(int3(across.first + (int)x, down.first + (int)y, 0));
+        sum += boxWeight(down, y) * row;
     }
     return sum;
 }

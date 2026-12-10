@@ -202,7 +202,8 @@ int runPrepared(core::Outcome<PreparedRace> race, const RaceOptions& options, St
   RunOutputs outputs(options, materials.has_value());   // before the stage: it outlives the stage's worker
   RaceStage stage(std::move(race.value), nullptr, false);   // the race the loop runs: no controller, no recording (a run that must be reproducible)
   if (const core::Status sound = outputs.captureSound(stage); !sound.ok()) return reportError(sound.error);
-  const auto decided = chooseRayTracingFor(stage.frames(), device.value->caps().rayQuery, /*refuseDowngrade=*/true);   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
+  const std::unique_ptr<render::DeviceTextureEncoder> textureEncoder = textureEncoderFor(options.textureCompression, options.adapter);
+  const auto decided = decideSceneLoadFor(stage.frames(), device.value->caps().rayQuery, /*refuseDowngrade=*/true, textureCompressionOn(*device.value, textureEncoder.get()));   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
   if (!decided.ok()) return reportError(decided.error);
   const render::RtOptions rayTracing = decided.value;
   render::FrameRecorder recorder(*device.value, stage.frames().scene(), stage.frames().hudArt().sheets, options.width, options.height, clock, carriedAntiAliasing(options));
@@ -222,7 +223,7 @@ int runPrepared(core::Outcome<PreparedRace> race, const RaceOptions& options, St
     for (const std::string& name : materials->unclassifiedCourse) std::printf("  %s\n", name.c_str());
   }
   if (options.sceneParts) recorder.setSceneParts(*options.sceneParts, options.sceneMinWeight);   // (a shot of a busy picture in one list and in parts is the same picture: the check of the parts on a real race)
-  checkReflectionMipsUploaded(recorder, stage.frames(), rayTracing);
+  checkSceneMipsUploaded(recorder, stage.frames(), rayTracing);
   stage.frames().releaseTexels();   // the recorder has uploaded them, as the window's run does
   RunHold hold;
   std::optional<MenuHarness> menu;   // after the recorder, before the guard (see the class)

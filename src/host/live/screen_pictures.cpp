@@ -38,6 +38,13 @@ const render::RecordTimes* ScreenPictures::lastSceneTimes() const {
   return menuScenes_ != nullptr ? menuScenes_->lastSceneTimes() : nullptr;
 }
 
+void ScreenPictures::releasePictures() {
+  logo_.releasePictures();
+  title_.recorder.releasePicture();
+  loading_.recorder.releasePicture();
+  if (menuArt_ != nullptr) menuArt_->releasePictures();
+}
+
 core::Outcome<std::uint64_t> ScreenPictures::draw(const ScreenPicture& picture, bool newTick, rhi::Texture& output, std::uint32_t finalUse) {
   struct Drawer {
     ScreenPictures& self;

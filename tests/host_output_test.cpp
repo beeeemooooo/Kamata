@@ -61,6 +61,12 @@ void theRateLadderIsSetOnlyForADisplayTimedMultipleOfSixty() {
   const render::RateLadder& ladder = *at240.value.config.rateLadder;
   CHECK(ladder.lower.size() == 2 && ladder.lower[0].framesPerTick == 2 && ladder.lower[1].framesPerTick == 1 && ladder.mode == rhi::PresentMode::NoSync && ladder.earlyStart);
   CHECK(presenterSetupFor(display, {true, 8'333'333}, 2).value.config.rateLadder->lower.size() == 1);
+  // The policy: Windows' cost rule unless the request says the ladder probes (the Mac: `live::ladderProbesFor(Metal)`), then `RatePolicy::mac`.
+  CHECK(ladder.policy == render::RatePolicy{} && !ladder.policy.probe);
+  PacingRequest mac = display;
+  mac.probeLadder = true;
+  const auto macSetup = presenterSetupFor(mac, {true, 8'333'333}, 2);
+  CHECK(macSetup.ok() && macSetup.value.config.rateLadder.has_value() && macSetup.value.config.rateLadder->policy == render::RatePolicy::mac() && macSetup.value.config.rateLadder->policy.probe);
   for (const core::Nanoseconds period : {16'666'667, 6'944'444, 6'060'606}) CHECK(!presenterSetupFor(display, {true, period}, 2).value.config.rateLadder.has_value());   // 60, 144, 165 Hz
   CHECK(!presenterSetupFor(display, {false, 0}, 2).value.config.rateLadder.has_value());
   for (const PacingRequest& other : {PacingRequest{RateChoice(240), false, false, false}, PacingRequest{RateChoice(), true, false, true}, PacingRequest{RateChoice::uncapped(), false, false, true},
@@ -88,7 +94,61 @@ void aRateAskedForSurvivesAMoveAndABlindDisplayFallsBack() {
   CHECK(!presenterSetupFor(vrr, {true, 40'000'000}, 0).ok());   // a refusal comes back as a failure, for the host to keep the pacing in force
 }
 
-// The whole decision a settled change makes (`settleDisplayChange`, what `WindowHost` runs after the size is followed): nothing before it has settled (and the events stay), an apply with the new display's
+// The display mode's refresh reaches the choice (render-present.md 5b, owner 2026-12-09: 240 Hz in full screen, DWM's period drifting to 5'000'100): a compositor that agrees with the mode is believed, with the mode's
+// pacing as the presenter's alternative to 60; one that is more than 2 % off loses to the mode, on the own clock at the mode's period; Wine and Proton know nothing of modes; no mode, as before.
+void theDisplayModeChecksTheCompositorOnWindows() {
+  const PacingRequest display{RateChoice(), false, false, false};
+  // Agreeing: display-timed, the fallback has the alternative at the mode's period (Fixed 4 a tick, own clock), the generic one is the 60.
+  const auto agree = presenterSetupFor(display, {true, 4'166'700, 4'166'667}, 2);
+  CHECK(agree.ok() && agree.value.config.source == render::TimingSource::Display && agree.value.config.refreshFallback.has_value());
+  const render::RefreshFallback& fallback = *agree.value.config.refreshFallback;
+  CHECK(fallback.pacing.framePeriod == 16'666'667 && fallback.ifMeasured.has_value() && fallback.ifMeasured->period == 4'166'667);
+  CHECK(fallback.ifMeasured->pacing.kind == render::PacingKind::Fixed && fallback.ifMeasured->pacing.framesPerTick == 4 && fallback.ifMeasured->pacing.framePeriod == 4'166'667 && fallback.ifMeasured->pacing.catchUp);   // always with catch-up: no check, no ladder
+  const auto agree144 = presenterSetupFor(display, {true, 6'944'444, 6'944'444}, 2);
+  CHECK(agree144.ok() && agree144.value.config.refreshFallback->ifMeasured.has_value() && agree144.value.config.refreshFallback->ifMeasured->pacing.kind == render::PacingKind::Accumulated &&
+        agree144.value.config.refreshFallback->ifMeasured->pacing.catchUp);
+  // A mode below 60 Hz paces nothing: no alternative.
+  CHECK(!presenterSetupFor(display, {true, 16'666'667, 40'000'000}, 2).value.config.refreshFallback->ifMeasured.has_value());
+  // Disagreeing: the mode wins, on the own clock, with no refresh check and no ladder.
+  const auto drift = presenterSetupFor(display, {true, 5'000'100, 4'166'667}, 2);
+  CHECK(drift.ok() && drift.value.choice.ownClock() && drift.value.choice.presentation == Presentation::OwnClock);
+  CHECK(drift.value.choice.pacing.kind == render::PacingKind::Fixed && drift.value.choice.pacing.framesPerTick == 4 && drift.value.choice.pacing.framePeriod == 4'166'667);
+  CHECK(drift.value.config.source == render::TimingSource::Synthetic && drift.value.config.mode == rhi::PresentMode::NoSync && drift.value.config.earlyStart);
+  CHECK(!drift.value.config.refreshFallback.has_value() && !drift.value.config.rateLadder.has_value());
+  CHECK(drift.value.choice.description.find("display mode") != std::string::npos && drift.value.choice.description.find("5000100") != std::string::npos);
+  // Within 2 % is believed: 4'166'667 against 4'250'000 (2.0 %: not more) stays display-timed.
+  CHECK(presenterSetupFor(display, {true, 4'250'000, 4'166'667}, 2).value.config.source == render::TimingSource::Display);
+  // Wine and Proton: no alternative and no mode override.
+  PacingRequest wine = display;
+  wine.underWine = true;
+  const auto underWine = presenterSetupFor(wine, {true, 5'000'100, 4'166'667}, 2);
+  CHECK(underWine.ok() && underWine.value.config.pacing.framePeriod == 5'000'100 && underWine.value.choice.description.find("display mode") == std::string::npos);   // (the own clock of an Accumulated rate there, at the grid's period)
+  const auto wineAgrees = presenterSetupFor(wine, {true, 4'166'700, 4'166'667}, 2);   // display-timed under Wine: the single 60 fallback
+  CHECK(wineAgrees.ok() && wineAgrees.value.config.refreshFallback.has_value() && !wineAgrees.value.config.refreshFallback->ifMeasured.has_value());
+  // No mode known: exactly as before.
+  const auto unknown = presenterSetupFor(display, {true, 5'000'100, 0}, 2);
+  CHECK(unknown.ok() && unknown.value.config.source == render::TimingSource::Display && unknown.value.config.pacing.framePeriod == 5'000'100 && !unknown.value.config.refreshFallback->ifMeasured.has_value());
+  // A variable-refresh panel is not the mode's business either: no override.
+  const PacingRequest vrrRequest{RateChoice(), true, false, true};
+  const auto vrrDrift = presenterSetupFor(vrrRequest, {true, 5'000'100, 4'166'667}, 2);
+  CHECK(vrrDrift.ok() && vrrDrift.value.choice.description.find("display mode") == std::string::npos);
+  // A 60 Hz mode adds nothing to the 60 fallback: no alternative.
+  const auto at60 = presenterSetupFor(display, {true, 16'666'667, 16'666'667}, 2);
+  CHECK(at60.ok() && at60.value.config.refreshFallback.has_value() && !at60.value.config.refreshFallback->ifMeasured.has_value());
+  // The mode's pacing is the one `rate = <the mode's Hz>` gives (kind, pictures to a tick, presentation), and always with catch-up (no check, no ladder, so a machine that misses the mode still gets 60 ticks a second).
+  for (const std::uint32_t hertz : {60u, 120u, 144u, 165u, 240u}) {
+    const core::Nanoseconds period = (1'000'000'000 + hertz / 2) / hertz;
+    const auto byMode = pacingForMode(period);
+    const auto byRate = choosePacingFor(PacingRequest{RateChoice(hertz), false, false, false}, {true, period});
+    CHECK(byMode.ok() && byRate.ok());
+    CHECK(byMode.value.pacing.kind == byRate.value.pacing.kind && byMode.value.pacing.framesPerTick == byRate.value.pacing.framesPerTick && byMode.value.presentation == byRate.value.presentation);
+    CHECK(byMode.value.pacing.catchUp);
+  }
+  // A rate asked for is not the mode's business.
+  CHECK(presenterSetupFor(PacingRequest{RateChoice(90), false, false, false}, {true, 5'000'100, 4'166'667}, 0).value.config.pacing.framePeriod == 11'111'111);
+}
+
+// The whole decision a settled change makes (`settleDisplayChange`,what `WindowHost` runs after the size is followed): nothing before it has settled (and the events stay), an apply with the new display's
 // pacing and the line to print, a refusal that consumes the events and keeps the pacing, and an empty watch gives nothing.
 void aSettledChangeIsAppliedOrRefusedOnce() {
   const PacingRequest request{RateChoice(), false, false, false};
@@ -191,6 +251,7 @@ int main() {
   movingToAFasterDisplayRepicksThePacing();
   theRateLadderIsSetOnlyForADisplayTimedMultipleOfSixty();
   aRateAskedForSurvivesAMoveAndABlindDisplayFallsBack();
+  theDisplayModeChecksTheCompositorOnWindows();
   aSettledChangeIsAppliedOrRefusedOnce();
   aRepeatedDisplayValueIsNoChange();
   theFilterTellsARepeatFromAChange();

@@ -18,6 +18,7 @@
 
 #include "core/clock.h"
 #include "core/status.h"
+#include "host/apply_settings.h"
 #include "host/audio_ring.h"
 #include "host/music_word.h"
 #include "host/options.h"
@@ -47,6 +48,8 @@ class PlayerStage final : public PlayerRaces {
   void useSoundSteps(const core::LiveSoundSteps& steps) override { sounds_ = steps; }
   // The settings menu's extra chase camera (ours): the races loaded from now on start with it (a restart is a load too); the race in place keeps its start's.
   void useExtraChaseCamera(bool on) { options_.extraChaseCamera = on; }
+  // The settings menu's graphics choices (texture filtering, ray tracing, lighting): the races loaded from now on are prepared with them (`carryGraphicsChoices` reads `options_` at each load).
+  void useGraphicsChoice(GraphicsChoice which, bool on) { kamata::host::useGraphicsChoice(options_, which, on); }
   void load(const RaceStart& start) override;
   core::Status reload() override;
   bool poll() override;

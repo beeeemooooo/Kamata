@@ -45,6 +45,7 @@ struct ControlState {
   BrowserKeys browser;      // the screen browser's keys (a developer's mode: only `kamata --menus --browse` reads them)
   SecondPad second;         // the second player's keys (the window fills them from the keyboard's second half; a two-player race reads them)
   bool gamepad = false;     // a gamepad is the player's controller: its report is the pressure-sensitive analog pad's; without one it is a digital pad
+  bool operator==(const ControlState&) const = default;   // (the flow's recording keeps a tick's controls only when they change)
 };
 
 }  // namespace kamata::host

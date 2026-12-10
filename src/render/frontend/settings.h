@@ -25,6 +25,8 @@ struct Settings {
   // K9's ray tracing options, off by default: they never change a frame while they are off, and a deterministic run has them off unless a command-line flag says otherwise.
   bool rayShadows = false;            // ray-traced sun shadows (kamata.ini ray_shadows, --ray-shadows)
   bool rayReflections = false;        // ray-traced reflections (kamata.ini ray_reflections, --ray-reflections)
+  bool textureFiltering = false;      // the world's textures at 16x anisotropic filtering over full mip chains (kamata.ini texture_filtering, --texture-filtering; texture_filtering.h): the player's choice, on by default in the ini; a run nobody plays has it off unless the switch says so
+  bool textureCompression = false;    // the scene's textures held as BC7 colour and an exact alpha (render/texture_codec, --texture-compression): half the memory; a run nobody plays has it off unless the switch says so (its pictures are pinned)
   Lighting lighting = Lighting::Game; // the lighting of the next race load (kamata.ini lighting, --rt-lighting); `Rt` implies the ray-traced shadows (`rtOptionsOf`). Read at the load: `RtOptions::rtLighting` is the decision
   ScreenFill fill;                   // the letterboxed picture enlarged to the output (screen_fill.h): the opening cinematic's in the window; none (the game's picture) for every other builder
 };

@@ -38,7 +38,7 @@ struct TextureCrop {
 using TextureCrops = std::vector<TextureCrop>;   // by texture id
 
 // The rectangle of each of the scene's textures, from its levels' sizes (texels need not be there), its materials and every sampler of it (above).
-TextureCrops planTextureCrops(const Scene& scene);
+TextureCrops planTextureCrops(const Scene& scene, CropOptions options = {});
 
 // The planner's own rule for one axis, exported so that anything else cut from a texture is cut alike (the animated variants, `addAnimatedVariants`): the texels [lo, hi] of an axis `size` texels long with
 // `levels` mip levels, widened by `cropBorder(levels)` and aligned, as a power-of-two extent inside the axis (the axis whole when a repeat would cross its edge, or the last levels have stopped halving).
@@ -54,7 +54,7 @@ struct IndexedTexture {
 // Plans the scene's crops and applies them: each indexed texture is expanded in its rectangle (or whole, when it is kept whole: `assets::expandTextureRect`), each other texture cut to its
 // rectangle (`cropTexture`); what that did is returned. Fails, the scene left part done, for an indexed texture whose id the scene lacks, whose scene texture already holds texels or whose levels'
 // sizes are not the scene's, and for a rectangle the expansion refuses.
-core::Outcome<TextureCropStats> applyTextureCrops(Scene& scene, std::span<const IndexedTexture> indexed);
+core::Outcome<TextureCropStats> applyTextureCrops(Scene& scene, std::span<const IndexedTexture> indexed, CropOptions options = {});
 
 // The texels of `texture`'s levels inside `rect` (each level's: the rectangle shifted right by the level), and the crop recorded (`SceneTexture::crop`). A level that holds no texels (released)
 // gives a level of the rectangle's size with none (the upload refuses it, as it does the whole texture's).

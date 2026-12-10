@@ -8,6 +8,13 @@
 
 namespace kamata::render {
 
+namespace {
+// The refreshes after the next one that a picture on the display's grid is planned for (`PresentPlan`): the picture is not ready for the next refresh, which the compositor is already preparing, but for the one after. Measured on the Apple M3 Pro
+// at 120 Hz, 600-tick race at 1920 x 1080 in a window and in native full screen, the plan at the next refresh (0), the one after (1) and two after (2, the old plan: the prediction of two compositor periods): in a window the pictures were
+// 99.9 % one period apart and 32.1 ms from start to shown whatever the plan (the pool of 3 drawables queues them); in full screen 0 and 2 gave 32.5 and 32.0 ms and 99.6 and 99.1 %, 1 gave 24.2 ms and 99.8 % (twice). docs/BASELINES.md, K13 re-review item 1.
+constexpr core::Nanoseconds kPresentLeadPeriods = 1;
+}  // namespace
+
 SwapchainPresenter::SwapchainPresenter(rhi::Swapchain& chain, core::WaitingClock& clock, const SwapchainPresenterConfig& config) : chain_(chain), clock_(clock) { configure(config); }
 
 void SwapchainPresenter::configure(const SwapchainPresenterConfig& config) {
@@ -23,7 +30,7 @@ void SwapchainPresenter::configure(const SwapchainPresenterConfig& config) {
   stepTarget_ = 0;
   stepper_ = RateStepper();
   if (config_.rateLadder) {
-    if (config_.source == TimingSource::Display && config_.pacing.kind == PacingKind::Fixed) stepper_ = RateStepper(config_.pacing.framesPerTick, config_.pacing.framePeriod);
+    if (config_.source == TimingSource::Display && config_.pacing.kind == PacingKind::Fixed) stepper_ = RateStepper(config_.pacing.framesPerTick, config_.pacing.framePeriod, config_.rateLadder->policy);
     // The levels have one source of truth, the stepper's: the ladder must be exactly the divisors of the top's pictures to a tick below it, largest first, on the display's own period.
     std::vector<std::uint32_t> wanted;   // (a ladder on a pacing that cannot step, an own timeline or one picture to a tick, is ignored)
     for (std::uint32_t pictures = stepper_.enabled() ? stepper_.top() - 1 : 0; pictures >= 1; --pictures) {
@@ -41,6 +48,7 @@ void SwapchainPresenter::rearm(const SwapchainPresenterConfig& config) {
   configure(config);
   monitor_ = RefreshMonitor();
   switchPending_ = false;
+  switchToExpected_ = false;
   pendingEvents_.clear();
   rejectedPeriod_ = measuredPeriod_ = 0;
   lastOccluded_ = false;
@@ -75,6 +83,7 @@ core::Nanoseconds SwapchainPresenter::nextOnTimeline() {
 }
 
 core::Nanoseconds SwapchainPresenter::predictDisplay(const rhi::DisplayTiming& timing) {
+  planned_ = 0;
   if (active_.pacing.kind == PacingKind::Uncapped) {
     // No grid and no slot: the picture is timed by the moment it starts. A present that is not shown returns at once, so while the window is occluded the loop is held to the game's own rate.
     if (lastOccluded_) clock_.sleepUntil(clock_.now() + kNanosecondsPerSecond / kTicksPerSecond);
@@ -96,18 +105,20 @@ core::Nanoseconds SwapchainPresenter::predictDisplay(const rhi::DisplayTiming& t
   }
   if (active_.source == TimingSource::Synthetic || lastOccluded_ || !timing.valid) {
     snap_ = {};   // a picture not timed on the grid says nothing of the next one's cadence
-    return nextOnTimeline();
+    planned_ = nextOnTimeline();   // the slot of the own timeline is the plan
+    return planned_;
   }
   // The grid's first refresh after the picture's start, except where the start is too near an edge for the grid to say (a grid that is not the display's: `snapToRefresh`).
   const core::Nanoseconds now = clock_.now();
   const core::Nanoseconds refresh = snapToRefresh(timing.nextRefreshAfter(now), timing.refreshPeriodNs, now, snap_);
   snap_ = {true, now, refresh, timing.refreshPeriodNs};
+  planned_ = refresh + kPresentLeadPeriods * timing.refreshPeriodNs;   // what a swap chain that can time presents is told: not the prediction below (`--latency` follows what the compositor does, not what the picture is asked for)
   return refresh + static_cast<core::Nanoseconds>(config_.latencyPeriods) * timing.refreshPeriodNs;
 }
 
 void SwapchainPresenter::switchToFallback() {
   const RefreshFallback& fallback = *config_.refreshFallback;
-  active_.pacing = fallback.pacing;
+  active_.pacing = switchToExpected_ ? fallback.ifMeasured->pacing : fallback.pacing;
   active_.source = TimingSource::Synthetic;
   active_.mode = fallback.mode;
   active_.earlyStart = fallback.earlyStart;
@@ -115,6 +126,7 @@ void SwapchainPresenter::switchToFallback() {
   state_ = rebasePacer(state_);
   timelineStarted_ = false;
   switchPending_ = false;
+  switchToExpected_ = false;
   stepper_ = RateStepper();   // the pictures are on the own clock at the game's rate now: nothing to step
   stepTarget_ = 0;
   snap_ = {};
@@ -147,7 +159,8 @@ void SwapchainPresenter::applyStep() {
   snap_ = {};
   capStart_.reset();
   stepper_.restartWindow();
-  pendingEvents_.push_back(PacingEvent{target < from ? PacingEventKind::SteppedDown : PacingEventKind::SteppedUp, before, active_.pacing.framePeriod});
+  const PacingEventKind kind = target < from ? PacingEventKind::SteppedDown : stepper_.probing() ? PacingEventKind::ProbedUp : PacingEventKind::SteppedUp;
+  pendingEvents_.push_back(PacingEvent{kind, before, active_.pacing.framePeriod});
 }
 
 FrameTiming SwapchainPresenter::beginFrame() {
@@ -165,6 +178,7 @@ FrameTiming SwapchainPresenter::beginFrame() {
   const PacerStep step = advancePacer(active_.pacing, state_, predicted);
   state_ = step.next;
   FrameTiming result = step.timing;
+  picture_ = result.frame;
   if (!pendingEvents_.empty()) {
     result.event = pendingEvents_.front();
     pendingEvents_.erase(pendingEvents_.begin());
@@ -196,7 +210,8 @@ rhi::Texture& SwapchainPresenter::target() {
 
 void SwapchainPresenter::endFrame() {
   const core::Nanoseconds body = clock_.now() - lastStart_;   // the CPU time of the picture up to the present call: not the present, nor the GPU
-  lastOccluded_ = chain_.present(active_.mode) == rhi::PresentStatus::Occluded;
+  const rhi::PresentPlan plan{picture_, planned_};   // (a backend that cannot time a present ignores it; the shown time is asked for by the picture's number)
+  lastOccluded_ = chain_.present(active_.mode, &plan) == rhi::PresentStatus::Occluded;
   if (lastOccluded_) ++occluded_;
   observeSteps();
   if (!config_.refreshFallback || active_.source != TimingSource::Display) return;
@@ -212,7 +227,11 @@ void SwapchainPresenter::endFrame() {
     rejectedPeriod_ = lastReported_;
     measuredPeriod_ = verdict.measured;
     switchPending_ = true;
-    pendingEvents_.push_back(PacingEvent{PacingEventKind::RefreshRejected, lastReported_, verdict.measured});
+    const std::optional<RefreshFallback::ExpectedRate>& expected = config_.refreshFallback->ifMeasured;
+    const core::Nanoseconds apart = expected ? (verdict.measured > expected->period ? verdict.measured - expected->period : expected->period - verdict.measured) : 0;
+    switchToExpected_ = expected && expected->period > 0 && apart * 100 <= expected->period * RefreshFallback::kExpectedRatePercent;
+    const Pacing& taken = switchToExpected_ ? expected->pacing : config_.refreshFallback->pacing;
+    pendingEvents_.push_back(PacingEvent{PacingEventKind::RefreshRejected, lastReported_, verdict.measured, taken.framePeriod, switchToExpected_});
   } else if (verdict.kind == RefreshVerdictKind::InconclusiveLong) {
     pendingEvents_.push_back(PacingEvent{PacingEventKind::MultipleBelieved, lastReported_, verdict.measured});
   }

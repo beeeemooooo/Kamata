@@ -456,7 +456,20 @@ std::optional<std::uint32_t> racePacketOf(const view::MenuCall& call) {
   return call.ints[1];
 }
 
+// The integers (the address and its arguments) a drawing helper reads: a call recorded with fewer (the arguments in `extra` through `MenuKit::directPacket`, or lost) reads zeros as its arguments and would draw a
+// degenerate shape (the status report's oval of half-axes 0 round (0, 0)); it is not drawn, so that it counts among the calls not drawn. 0 for a helper that reads no integer or has its own checks.
+std::uint8_t integersRead(std::uint32_t address) {
+  switch (address) {
+    case kOval: return 5;         // a, b, x, y
+    case kBars: return 6;         // count, row, colour, x, y
+    case kScreenFill: return 3;   // colour, blend
+    case kBox: return 7;          // the row, x, y, two zero words, the colour
+    default: return 0;
+  }
+}
+
 bool drawRaceHelper(const view::MenuCall& c, const MenuRaceArt& art, std::uint32_t packet, const std::string& text, RaceDraw& out) {
+  if (c.intCount < integersRead(c.ints[0])) return false;
   RaceDraw made;
   bool drawn = false;
   switch (c.ints[0]) {

@@ -166,9 +166,55 @@ void seamsAt(rhi::Device& device, HudPass& pass, std::uint32_t width, std::uint3
   CHECK(foreign == 0);
 }
 
+// A layer built for the output's aspect is whole units wide (853 for the 853.33 of a 16:9 output) and is shown at the output's width (hud_scale.h, `hudShownWidth`; the shader repeats it): one opaque quad across
+// the whole layer covers the first and last output columns entirely, on every row (before, they were covered by 62.5 % of a pixel: alpha 159 at 1920 x 1080 and 1280 x 720).
+void edgeColumnsAreCovered(rhi::Device& device, HudPass& pass) {
+  for (const auto& size : {std::pair<std::uint32_t, std::uint32_t>{1920, 1080}, {1280, 720}}) {
+    Layer2d layer;
+    layer.width = 853.0f;
+    layer.quads.push_back(flat(0.0f, 0.0f, layer.width, 448.0f, {1, 0, 0, 1}, Blend2d::Opaque));
+    const auto image = draw(device, pass, layer, size.first, 0, size.second);
+    int thin = 0;
+    for (std::uint32_t y = 0; y < size.second; ++y) {
+      if (at(image, 0, y, size.first).a < 255 || at(image, size.first - 1, y, size.first).a < 255) ++thin;
+    }
+    std::printf("    edge columns %ux%u: %d of %u rows not fully covered\n", size.first, size.second, thin, size.second);
+    CHECK(thin == 0);
+  }
+}
+
+// The resample by row bands (`hudResolveBands`) gives the whole resample's picture byte for byte: the demo's two bars (and a third, translucent one in the middle), at
+// sizes whose layer is wider than 4:3 and letterboxed, drawn once as they are (banded) and once with a transparent turned quad added, which forces the whole resample and changes no
+// pixel of the layer picture (alpha blending of a colour of alpha 0 leaves what lies under it as it is).
+void bandsEqualTheWholeResample(rhi::Device& device, HudPass& pass) {
+  for (const auto& size : {std::pair<std::uint32_t, std::uint32_t>{3024, 1964}, {1920, 1080}, {3840, 2160}, {1280, 960}}) {
+    const float aspect = static_cast<float>(size.first) / static_cast<float>(size.second);
+    Layer2d bars;
+    bars.width = std::max(640.0f, kLayer2dShownRows * aspect);
+    bars.quads.push_back(flat(0.0f, -36.1346f, bars.width, 53.1202f, {0, 0, 0, 1}));
+    bars.quads.push_back(flat(0.0f, 432.709f, bars.width, 48.501f, {0, 0, 0, 1}));
+    bars.quads.push_back(flat(100.3f, 200.4f, 300.0f, 7.3f, {1, 0.5f, 0.25f, 0.6f}));
+    Layer2d whole = bars;
+    Quad2d nothing = flat(0.0f, 0.0f, bars.width, 448.0f, {0, 0, 0, 0});
+    nothing.angle = 0.5f;
+    whole.quads.push_back(nothing);
+    const auto banded = draw(device, pass, bars, size.first, 0, size.second);
+    const auto full = draw(device, pass, whole, size.first, 1, size.second);
+    std::size_t differing = 0, drawn = 0;
+    for (std::size_t i = 0; i < banded.size(); i += 4) {
+      if (banded[i] != full[i] || banded[i + 1] != full[i + 1] || banded[i + 2] != full[i + 2] || banded[i + 3] != full[i + 3]) ++differing;
+      if (full[i + 3] != 0) ++drawn;
+    }
+    std::printf("    bands %ux%u: %zu of %zu pixels differ from the whole resample (%zu drawn)\n", size.first, size.second, differing, banded.size() / 4, drawn);
+    CHECK(banded.size() == full.size() && differing == 0 && drawn > 0);
+  }
+}
+
 void run(rhi::Device& device) {
   const std::vector<assets::HudSheet> sheets = {checker(), solid(0, 255, 0), ticks()};
   HudPass pass(device, sheets, 2);
+
+  bandsEqualTheWholeResample(device, pass);
 
   // Nothing to draw: the target is cleared to transparent black.
   const auto empty = draw(device, pass, Layer2d{});
@@ -422,6 +468,7 @@ void run(rhi::Device& device) {
 
   // No seam at any output size (see seamsAt).
   for (const auto& size : {std::pair<std::uint32_t, std::uint32_t>{597, 448}, {640, 448}, {1280, 960}, {1920, 1080}, {2560, 1080}, {3440, 1440}, {3840, 2160}}) seamsAt(device, pass, size.first, size.second);
+  edgeColumnsAreCovered(device, pass);
   // An output narrower than 4:3 (D202, K10 B6): the 640 layer is kept whole and letterboxed, not cropped. A quad over the layer's whole width and a quarter of its height is red across the output's whole width, in
   // the rows of the shown 4:3 picture only, and the bars above and below stay transparent.
   for (const auto& size : {std::pair<std::uint32_t, std::uint32_t>{720, 1280}, {600, 900}, {900, 900}}) {
@@ -524,7 +571,7 @@ int runOn(std::size_t adapter) {
   options.debug = true;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     const bool unsupported = e.code == rhi::kUnsupportedAdapter;
     std::printf("  %s: %s\n", unsupported ? "SKIP" : "ERROR", e.what());

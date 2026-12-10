@@ -83,7 +83,7 @@ void theMusicTakesItsLeftFromOneVoiceAndItsRightFromTheOther() {
   streams.apply(levelsOf(kMusicLeftVoice, 9000, 111), out);
   streams.apply(levelsOf(kMusicRightVoice, 222, 8000), out);
   streams.apply(sim::StreamDiscStart{37, 4, false}, out);
-  streams.apply(sim::StreamDiscPair{1});
+  streams.apply(sim::StreamDiscPair{1}, out);
   CHECK(out.empty());   // paused: nothing plays until the go
   streams.apply(sim::StreamDiscRun{}, out);
   const auto* start = at<audio::StartStream>(out, 0);
@@ -96,13 +96,22 @@ void theMusicTakesItsLeftFromOneVoiceAndItsRightFromTheOther() {
   CHECK(out.size() == 1 && level != nullptr && level->slot == kMusicSlot && level->left == 9000 && level->right == 4000);
 }
 
-void aPairForAPlayingMusicIsCountedNotApplied() {
+// Kamata#23: the status report's car loop and its engine loop are the two pairs of one four-channel music; the game switches the playing music to the second (`0x2A12F0`). The slot is told to switch, and a
+// restart of the music after it ran out keeps the pair it was switched to.
+void aPairForAPlayingMusicSwitchesIt() {
   SoundStreams streams;
   Commands out;
   streams.apply(sim::StreamDiscStart{5, 4, true}, out);
-  streams.apply(sim::StreamDiscPair{1});
-  CHECK(streams.counts().pairWhilePlaying == 1);
   CHECK(at<audio::StartStream>(out, 0) != nullptr && at<audio::StartStream>(out, 0)->pair == 0);
+  out.clear();
+  streams.apply(sim::StreamDiscPair{1}, out);
+  CHECK((out.size() == 1 && at<audio::SetStreamPair>(out, 0) != nullptr && *at<audio::SetStreamPair>(out, 0) == audio::SetStreamPair{kMusicSlot, 1}));
+  Streams ended{};
+  ended[kMusicSlot].state = audio::StreamState::Ended;
+  streams.progress(ended);
+  out.clear();
+  streams.beginTick(out);
+  CHECK(out.size() == 1 && at<audio::StartStream>(out, 0) != nullptr && at<audio::StartStream>(out, 0)->pair == 1);
 }
 
 void aClipInTheGamesMemoryIsCountedAndSilencesItsSlot() {
@@ -145,8 +154,9 @@ void aClipOnTheMusicsSlotEndsTheMusic() {
   Commands out;
   streams.apply(sim::StreamDiscStart{5, 2, true}, out);
   streams.apply(sim::StreamClip{kMusicSlot, 3, 10}, out);
-  streams.apply(sim::StreamDiscPair{1});
-  CHECK(streams.counts().pairWhilePlaying == 0);   // the music is no longer the slot's
+  out.clear();
+  streams.apply(sim::StreamDiscPair{1}, out);
+  CHECK(out.empty());   // the music is no longer the slot's: nothing to switch
   Streams ended{};
   ended[kMusicSlot].state = audio::StreamState::Ended;
   streams.progress(ended);
@@ -241,7 +251,7 @@ int main() {
   theStreamVoicesAreTheLastThree();
   aClipTakesTheLevelsAndTheReverbOfItsVoice();
   theMusicTakesItsLeftFromOneVoiceAndItsRightFromTheOther();
-  aPairForAPlayingMusicIsCountedNotApplied();
+  aPairForAPlayingMusicSwitchesIt();
   aClipInTheGamesMemoryIsCountedAndSilencesItsSlot();
   aPackageClipPlaysItsRangeOfThePackage();
   aSlotPastTheThirdIsCounted();

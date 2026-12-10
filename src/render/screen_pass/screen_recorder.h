@@ -25,6 +25,9 @@ class ScreenRecorder {
   // far as it was recorded.
   core::Outcome<std::uint64_t> draw(const ScreenDraw& draw, rhi::Texture& output, std::uint32_t finalUse, const ScreenFill& fill = {});   // `fill`: ScreenPass::record's
 
+  // The pass's picture goes until the next draw (`ScreenPass::releasePicture`).
+  void releasePicture() { pass_.releasePicture(); }
+
  private:
   ScreenPass pass_;
   PictureSlots slots_;   // the pass's primitive buffers, by picture in flight

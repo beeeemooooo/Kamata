@@ -183,7 +183,7 @@ int run(rhi::Device& device, const std::string& disc) {
     return 1;
   }
   render::FrameRecorder recorder(device, first.value.frames->scene(), first.value.frames->hudArt().sheets, kWidth, kHeight, clock, render::deterministicAa());
-  host::live::RecorderSceneGpu gpu(device, recorder, &first.value.frames->hudArt());
+  host::live::RecorderSceneGpu gpu(device, recorder, &first.value.frames->hudArt(), nullptr);   // (no texture compression)
   rhi::TextureDesc desc;
   desc.fmt = rhi::Format::RGBA8Unorm;
   desc.w = kWidth;
@@ -253,7 +253,7 @@ int main() {
   options.parkedMs = 1000.0;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     std::printf("no device: %s\n", e.what());
     return e.code == rhi::kUnsupportedAdapter ? 77 : 1;

@@ -169,8 +169,9 @@ float4 main_vs_resolve(uint id : SV_VertexID) : SV_Position
     return float4(corner * 2.0 - 1.0, 0.0, 1.0);
 }
 
-float4 main_ps_resolve(float4 position : SV_Position) : SV_Target0
+// The resample itself: `boxResolveShownLean`, the box resample with no array of weights.
+float4 main_ps_resolve_lean(float4 position : SV_Position) : SV_Target0
 {
     Texture2D<float4> layerPicture = KAMATA_HEAP(Tex2DFloat4, NonUniformResourceIndex(gHeapBase + HUDPASS_SLOT_TEXTURE));
-    return boxResolveShown(layerPicture, position.xy, gOutputWidth, gOutputHeight, gLayerWidth, hudShownHeight(gOutputWidth, gOutputHeight, gLayerWidth));
+    return boxResolveShownLean(layerPicture, position.xy, gOutputWidth, gOutputHeight, gLayerWidth, hudShownHeight(gOutputWidth, gOutputHeight, gLayerWidth));
 }

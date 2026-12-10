@@ -71,7 +71,7 @@ int runLoadingDraw(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     render::ScreenRecorder recorder(*gpu, pictures->images(), 1);   // the recorder the windowed run draws the loading screen with
     const auto output = gpu->createTexture(shotOutputDesc(options, "loading-draw output"));
     const auto fence = recorder.draw(draw.value, *output, rhi::UseCopySrc);

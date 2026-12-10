@@ -11,7 +11,8 @@
 //   tick 60 release voice=0
 //   tick 61 stop voice=0
 //   tick 0 master left=0x3fff right=0x3fff
-//   tick 0 reverb preset=1 left=0 right=0 [half=0]      the room of a half of the voices (0: voices 0 to 23, 1: 24 to 47) and its depths
+//   tick 0 reverb [mode=2] left=0 right=0 [half=0]      the reverb of a half of the voices (0: voices 0 to 23, 1: 24 to 47): its depths (-0x8000 to 0x7FFF) and, when given, the driver's mode (the render starts with
+//                                                        the game's modes, 2 and 3, as 0x295AF8 sets them; a mode empties the reverb)
 //   tick 0 voicereverb voice=0 on=1
 //   tick 0 stream slot=0 entry=5 [channels=2] [pair=0] [pitch=0xeb3] [left=..] [right=..] [reverb=1]      a stream or clip of the disc in a slot (0 to 2)
 //   tick 90 streamlevel slot=0 left=0x1fff right=0x1fff

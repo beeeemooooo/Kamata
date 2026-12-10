@@ -38,6 +38,7 @@ constexpr char kNarrowToggle = 7;
 struct Sprite {
   std::int32_t index = 0, x = 0, y = 0, column = 0, row = 0;
   ColourRef colour;
+  std::int32_t width = -1;   // the width the caller wrote into the sprite table's record before the call (the lap sign's arrow: `0x254FC0`), -1 for the table's own; it sets the quad's width and its texels both
   bool operator==(const Sprite&) const = default;
 };
 // 0x251E78(player): the tachometer pointer at the shown revs (kinds with a needle file).

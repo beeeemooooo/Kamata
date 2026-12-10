@@ -159,8 +159,8 @@ PathResult runPath(Disc& disc, host::MenuSound& sound, std::uint64_t shift) {
 }
 
 // The stored result (BASELINES "K8 A1"): the audio hash chain of the path at the checkpoints and at the end. A change to the mixer, the banks' decoding, the music's levels or a screen's sound calls moves them on purpose.
-constexpr std::uint64_t kStoredCheckpoints[] = {0xd48fb92a4fed8692ull, 0xb3d30ab8f93ff130ull, 0x68e29b0ec99df78cull, 0xa4f34a341c6fe046ull};
-constexpr std::uint64_t kStoredFinal = 0xc60a31a0e60c63d9ull;   // moved by the pitch fix (playtest 5, 1: the note's fine byte counts 1/128 semitone)
+constexpr std::uint64_t kStoredCheckpoints[] = {0xd48fb92a4fed8692ull, 0xb3d30ab8f93ff130ull, 0x57924dcf81e125c6ull, 0x1f356818b95d76b7ull};   // the last two moved by the console's reverb (2026-12-09, BASELINES "Reverb of the console")
+constexpr std::uint64_t kStoredFinal = 0x225c8e7ba7989d73ull;   // moved by the menus' reverb depth (Kamata#23: 0x29A580 sets 0x1FFF at the menus' entry), then by the console's reverb in place of Kamata's own rooms
 constexpr std::uint64_t kStoredTicks = 1502;   // the menus' tick at which the race is chosen
 
 int pathRun() {

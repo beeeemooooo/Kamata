@@ -198,8 +198,11 @@ void applyMenuAnchors(Layer2d& layer, std::vector<MenuPiece>& pieces, const Menu
     for (std::size_t q = piece.firstQuad; q < piece.firstQuad + piece.quadCount; ++q) {
       Quad2d& quad = layer.quads[q];
       if (stretch) {
+        // [ours, owner 2026-12-09, D2059] A stretched quad that ends one unit short of the 4:3 screen's right edge (the information panel's sprite spans -1 to 639, as the game's packet does) goes on to the layer's
+        // right edge on a wider layer, where that unit would show the picture under it as a stripe 2 pixels wide. Inside 4:3 (`extra` 0) the game's own geometry stays.
+        const bool endsShort = extra > 0.0f && quad.width > 0.0f && quad.x + quad.width >= kScreenWidth - 1.0f && quad.x + quad.width < kScreenWidth;
         quad.x *= scale;
-        quad.width *= scale;
+        quad.width = endsShort ? layer.width - quad.x : quad.width * scale;
       } else {
         quad.x += shift;
       }

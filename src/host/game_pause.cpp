@@ -23,6 +23,9 @@ constexpr std::uint32_t kResume = 0, kRetire = 2, kQuit = 4, kSoundPage = 16;   
 constexpr std::size_t kChancesWord = out::kRecordPrefix + (0x1E2D140 - 0x1E2D100) / 4;
 constexpr std::uint32_t kChancesAtStart = 3;
 constexpr std::uint32_t kLettersHandle = 1;   // the 3D letters' model is the builder's art (D1542): any non-zero handle
+// The flow's handler word (`0x334E04`) while a race runs: 0x20001 (`0x212748`, the handler table `0x2F2A68`). The pause and the results it runs in place are race-side handlers: the kit records their sends (the information
+// line's glyph sheet, the hint strip's picture) only off the menus' handler (`MenuKit::raceSide`). Left at 0, a Free Run's or a retire's page drew its information line from the course backdrop's upload (Kamata#20).
+constexpr std::uint32_t kRaceHandler = 0x20001;
 constexpr std::uint32_t kLayerScreen = kLayerKeyPause;
 
 }  // namespace
@@ -97,6 +100,7 @@ void GamePause::open() {
 
 GamePause::Answer GamePause::step(const Facts& facts) {
   ui::menu::MenuState& state = *state_;
+  state.outside[out::kFlowHandler] = kRaceHandler;
   state.outside[pg::kOutsideMode] = facts.raceMode;
   state.outside[pg::kOutsidePort] = facts.port;
   state.outside[pg::kOutsideTouch] = 0;

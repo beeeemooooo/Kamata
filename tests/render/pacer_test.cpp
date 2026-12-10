@@ -628,6 +628,160 @@ int runPacerUnit() {
       clock += 60'000'000'000;
       CHECK(run(stepper, clock, 5'800'000, 1.5, 5'700'000)[0] == 0 && stepper.picturesPerTick() == 4);   // the count of missing windows started again
     }
+
+  // The Mac's policy (`RatePolicy::mac`, render-present.md 5g "the Mac's policy"; owner, 2026-12-08), on a 120 Hz display (two pictures to a tick). The machine is K13 round 9's measurements: at 120 every
+  // picture is made (cost median 6.6 ms, p95 7.5: never room by the cost rule's 6.25 ms); at 60 the GPU's clock is lower (9.1 ms, p95 11.9; under the heavy load 12 ms, still one picture a flip); a heavy
+  // shot at 120 misses one flip in four (96 pictures a second, 20 % short) with 8.5 ms pictures. Each move restarts the window, as the presenter does.
+  {
+    constexpr Nanoseconds p120 = 8'333'333;
+    struct Move {
+      Nanoseconds at;
+      RateMove move;
+      bool probe;
+    };
+    struct Sim {
+      RateStepper stepper;
+      Nanoseconds clock = 0, at120 = 0, total = 0, rampUntil = 0, ramp = 0;   // `ramp`: after a probe's step up, this long of the heavy load (the GPU clock coming back up)
+      std::uint64_t k = 0;
+      std::vector<Move> moves;
+      void go(double seconds, bool heavy) {
+        const Nanoseconds end = clock + static_cast<Nanoseconds>(seconds * 1e9);
+        while (clock < end) {
+          ++k;
+          const bool top = stepper.picturesPerTick() == 2;
+          const bool load = heavy || clock < rampUntil;
+          Nanoseconds interval = 2 * p120, cost = load ? 12'000'000 : (k % 20 == 0 ? 11'900'000 : 9'100'000);
+          if (top) {
+            interval = load && k % 4 == 0 ? 2 * p120 : p120;
+            cost = load ? 8'500'000 : (k % 20 == 0 ? 7'500'000 : 6'600'000);
+            at120 += interval;
+          }
+          clock += interval;
+          total += interval;
+          stepper.noteCost(cost);
+          const RateMove move = stepper.observe(clock);
+          if (move == RateMove::None) continue;
+          moves.push_back({clock, move, stepper.probing()});
+          if (move == RateMove::Up && stepper.probing()) rampUntil = clock + ramp;
+          stepper.restartWindow();
+        }
+      }
+      std::size_t count(RateMove move, Nanoseconds from = 0) const {
+        std::size_t n = 0;
+        for (const Move& m : moves) n += m.move == move && m.at >= from;
+        return n;
+      }
+    };
+    const auto seconds = [](Nanoseconds ns) { return static_cast<double>(ns) / 1e9; };
+    // The default policy is the rule as it was (the PC's): the constants, no probe.
+    CHECK((RatePolicy{} == RatePolicy{RateStepper::kDownWindows, false, 0, RateStepper::kFlapSeconds, RateStepper::kForgetSeconds}) && !(RatePolicy{} == RatePolicy::mac()));
+    CHECK(RatePolicy::mac().probe && RatePolicy::mac().downWindows == 3 && RatePolicy::mac().probeWarmWindows == 1 && RatePolicy::mac().flapSeconds == 60 && RatePolicy::mac().forgetSeconds == 120);
+    // One heavy shot of 4 s in a light run: the Mac steps down after three short windows and is back at 120 within 8 s of the shot's end, by a probe that is kept (no step down follows for a minute); the
+    // old rule (the default policy) steps down after two and never comes back (the costs at 60 have no room: the owner's attract run).
+    {
+      Sim mac{RateStepper(2, p120, RatePolicy::mac())};
+      mac.go(30.0, false);
+      CHECK(mac.moves.empty());
+      mac.go(4.0, true);
+      const Nanoseconds shotEnd = mac.clock;
+      CHECK(mac.moves.size() == 1 && mac.moves[0].move == RateMove::Down && seconds(mac.moves[0].at) > 32.4 && seconds(mac.moves[0].at) < 34.1);   // three windows into the shot (the first may be the one it starts in)
+      mac.go(60.0, false);
+      CHECK(mac.moves.size() == 2 && mac.moves[1].move == RateMove::Up && mac.moves[1].probe && seconds(mac.moves[1].at - shotEnd) < 8.0);
+      CHECK(!mac.stepper.probing() && mac.stepper.picturesPerTick() == 2 && mac.count(RateMove::Down, shotEnd) == 0);
+      Sim pc{RateStepper(2, p120)};
+      pc.go(30.0, false);
+      pc.go(4.0, true);
+      CHECK(pc.moves.size() == 1 && pc.moves[0].move == RateMove::Down && seconds(pc.moves[0].at) < 32.1);   // two windows into the shot
+      pc.go(60.0, false);
+      CHECK(pc.moves.size() == 1 && pc.stepper.picturesPerTick() == 1);   // stays at 60: the old bug, kept on the PC
+    }
+    // The way down needs three missing windows on the Mac, two on the PC (pictures every 11 ms against 8.33: 24 % short, busy).
+    {
+      for (const bool probing : {false, true}) {
+        RateStepper stepper(2, p120, probing ? RatePolicy::mac() : RatePolicy{});
+        Nanoseconds clock = 0;
+        const auto r = run(stepper, clock, 11'000'000, 2.9, 10'900'000);   // two windows closed
+        CHECK(r[0] == (probing ? 0u : 1u));
+        if (probing) CHECK(run(stepper, clock, 11'000'000, 0.6, 10'900'000)[0] == 1 && stepper.picturesPerTick() == 1);   // the third
+      }
+    }
+    // Sustained overload (ten minutes of the heavy load): the Mac stays at 60, probing with a doubling wait (5, 10, 20, 40, 80, 80 ... windows), each probe undone within its two windows (the warm one and
+    // the judged one); the run spends under 5 % of its time at 120 and makes few moves.
+    {
+      Sim mac{RateStepper(2, p120, RatePolicy::mac())};
+      mac.go(600.0, true);
+      const std::size_t probes = mac.count(RateMove::Up), downs = mac.count(RateMove::Down);
+      CHECK(probes >= 8 && probes <= 12 && downs == probes + 1 && mac.stepper.picturesPerTick() == 1);
+      CHECK(static_cast<double>(mac.at120) / static_cast<double>(mac.total) < 0.05 && mac.stepper.hold() == RateStepper::kMostHold);
+      bool fast = true, allProbes = true;
+      for (std::size_t m = 1; m < mac.moves.size(); ++m) {
+        if (mac.moves[m].move != RateMove::Down || mac.moves[m - 1].move != RateMove::Up) continue;
+        fast = fast && seconds(mac.moves[m].at - mac.moves[m - 1].at) < 2.1;   // a failed probe costs two windows, not the three of a sustained step down
+      }
+      for (const Move& m : mac.moves) allProbes = allProbes && (m.move != RateMove::Up || m.probe);
+      CHECK(fast && allProbes);
+    }
+    // Two unrelated shots, the second over two minutes after the first's recovery (`forgetSeconds`, 120): it does not inherit a doubled wait, so it is back within 8 s as well. (Before the round-10 review
+    // the shots were 20 s apart; with `flapSeconds` 60 a second shot that soon is the marginal load below and waits twice as long, by design.)
+    {
+      Sim mac{RateStepper(2, p120, RatePolicy::mac())};
+      mac.go(30.0, false);
+      mac.go(4.0, true);
+      mac.go(130.0, false);
+      CHECK(mac.stepper.picturesPerTick() == 2 && mac.count(RateMove::Up) == 1);
+      mac.go(4.0, true);
+      const Nanoseconds secondEnd = mac.clock;
+      CHECK(mac.stepper.picturesPerTick() == 1 && mac.stepper.hold() == RateStepper::kBaseHold);
+      mac.go(30.0, false);
+      CHECK(mac.count(RateMove::Up, secondEnd) == 1 && mac.stepper.picturesPerTick() == 2);
+      CHECK(seconds(mac.moves.back().at - secondEnd) < 8.0);
+    }
+    // A marginal load (K13 round 10 review): 120 holds for `held` seconds after each kept probe, then the heavy load misses until the step down; 60 is always light. With the round-10 values (flap 10 s,
+    // forget 10 s) every step down came 13 s or more after the up, so the hold went back to 5 and the run cycled every 20 s for ever; raising only the forget (10, 60) keeps the hold at 5 and cycles
+    // as well. The Mac's policy doubles the hold (a step down within a minute of the up) to its most, so the cycles thin out to one every 90 s or more.
+    {
+      const auto marginal = [](const RatePolicy& policy, double held) {
+        Sim mac{RateStepper(2, p120, policy)};
+        mac.go(10.0, false);
+        while (mac.clock < 610'000'000'000) {
+          const bool at120 = mac.stepper.picturesPerTick() == 2;
+          const bool heavy = mac.moves.empty() || (at120 && mac.clock - mac.moves.back().at > static_cast<Nanoseconds>(held * 1e9));
+          mac.go(0.1, heavy);
+        }
+        return std::pair{mac.count(RateMove::Down), mac.stepper.hold()};
+      };
+      for (const double held : {10.0, 15.0, 19.0}) {
+        const auto old = marginal(RatePolicy{3, true, 1, 10, 10}, held), forgetOnly = marginal(RatePolicy{3, true, 1, 10, 60}, held), now = marginal(RatePolicy::mac(), held);
+        CHECK(old.first >= 20 && old.second == RateStepper::kBaseHold);
+        CHECK(forgetOnly.first >= 20 && forgetOnly.second == RateStepper::kBaseHold);
+        CHECK(now.first <= 10 && now.second == RateStepper::kMostHold);
+      }
+    }
+    // The probe's first window is the GPU clock's ramp (here 0.9 s of the heavy load after the step up) and is not judged: the probe is kept on the judged window that holds 120.
+    {
+      Sim mac{RateStepper(2, p120, RatePolicy::mac())};
+      mac.ramp = 900'000'000;
+      mac.go(10.0, false);
+      mac.go(4.0, true);
+      mac.go(30.0, false);
+      CHECK(mac.count(RateMove::Up) == 1 && mac.count(RateMove::Down) == 1 && mac.stepper.picturesPerTick() == 2);
+    }
+    // A pause in a probe (restartWindow) ramps afresh: after the warm window, a pause, then 0.9 s of the ramp again: that window is the warm one again, not the judged one.
+    {
+      Sim mac{RateStepper(2, p120, RatePolicy::mac())};
+      mac.go(10.0, false);
+      mac.go(4.0, true);
+      for (int step = 0; step < 300 && mac.count(RateMove::Up) == 0; ++step) mac.go(0.1, false);   // (bounded: a stepper that never probes fails, it does not hang)
+      CHECK(mac.count(RateMove::Up) == 1);
+      mac.go(1.05, false);   // the warm window has closed; the judged one has just begun
+      mac.stepper.restartWindow();
+      mac.clock += 30'000'000'000;
+      mac.ramp = 0;
+      mac.rampUntil = mac.clock + 900'000'000;   // the clock ramps again after the pause
+      mac.go(30.0, false);
+      CHECK(mac.count(RateMove::Down) == 1 && mac.stepper.picturesPerTick() == 2);
+    }
+  }
   }
 
   // Catch-up (Pacing::catchUp, owner 2026-11-25 "always 60"), Fixed only. A 60 Hz pacing over a display that shows 45 pictures a second: the display time of a picture is the grid's next slot, so about

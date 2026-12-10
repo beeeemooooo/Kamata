@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <atomic>
 #include <exception>
+#include <map>
 #include <memory>
+#include <mutex>
+#include <tuple>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -77,14 +80,40 @@ struct SizedPasses {
   bool hudBlank = false;   // the HUD target holds nothing (the last pass over it was a layer with no quad and no triangle): the next empty layer needs no pass to clear it again (the menus' scene pictures draw their layer elsewhere)
   ComposePass compose;
   std::optional<OverlayLayer> overlay;   // after the passes that hold the targets: released before them
+  std::uint64_t user = 0;   // the recorder that drew with the part last (`FrameRecorder::Impl::id`; `FrameTargetPool`: another's picture is in the history pictures)
 };
 
 }  // namespace
 
+class FrameTargetPool {
+ public:
+  // The part of `w` x `h` with the resolve `aa` (and its upscaler, null for Taa) that a recorder of the pool holds, or none.
+  std::shared_ptr<SizedPasses> find(std::uint32_t w, std::uint32_t h, AntiAliasing aa, const rhi::TemporalUpscaler* upscaler) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    std::erase_if(parts_, [](const auto& entry) { return entry.second.expired(); });
+    const auto found = parts_.find(Key{w, h, aa, upscaler});
+    std::shared_ptr<SizedPasses> part = found == parts_.end() ? nullptr : found->second.lock();
+    if (part && part->taa->failed()) return nullptr;   // a vendor part that failed holds another recorder's last picture: never handed out (its recorders leave it after their next picture)
+    return part;
+  }
+  void add(std::uint32_t w, std::uint32_t h, AntiAliasing aa, const rhi::TemporalUpscaler* upscaler, const std::shared_ptr<SizedPasses>& part) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    parts_[Key{w, h, aa, upscaler}] = part;
+  }
+
+ private:
+  using Key = std::tuple<std::uint32_t, std::uint32_t, AntiAliasing, const rhi::TemporalUpscaler*>;
+  std::mutex mutex_;   // (the pool is the submit thread's; the lock is cheap insurance for a recorder made on another thread)
+  std::map<Key, std::weak_ptr<SizedPasses>> parts_;
+};
+
+std::shared_ptr<FrameTargetPool> makeFrameTargetPool() { return std::make_shared<FrameTargetPool>(); }
+
 struct FrameRecorder::Impl {
-  Impl(rhi::Device& d, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t w, std::uint32_t h, const core::Clock& c, unsigned slots, AntiAliasing aaMode)
+  Impl(rhi::Device& d, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t w, std::uint32_t h, const core::Clock& c, unsigned slots, AntiAliasing aaMode,
+       std::shared_ptr<FrameTargetPool> targets)
       : device(d), clock(c), executor(d, scene, slots * view::kMaxViews), sheets(std::make_shared<const HudSheets>(d, hudSheets)), hudPass(d, sheets, slots * view::kMaxViews), preGradePass(d, sheets, slots * view::kMaxViews),
-        upscaler(makeUpscaler(d, aaMode, aaNote)), aa(upscaler ? aaMode : AntiAliasing::Taa), sized(makeSized(w, h)), fences(slots, 0) {}
+        upscaler(makeUpscaler(d, aaMode, aaNote)), aa(upscaler ? aaMode : AntiAliasing::Taa), pool(std::move(targets)), sized(makeMain(w, h)), fences(slots, 0) {}
 
   // The device's vendor resolve a requested mode needs (shared with every other recorder); null for Taa and where the device cannot make it (the reason is the device's: the mode is then Taa).
   static rhi::TemporalUpscaler* makeUpscaler(rhi::Device& d, AntiAliasing requested, std::string& note) {
@@ -110,6 +139,26 @@ struct FrameRecorder::Impl {
     }
     return std::make_unique<SizedPasses>(device, w, h, AntiAliasing::Taa, nullptr);
   }
+  // The one-picture part: the pool's of this size and resolve when the recorder shares one (`shareTargets`) and a recorder of it holds one, else made (and, with a pool, given to it).
+  std::shared_ptr<SizedPasses> makeMain(std::uint32_t w, std::uint32_t h) {
+    if (!pool) return makeSized(w, h);
+    if (auto found = pool->find(w, h, aa, aa == AntiAliasing::Taa ? nullptr : upscaler)) return found;
+    const AntiAliasing asked = aa;
+    std::shared_ptr<SizedPasses> made = makeSized(w, h);   // (the vendor resolve may fail here: `aa` is then Taa, and the part is the TAA's)
+    if (aa != asked) {   // fell back: the pool may already hold the TAA's part of this size
+      if (auto found = pool->find(w, h, aa, nullptr)) return found;
+    }
+    pool->add(w, h, aa, aa == AntiAliasing::Taa ? nullptr : upscaler, made);
+    return made;
+  }
+  // Before a picture of the one-picture part: a part another recorder drew with last holds its pictures, so this recorder's resolve starts again (a cut) and the part's own memory of the last picture goes.
+  void claimMain() {
+    if (sized->user == id) return;
+    sized->user = id;
+    sized->lastResolve = -1;
+    sized->hudBlank = false;
+    history = {};
+  }
   // After a frame: a vendor resolve that could not do its work during it (its context did not start, its dispatch failed: `AntiAliasingPass::failed`) puts the recorder on the own TAA for
   // good: `aa` becomes Taa with the pass's note, every sized part is made again with the TAA (the GPU is waited for once, here) and the history is dropped (the next picture is a cut).
   // The picture of the frame that failed kept its last content. Parts the recorder does not have yet are made with the TAA when they are needed.
@@ -125,7 +174,7 @@ struct FrameRecorder::Impl {
     aa = AntiAliasing::Taa;
     if (const AntiAliasingFallbackSink sink = fallbackSink().load()) sink(aaNote);   // said where it happens: the menus', the demos' and the cinematic's recorders are not the host's to ask
     device.flush();   // the GPU is done with every list that used the old parts
-    sized = makeSized(sized->targets.width, sized->targets.height);
+    sized = makeMain(sized->targets.width, sized->targets.height);   // (another recorder of the pool still on the failed vendor part finds its failure after its own next picture)
     if (second) second = makeSized(second->targets.width, second->targets.height);
     for (auto& part : split)
       if (part) part = makeSized(part->targets.width, part->targets.height);
@@ -207,7 +256,9 @@ struct FrameRecorder::Impl {
   std::string aaNote;                                // why the mode asked for fell back to Taa (empty when it did not); set before the upscaler is made
   rhi::TemporalUpscaler* upscaler = nullptr;         // borrowed: the device's, the vendor resolve of the mode asked for, made once (before the sized parts that borrow it, released after them)
   AntiAliasing aa;                                   // the effective mode: what was asked for, or Taa when its upscaler could not be made
-  std::unique_ptr<SizedPasses> sized;
+  const std::uint64_t id = nextId();   // (never 0: no part's user yet)
+  std::shared_ptr<FrameTargetPool> pool;   // `shareTargets`: the one-picture part is the pool's (`makeMain`); before `sized`, released after it
+  std::shared_ptr<SizedPasses> sized;      // the one-picture part (shared through `pool` when there is one)
   TaaHistory history;
   std::unique_ptr<SizedPasses> second;   // the second picture's (`recordSecondPicture`): the targets of its own, made at the output's size
   TaaHistory secondHistory;              // and the picture it resolves against
@@ -223,6 +274,11 @@ struct FrameRecorder::Impl {
   unsigned sceneParts = 1;                     // `setSceneParts`: one list until the host asks for more (the windowed run asks for the race's, the menus', the cinematic's and the demos')
   std::uint32_t minPartWeight = kMinWeightPerPart;
 
+  static std::uint64_t nextId() {
+    static std::atomic<std::uint64_t> last{0};
+    return ++last;
+  }
+
   std::uint64_t noteSubmit(std::uint64_t fence) {
     lastSubmit = std::max(lastSubmit, fence);
     return fence;
@@ -233,8 +289,9 @@ struct FrameRecorder::Impl {
   }
 };
 
-FrameRecorder::FrameRecorder(rhi::Device& device, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t width, std::uint32_t height, const core::Clock& clock, AntiAliasing aaMode, unsigned frameSlots)
-    : impl_(std::make_unique<Impl>(device, scene, hudSheets, width, height, clock, frameSlots, aaMode)) {
+FrameRecorder::FrameRecorder(rhi::Device& device, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t width, std::uint32_t height, const core::Clock& clock, AntiAliasing aaMode, unsigned frameSlots,
+                             std::shared_ptr<FrameTargetPool> targets)
+    : impl_(std::make_unique<Impl>(device, scene, hudSheets, width, height, clock, frameSlots, aaMode, std::move(targets))) {
   impl_->sceneInPlace = !scene.meshes.empty();
 }
 
@@ -256,9 +313,27 @@ void FrameRecorder::resize(std::uint32_t width, std::uint32_t height) {
   m.refuseReleased();
   if (width == m.sized->targets.width && height == m.sized->targets.height) return;
   m.device.flush();   // the GPU is done with every list that used the old targets before they are released
-  m.sized = m.makeSized(width, height);
+  m.sized = m.makeMain(width, height);
   m.split = {};       // made again at the new size by the next split frame
   m.dropHistory();    // the old picture is of another size: the next one is a cut
+}
+
+void FrameRecorder::shareTargets(std::shared_ptr<FrameTargetPool> pool) {
+  Impl& m = *impl_;
+  m.refuseReleased();
+  if (!pool) throw std::logic_error("FrameRecorder::shareTargets: no pool");
+  if (pool == m.pool) return;
+  m.pool = std::move(pool);
+  const std::uint32_t w = m.sized->targets.width, h = m.sized->targets.height;
+  const rhi::TemporalUpscaler* upscaler = m.aa == AntiAliasing::Taa ? nullptr : m.upscaler;
+  std::shared_ptr<SizedPasses> found = m.pool->find(w, h, m.aa, upscaler);
+  if (!found) {   // the first of its size and resolve: the own part becomes the pool's (nothing is made)
+    m.pool->add(w, h, m.aa, upscaler, m.sized);
+    return;
+  }
+  if (m.lastSubmit != 0) m.device.flush();   // the GPU is done with every list that used the own part (a recorder that has submitted nothing has not used it)
+  m.sized = std::move(found);
+  m.dropHistory();
 }
 void FrameRecorder::uploadSlice(StagedScene& staged, std::uint64_t budget) {
   impl_->refuseReleased();
@@ -518,6 +593,7 @@ core::Outcome<std::uint64_t> FrameRecorder::record(const CommandStream& stream, 
   KAMATA_ZONE("record frame");
   Impl& m = *impl_;
   TaaPlan plan;
+  if (!m.released) m.claimMain();   // (a released recorder's picture is refused below, touching nothing)
   auto fence = m.recordWhole(stream, output, finalUse, *m.sized, m.history, 0, plan);
   if (!fence.ok()) return fence;
   m.history = plan.next;

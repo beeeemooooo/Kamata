@@ -27,6 +27,9 @@ class LogoRecorder {
   // The last field again (a picture between two ticks), on an output of any size; the field of `frame` is drawn instead when none has been drawn yet (the first picture of the logo has no tick before it).
   core::Outcome<std::uint64_t> repeatField(const view::LogoFrame& frame, rhi::Texture& output, std::uint32_t finalUse);
 
+  // The pass's pictures go until the next field (`LogoPass::releasePictures`); a repeat before it draws the field.
+  void releasePictures() { pass_.releasePictures(); }
+
  private:
   const LogoArt& art_;
   rhi::Device& device_;

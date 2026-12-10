@@ -18,6 +18,7 @@
 #include "host/focus_watch.h"
 #include "host/launch_policy.h"
 #include "host/ini_document.h"
+#include "host/live/device_support.h"
 #include "host/options.h"
 #include "host/path_text.h"
 #include "host/player_settings.h"
@@ -195,6 +196,43 @@ void testSettingsRows() {
   CHECK(adapters.size() == 3 && adapters[0].written.empty() && adapters[1].written == "NVIDIA GeForce RTX 5070" && adapters[2].written == "1" && adapters[2].label == "AMD ; Radeon");
   CHECK(read("adapter", adapters[1].written).adapter == "NVIDIA GeForce RTX 5070");
   CHECK(settingsValues(rowOf("adapter"), {}).size() == 1 && settingsValues(rowOf("fullscreen_resolution"), {}).size() == 1);   // nothing supplied: only the default
+  {   // the vendors' upscalers: offered where the build has them (the default), not on the Mac
+    SuppliedValues noVendor;
+    noVendor.vendorUpscalers = false;
+    std::string withAll, without;
+    for (const SettingsValue& v : settingsValues(rowOf("anti_aliasing"), {})) withAll += v.written + ",";
+    for (const SettingsValue& v : settingsValues(rowOf("anti_aliasing"), noVendor)) without += v.written + ",";
+    CHECK(withAll == "off,taa,dlaa,fsr,");
+    CHECK(without == "off,taa,");
+    CHECK(settingsValues(rowOf("rate"), noVendor).size() == settingsValues(rowOf("rate"), {}).size());   // no other row changes
+    // The tearing rows (K13 review B1): a backend that can tear (D3D12; the host passes true even in a default run, where the swap chain was made without the flag) shows VRR On and Uncapped; the Mac (false) hides both.
+    const auto writtenOf = [&](std::string_view key, bool tearing) {
+      SuppliedValues s;
+      s.tearing = tearing;
+      std::string out = ",";
+      for (const SettingsValue& v : settingsValues(rowOf(key), s)) out += v.written + ",";
+      return out;
+    };
+    CHECK(writtenOf("vrr", true).find(",true,") != std::string::npos && writtenOf("rate", true).find(",uncapped,") != std::string::npos);
+    CHECK(writtenOf("vrr", false).find(",true,") == std::string::npos && writtenOf("rate", false).find(",uncapped,") == std::string::npos);
+    CHECK(writtenOf("vrr", false).find(",false,") != std::string::npos && writtenOf("rate", false).find(",60,") != std::string::npos);
+    // The call site's question, per backend (K13 re-review item 4): Direct3D 12 offers the tearing rows whether or not the swap chain was made with the flag (always true: the first version's `tearingAvailable()` alone
+    // hid VRR On and Uncapped from every default Windows run); Metal offers them exactly when its chain can tear.
+    using kamata::host::live::tearingRowsOffered;
+    CHECK(tearingRowsOffered(kamata::rhi::Backend::D3D12, false) && tearingRowsOffered(kamata::rhi::Backend::D3D12, true));
+    CHECK(!tearingRowsOffered(kamata::rhi::Backend::Metal, false) && tearingRowsOffered(kamata::rhi::Backend::Metal, true));
+    // The scene's lists (K13 performance slice): the Deck's three on Direct3D 12, one on Metal.
+    CHECK(kamata::host::live::defaultSceneParts(kamata::rhi::Backend::D3D12, 3) == 3);
+    CHECK(kamata::host::live::defaultSceneParts(kamata::rhi::Backend::Metal, 3) == 1);
+    PlayerSettings ini;
+    ini.antiAliasing = kamata::render::AntiAliasing::Fsr;
+    ini.temporal = true;
+    const std::vector<std::string_view> args = {"--race"};
+    auto line = parseCommandLine(args);
+    CHECK(line.ok());
+    applyPlayerSettings(line.value.options, ini, line.value.given, false);
+    CHECK(line.value.options.antiAliasing == kamata::render::AntiAliasing::Taa);   // an ini that names fsr means taa where there is none
+  }
 
   // The values survive the file: written with writeSetting's document, read back by value().
   std::vector<IniProblem> none;
@@ -379,9 +417,14 @@ void testSettingsFile(const fs::path& work) {
   CHECK(first.ok() && first.value && second.ok() && !second.value && readAll(once) == "first");
   for (const auto& entry : fs::directory_iterator(folder)) CHECK(entry.path().filename().string().find(".tmp-") == std::string::npos);   // no temporary left
 
-  CHECK(resolveSettingPath("C:/root", "") == fs::path());
-  CHECK(resolveSettingPath("C:/root", "disc") == fs::path("C:/root") / "disc");
-  CHECK(resolveSettingPath("C:/root", "D:/games/rr5.chd") == fs::path("D:/games/rr5.chd"));
+#if defined(_WIN32)
+  const fs::path root = "C:/root", absolute = "D:/games/rr5.chd";   // a drive letter is what makes a path absolute here
+#else
+  const fs::path root = "/root", absolute = "/games/rr5.chd";
+#endif
+  CHECK(resolveSettingPath(root, "") == fs::path());
+  CHECK(resolveSettingPath(root, "disc") == root / "disc");
+  CHECK(resolveSettingPath(root, absolute.string()) == absolute);
 }
 
 // The command line, then the player's settings over it: what the entry point does.
@@ -512,6 +555,21 @@ void testDataRoot(const fs::path& work) {
   const DataRoot locked = chooseDataRoot(exe, fallback, [](const fs::path&) { return false; });
   CHECK(!locked.portable && locked.folder == fallback && fs::is_directory(fallback));
   CHECK(!chooseDataRoot({}, fallback).portable);
+
+  // A program inside a Mac application bundle keeps its files in the per-user folder, with no note, even when the bundle can be written (K13 slice 13).
+  CHECK(insideAppBundle(fs::path("/Applications/Kamata.app/Contents/Resources/")) && insideAppBundle(fs::path("/Applications/Kamata.app/Contents/MacOS")));
+  CHECK(insideAppBundle(fs::path("/Users/someone/Games/Kamata.app/Contents")) && insideAppBundle(fs::path("rel/Kamata.app/Contents/Resources")));
+  CHECK(!insideAppBundle(fs::path("/Applications/Kamata.app")) && !insideAppBundle(fs::path("/Users/someone/build/src/host/")) && !insideAppBundle(fs::path()));
+  CHECK(!insideAppBundle(fs::path("/Users/someone/Contents/Resources")) && !insideAppBundle(fs::path("/Users/someone/Kamata.app.d/Contents")) && !insideAppBundle(fs::path("/")));
+  const fs::path bundleFallback = work / "bundle fallback";
+  fs::remove_all(bundleFallback);
+  const DataRoot bundled = bundledDataRoot(bundleFallback);
+  CHECK(!bundled.portable && bundled.folder == bundleFallback && bundled.note.empty() && fs::is_directory(bundleFallback));
+  CHECK(!insideAppBundle(fs::path("/Applications/Kamata.APP/Contents/Resources")) && !insideAppBundle(fs::path("/Applications/Kamata.app/contents/Resources")));   // matched as written
+  CHECK(insideAppBundle(fs::path("/Users/someone/foo.app/Contents/build/src/host")));   // a build tree inside a bundle counts as bundled
+  const DataRoot noPrefPath = bundledDataRoot({});   // SDL_GetPrefPath gave nothing: no folder, a note that nothing is kept
+  CHECK(!noPrefPath.portable && noPrefPath.folder.empty() && noPrefPath.note.find("nothing will be kept") != std::string::npos);
+  CHECK(chooseDataRoot(exe, {}, [](const fs::path&) { return false; }).note.find("nothing will be kept") != std::string::npos);
 
   // The career is copied in once: not when the old folder has none, then copied, then never over the root's own.
   CHECK(adoptOldFile(portable, old, "career.kcar").empty() && !fs::exists(exe / "career.kcar"));
@@ -691,7 +749,7 @@ void testGraphics() {
   const auto traced = parse({"--race", "--shot", "5", "--ray-shadows", "--ray-reflections"}, ini);
   CHECK(traced.ok() && traced.value.rayShadows && traced.value.rayReflections && carried(traced.value).rayShadows && carried(traced.value).rayReflections);
   CHECK(parse({"--race", "--expect", "0123456789abcdef", "--ray-shadows"}, ini).value.rayShadows);
-  CHECK(!parse({"--race", "--shot", "5", "--anti-aliasing", "dlaa"}, ini).ok() && !parse({"--race", "--headless", "--anti-aliasing", "fsr"}, ini).ok() && !parse({"--race", "--headless", "--ray-shadows"}, ini).ok());
+  CHECK(!parse({"--race", "--shot", "5", "--anti-aliasing", "dlaa"}, ini).ok() && !parse({"--race", "--headless", "--anti-aliasing", "fsr"}, ini).ok() && !parse({"--race", "--headless", "--ray-shadows"}, ini).ok() && !parse({"--race", "--headless", "--texture-filtering", "on"}, ini).ok());
   CHECK(parse({"--race", "--shot", "5", "--anti-aliasing", "taa"}, ini).ok());
   {   // the developer's switch (K9 AA1, V5) lets a shot or a deterministic run draw with the chosen anti-aliasing; a run with no device still refuses it, and without the switch the run is the own TAA's
     const auto dev = parse({"--race", "--shot", "5", "--dev-anti-aliasing", "--anti-aliasing", "fsr"}, ini);
@@ -700,6 +758,15 @@ void testGraphics() {
     CHECK(carriedAntiAliasing(parse({"--race", "--shot", "5"}, ini).value) == AntiAliasing::Taa);
   }
   {   // K10 draw steps: the developer's choice of the pixel shader's stencil reference: auto by default, off and on named, anything else and a run with no device refused
+    CHECK(!parse({"--race", "--shot", "5"}, ini).value.devCarSplit.has_value());   // not given: the backend's default (on for Metal, off for Direct3D 12)
+    CHECK(parse({"--race", "--shot", "5", "--dev-car-split", "on"}, ini).value.devCarSplit == true);
+    CHECK(parse({"--race", "--shot", "5", "--dev-car-split", "off"}, ini).value.devCarSplit == false);
+    CHECK(!parse({"--race", "--shot", "5", "--dev-car-split", "x"}, ini).ok());
+    CHECK(!parse({"--race", "--shot", "5", "--dev-car-split"}, ini).ok());
+    CHECK(!parse({"--race", "--headless", "--dev-car-split", "off"}, ini).ok() && !parse({"--race", "--headless", "--dev-car-split", "on"}, ini).ok() && parse({"--race", "--headless"}, ini).ok());
+    CHECK(!parse({"--race", "--shot", "5", "--dev-warmup", "on"}, ini).ok());   // removed after round 9 (render-frame.md 2b)
+    for (const char* gone : {"--dev-lean", "--dev-dof-fold"})   // removed when the lean paths and the fold became the only ones (the PC's A/B, owner 2026-12-09)
+      CHECK(!parse({"--race", "--shot", "5", gone, "on"}, ini).ok());
     CHECK(parse({"--race", "--shot", "5"}, ini).value.devStencilRef == StencilRefChoice::Auto);
     CHECK(parse({"--race", "--shot", "5", "--dev-stencil-ref", "off"}, ini).value.devStencilRef == StencilRefChoice::Off);
     CHECK(parse({"--race", "--shot", "5", "--dev-stencil-ref", "on"}, ini).value.devStencilRef == StencilRefChoice::On);
@@ -712,6 +779,67 @@ void testGraphics() {
     CHECK(!parse({"--race", "--shot", "5", "--debug", "--dev-stencil-ref", "on"}, ini).ok());
     CHECK(parse({"--race", "--shot", "5", "--dev-stencil-ref", "off", "--debug"}, ini).ok());
     CHECK(parse({"--race", "--shot", "5", "--dev-stencil-ref", "on"}, ini).ok());
+  }
+  {   // [graphics] texture_filtering: on in a fresh file (the player's default), off by word, a bad word names its line; --texture-filtering on|off wins; every run nobody plays has it off unless the switch says on
+    CHECK(defaults.settings.textureFiltering && fresh.value("graphics", "texture_filtering") == std::optional<std::string>("on") && PlayerSettings{}.textureFiltering);
+    CHECK(!readPlayerSettings(IniDocument::parse("[graphics]\ntexture_filtering = OFF\n", problems)).settings.textureFiltering && readPlayerSettings(IniDocument::parse("[graphics]\ntexture_filtering = on\n", problems)).settings.textureFiltering);
+    const SettingsRead badFiltering = readPlayerSettings(IniDocument::parse("[graphics]\ntexture_filtering = lots\n", problems));
+    CHECK(badFiltering.problems.size() == 1 && badFiltering.problems[0].line == 2 && badFiltering.settings.textureFiltering);
+    CHECK(readPlayerSettings(repairedSettings("[graphics]\ntexture_filtering = lots\n")).settings.textureFiltering);
+    const auto filteringRow = std::find_if(settingsRows().begin(), settingsRows().end(), [](const SettingsRow& r) { return r.key == "texture_filtering"; });
+    CHECK(filteringRow != settingsRows().end() && filteringRow->when == SettingWhen::NextRace && !filteringRow->needsRayQueries && filteringRow->page == SettingsPage::Graphics && filteringRow->label == "Texture filtering");
+    const RaceOptions nothing;
+    CHECK(!nothing.textureFiltering && !kamata::render::Settings{}.textureFiltering);   // the options' and the renderer's own defaults are off
+    const auto played = parse({}, ini);   // a run played by hand: the ini's choice, and the switch wins each way
+    CHECK(played.ok() && played.value.textureFiltering && carried(played.value).textureFiltering);
+    PlayerSettings offIni;
+    offIni.textureFiltering = false;
+    CHECK(!parse({}, offIni).value.textureFiltering && parse({"--texture-filtering", "on"}, offIni).value.textureFiltering && !parse({"--texture-filtering", "off"}, ini).value.textureFiltering);
+    CHECK(!parse({"--texture-filtering", "on", "--texture-filtering", "off"}, ini).ok() && parse({"--texture-filtering", "on", "--texture-filtering", "on"}, ini).ok());
+    CHECK(!parse({"--texture-filtering"}, ini).ok() && !parse({"--texture-filtering", "lots"}, ini).ok());
+    for (const auto& args : unplayed) {   // (the ini says on, `ini` above): off, in the options and in what reaches the renderer
+      const auto run = parse(args, ini);
+      CHECK(run.ok() && !run.value.textureFiltering && !carried(run.value).textureFiltering);
+    }
+    {   // the menu's live choice reaches the options the next race is loaded with, and from them its render settings
+      RaceOptions next = parse({}, offIni).value;
+      useGraphicsChoice(next, GraphicsChoice::TextureFiltering, true);
+      useGraphicsChoice(next, GraphicsChoice::RayShadows, true);
+      useGraphicsChoice(next, GraphicsChoice::RayReflections, true);
+      useGraphicsChoice(next, GraphicsChoice::Lighting, true);
+      const kamata::render::Settings s = carried(next);
+      CHECK(s.textureFiltering && s.rayShadows && s.rayReflections && s.lighting == kamata::render::Lighting::Rt);
+      useGraphicsChoice(next, GraphicsChoice::TextureFiltering, false);
+      useGraphicsChoice(next, GraphicsChoice::Lighting, false);
+      CHECK(!carried(next).textureFiltering && carried(next).lighting == kamata::render::Lighting::Game && carried(next).rayShadows);
+    }
+    const auto shotOn = parse({"--race", "--shot", "5", "--texture-filtering", "on"}, offIni);   // ...unless the switch is given
+    CHECK(shotOn.ok() && shotOn.value.textureFiltering && carried(shotOn.value).textureFiltering);
+    CHECK(parse({"--fast-forward", "--texture-filtering", "on"}, ini).value.textureFiltering && !parse({"--fast-forward"}, ini).value.textureFiltering);
+  }
+  {   // [graphics] texture_compression: the same rules (on for the player, D2; off in every run nobody plays unless the switch says on, so the pins never see it)
+    CHECK(defaults.settings.textureCompression && fresh.value("graphics", "texture_compression") == std::optional<std::string>("on") && PlayerSettings{}.textureCompression);
+    CHECK(!readPlayerSettings(IniDocument::parse("[graphics]\ntexture_compression = off\n", problems)).settings.textureCompression);
+    const SettingsRead bad = readPlayerSettings(IniDocument::parse("[graphics]\ntexture_compression = lots\n", problems));
+    CHECK(bad.problems.size() == 1 && bad.problems[0].line == 2 && bad.settings.textureCompression);
+    const auto row = std::find_if(settingsRows().begin(), settingsRows().end(), [](const SettingsRow& r) { return r.key == "texture_compression"; });
+    CHECK(row != settingsRows().end() && row->when == SettingWhen::NextRace && !row->needsRayQueries && row->page == SettingsPage::Graphics && row->label == "Texture compression");
+    CHECK(!RaceOptions{}.textureCompression && !kamata::render::Settings{}.textureCompression);
+    const auto played = parse({}, ini);
+    CHECK(played.ok() && played.value.textureCompression && carried(played.value).textureCompression);
+    PlayerSettings offIni;
+    offIni.textureCompression = false;
+    CHECK(!parse({}, offIni).value.textureCompression && parse({"--texture-compression", "on"}, offIni).value.textureCompression && !parse({"--texture-compression", "off"}, ini).value.textureCompression);
+    for (const auto& args : unplayed) {
+      const auto run = parse(args, ini);
+      CHECK(run.ok() && !run.value.textureCompression && !carried(run.value).textureCompression);
+    }
+    CHECK(!parse({"--fast-forward"}, ini).value.textureCompression);
+    RaceOptions next = parse({}, offIni).value;   // the menu's live choice reaches the next race's render settings
+    useGraphicsChoice(next, GraphicsChoice::TextureCompression, true);
+    CHECK(carried(next).textureCompression && !carried(next).rayShadows);
+    useGraphicsChoice(next, GraphicsChoice::TextureCompression, false);
+    CHECK(!carried(next).textureCompression);
   }
   CHECK(!parse({"--fast-forward", "--anti-aliasing", "fsr"}, ini).ok() && parse({"--fast-forward", "--ray-shadows"}, ini).value.rayShadows);
   CHECK(!parse({"--anti-aliasing", "taa", "--anti-aliasing", "fsr"}, ini).ok() && parse({"--anti-aliasing", "fsr", "--anti-aliasing", "fsr"}, ini).ok());

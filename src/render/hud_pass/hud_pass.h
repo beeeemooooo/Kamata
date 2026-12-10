@@ -53,6 +53,9 @@ class HudPass {
   // heap index `record` passes. The caller retires the old sheets (`HudSheets::retire`) for the frames in flight.
   void useSheets(std::shared_ptr<const HudSheets> sheets);
 
+  // The layer's own pictures go (retired: a frame in flight may still read them) until the next `record` makes them again (memory audit 2026-12-10, C). The layer is drawn whole every record.
+  void releaseLayerPictures();
+
   // Appends the pass for `layer` to `cl` (open, the caller's), drawing into `hud` (RGBA8; the pass puts it in the render-target state). `frame` picks the quad buffer (modulo
   // `framesInFlight`). **The quads are written into the mapped buffer when this is called, with no fence:** the caller must have waited for the GPU to finish the last submission that recorded with the same `frame % framesInFlight`, and records once per slot per submission (the host's frame recorder passes its own slot index, so its slot count must be `framesInFlight`). The triangles are drawn among the quads by their `quadsBefore` (Layer2d: after every quad by default), from a second buffer written the same way, textured as the quads are when they name a sheet. Fails, touching nothing, for a layer over the quad or triangle capacity, a layer whose triangles are out of order (`trianglesInOrder`) or a quad or triangle that names a texture the pass does not hold.
   // `boundPictures` (Layer2d version 5): the descriptor heap index of each bound picture the layer may name (`kBoundPicture0` is [0]); the caller has put each in the shader-read state and keeps it alive

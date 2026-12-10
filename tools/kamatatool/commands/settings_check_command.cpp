@@ -108,7 +108,7 @@ int runSettingsCheck(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     render::MenuRecorder recorder(*gpu, art.value.sheets, 1);
     const auto output = gpu->createTexture(shotOutputDesc(options, "settings-check output"));
     const auto fence = recorder.draw(built.layer, true, *output, rhi::UseCopySrc);

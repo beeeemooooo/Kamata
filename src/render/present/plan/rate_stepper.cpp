@@ -4,7 +4,7 @@
 
 namespace kamata::render {
 
-RateStepper::RateStepper(std::uint32_t top, core::Nanoseconds displayPeriod) {
+RateStepper::RateStepper(std::uint32_t top, core::Nanoseconds displayPeriod, const RatePolicy& policy) : policy_(policy) {
   if (top < 2 || displayPeriod <= 0) return;   // nothing below one picture to a tick: off
   top_ = level_ = top;
   displayPeriod_ = displayPeriod;
@@ -33,6 +33,7 @@ void RateStepper::restartWindow() {
   pictures_ = 0;
   costCount_ = 0;
   missing_ = roomy_ = 0;
+  if (probing_) warmLeft_ = policy_.probeWarmWindows;   // a probe interrupted (a pause, a rebased timeline) ramps up again
 }
 
 core::Nanoseconds RateStepper::costPercentile(unsigned percent) const {
@@ -85,16 +86,30 @@ RateMove RateStepper::close(core::Nanoseconds now) {
   // Short of pictures, and busy: the machine cannot hold the level. Short of pictures with cheap pictures (or no costs told): a hitch of a load or a scene change, which proves nothing of the level either way.
   const bool short_ = pictures_ * 100 < expected * (100 - kMissPercent);
   const bool missing = short_ && isBusy();
-  const bool roomy = !short_ && hasRoom();
+  // Room for the level above: its p95 cost fits the level above's period (the default policy), or, with the probe policy, the window simply held this level (the cost at a lower level is the GPU's lower
+  // clock's, not the machine's: the probe asks the level above itself).
+  const bool roomy = !short_ && higher() != 0 && (policy_.probe || hasRoom());
   costCount_ = 0;
+  // A probe: its first windows are the GPU clock's ramp and not judged; then the first window that holds the level keeps it, and one that misses undoes it at once (a hitch's window decides nothing).
+  bool probeFailed = false;
+  if (probing_) {
+    if (warmLeft_ > 0) {
+      --warmLeft_;
+      missing_ = roomy_ = 0;
+      return RateMove::None;
+    }
+    if (missing) probeFailed = true;
+    else if (!short_) probing_ = false;
+  }
   missing_ = missing ? missing_ + 1 : 0;
   roomy_ = roomy ? roomy_ + 1 : 0;
-  if (missing_ >= kDownWindows && lower() != 0) {
-    // A step down soon after a step up: the two rates are about the machine's limit, and the way back up waits longer each time.
-    if (everUp_ && now - lastUp_ < static_cast<core::Nanoseconds>(kFlapSeconds) * kWindow) hold_ = std::min(hold_ * 2, kMostHold);
-    else if (!everUp_ || now - lastUp_ >= static_cast<core::Nanoseconds>(kForgetSeconds) * kWindow) hold_ = kBaseHold;
+  if ((missing_ >= policy_.downWindows || probeFailed) && lower() != 0) {
+    // A step down soon after a step up (a failed probe, or a level that held for a few seconds): the two rates are about the machine's limit, and the way back up waits longer each time.
+    if (everUp_ && now - lastUp_ < static_cast<core::Nanoseconds>(policy_.flapSeconds) * kWindow) hold_ = std::min(hold_ * 2, kMostHold);
+    else if (!everUp_ || now - lastUp_ >= static_cast<core::Nanoseconds>(policy_.forgetSeconds) * kWindow) hold_ = kBaseHold;
     level_ = lower();
     missing_ = roomy_ = 0;
+    probing_ = false;
     return RateMove::Down;
   }
   if (roomy_ >= hold_) {
@@ -102,6 +117,8 @@ RateMove RateStepper::close(core::Nanoseconds now) {
     lastUp_ = now;
     everUp_ = true;
     missing_ = roomy_ = 0;
+    probing_ = policy_.probe;
+    warmLeft_ = policy_.probeWarmWindows;
     return RateMove::Up;
   }
   return RateMove::None;

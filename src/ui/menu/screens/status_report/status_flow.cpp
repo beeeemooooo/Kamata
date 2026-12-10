@@ -7,6 +7,7 @@
 #include "ui/menu/kit/ext/car_table.h"
 #include "ui/menu/kit/ext/draw_primitives.h"
 #include "ui/menu/kit/ext/exe_tables.h"
+#include "ui/menu/kit/ext/race_helpers.h"
 #include "ui/menu/kit/ext/results_bank.h"
 #include "ui/menu/kit/ext/turntable.h"
 #include "ui/menu/kit/ext/u1b_primitives.h"
@@ -21,6 +22,7 @@ namespace {
 
 namespace u1b = kit::ext::u1b;
 namespace bank = kit::ext::bank;
+namespace race = kit::ext::race;
 using Arg = u1b::FormatArg;
 
 // ---- Sites (the jal's address plus 8, read from the disassembly; none of these is reached by W1, so none is proved by a row) --------------------------------------------------------------------------------------
@@ -42,7 +44,7 @@ constexpr Site kNameWidth = 0x24E014, kNameColourA = 0x24E02C, kNameColourB = 0x
 constexpr Site kLineAColourA = 0x24E06C, kLineAColourB = 0x24E078, kLineAText = 0x24E094, kPointsColourA = 0x24E0B0, kPointsColourB = 0x24E0BC, kPointsText = 0x24E0D8;
 constexpr Site kMilesColourA = 0x24E1A0, kMilesColourB = 0x24E1B0, kMilesText = 0x24E1D0, kPageRestoreA = 0x24E1E0, kPageRestoreB = 0x24E1F0;
 constexpr Site kSwatchGauge = 0x24E244, kSwatchFill = 0x24E268, kBarGauge = 0x24E294, kBarFill = 0x24E2D4, kCornerGauge = 0x24E2E8, kCornerSprite[4] = {0x24E318, 0x24E340, 0x24E364, 0x24E384};
-constexpr Site kRowColour[2] = {0x24E390, 0x24E39C}, kRowLine = 0x24E3C0, kWashColour = 0x24E3F8, kWashFill = 0x24E410, kTileColour = 0x24E468, kTileSprite = 0x24E488, kBoxPacket = 0x24E4B4;
+constexpr Site kRowColour[2] = {0x24E390, 0x24E39C}, kRowLine = 0x24E3C0, kWashColour = 0x24E3F8, kWashFill = 0x24E410, kTileColour = 0x24E468, kTileSprite = 0x24E488, kOvalCall = 0x24E4B4;
 constexpr Site kDimSave = 0x24E4CC, kDimGauge = 0x24E4E0, kDimFade = 0x24E500, kDimColour = 0x24E520, kDimFill = 0x24E538, kDimRestore = 0x24E544, kPageCue = 0x24FD30;
 
 // ---- The game's numbers ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -171,7 +173,7 @@ void drawStatusPage(MenuKit& kit) {
   const int image = asInt(kit.word(word::kFrame)) / 2 % 4 + 0x74;
   for (int column = 0; column < 10; ++column)
     for (int row = 0; row < 8; ++row) kit.sprite(kTileSprite, image, column << 6, row << 6, 0xFFFFFF, 1, kit.colour(kTileColour, 0x9D));
-  kit.directPacket(kBoxPacket, 0x25A110, {0x104, 0x8C, 0x140, 0xB0});   // `0x25A110`: a rectangle packet (not logged)
+  race::helper(kit, kOvalCall, 0x25A110, {0x104, 0x8C, 0x140, 0xB0});   // `0x25A110(0x104, 0x8C, 0x140, 0xB0)`: the oval's glow (half-axes 260 and 140 round (320, 176)); the race helper records its arguments in the call's integers
   kit.colourSave(kDimSave, 0, 0x9C);
   kit.colourFade(kDimFade, 0x9C, fadeAmount(kit.gauge(kDimGauge, step - 0x50, 0x3C, 0x7F)));
   kit.fill(kDimFill, kPageRect, 0, 0, 0x280, 0x1C0, kit.colour(kDimColour, 0x9C), 0xFFFFFF, 1);

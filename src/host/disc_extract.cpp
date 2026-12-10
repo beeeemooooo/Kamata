@@ -10,6 +10,7 @@
 
 #include "core/sha256.h"
 #include "host/file_bytes.h"
+#include "host/lock_file.h"
 #include "host/path_text.h"
 
 namespace kamata::host {
@@ -140,9 +141,10 @@ DiscExtraction extractDisc(assets::FileSystem& source, const fs::path& folder, c
   std::error_code ec;
   fs::create_directories(part, ec);
   if (ec) return {ExtractStatus::Failed, "cannot make " + utf8Of(part) + ": " + ec.message()};
-  // Held open for the whole unpack: on Windows a file open for writing cannot be deleted, so another start sees the unpack as in progress (`clearUnfinishedUnpack`); its presence marks the folder ours.
-  std::optional<std::ofstream> lock(std::in_place, part / kUnpackLockName, std::ios::binary | std::ios::trunc);
-  if (!*lock) return {ExtractStatus::Failed, "cannot make " + utf8Of(part / kUnpackLockName)};
+  // Held for the whole unpack, so another start sees the unpack as in progress (`clearUnfinishedUnpack`); its presence marks the folder ours.
+  std::optional<HeldLockFile> lock(std::in_place, part / kUnpackLockName);
+  if (lock->state() == LockState::Held) return {ExtractStatus::Failed, "another start of Kamata is unpacking the disc into " + utf8Of(part) + " now"};
+  if (lock->state() != LockState::Acquired) return {ExtractStatus::Failed, lock->error()};
   const auto fail = [&](ExtractStatus status, std::string message) {
     lock.reset();
     std::error_code left;
@@ -176,8 +178,11 @@ UnfinishedUnpack clearUnfinishedUnpack(const fs::path& folder) {
   std::error_code ec;
   if (!fs::exists(fs::symlink_status(part, ec))) return UnfinishedUnpack::None;
   if (fs::is_symlink(fs::symlink_status(part, ec)) || !fs::is_directory(part, ec) || !fs::is_regular_file(part / kUnpackLockName, ec)) return UnfinishedUnpack::NotOurs;
-  fs::remove(part / kUnpackLockName, ec);   // fails while the unpacking start holds it open
-  if (ec) return UnfinishedUnpack::InProgress;
+  switch (removeLockFileUnlessHeld(part / kUnpackLockName).state) {
+    case LockState::Held: return UnfinishedUnpack::InProgress;   // the unpacking start holds it
+    case LockState::Failed: return UnfinishedUnpack::CouldNotRemove;
+    case LockState::Acquired: break;
+  }
   fs::remove_all(part, ec);
   return ec ? UnfinishedUnpack::CouldNotRemove : UnfinishedUnpack::Removed;
 }

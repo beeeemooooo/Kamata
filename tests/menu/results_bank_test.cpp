@@ -24,7 +24,16 @@ struct Poll {
 
 class Fake : public MenuServices {
  public:
-  std::int32_t sound(Site, SoundFn, std::span<const std::int32_t>) override { return 0; }
+  std::int32_t sound(Site site, SoundFn fn, std::span<const std::int32_t> args) override {
+    sounds.push_back(Sound{fn, site, std::vector<std::int32_t>(args.begin(), args.end())});
+    return 0;
+  }
+  struct Sound {
+    SoundFn fn;
+    Site site;
+    std::vector<std::int32_t> args;
+  };
+  std::vector<Sound> sounds;
   std::uint32_t random(Site) override { return 0; }
   std::int32_t loader(Site site, LoaderFn fn, std::span<const std::int32_t> args) override {
     polls.push_back(Poll{fn, site, std::vector<std::int32_t>(args.begin(), args.end())});
@@ -66,6 +75,7 @@ int main() {
     CHECK(r.services.polls[0].fn == LoaderFn::StreamWait && r.services.polls[0].site == kSites.streamWait);
     for (std::size_t i = 1; i < 4; ++i) CHECK(r.services.polls[i].fn == LoaderFn::BankLoad && r.services.polls[i].site == kSites.loadPoll && (r.services.polls[i].args == std::vector<std::int32_t>{0x3D7, 3, 0}));
     CHECK(r.services.polls[4].fn == LoaderFn::StreamWait);
+    CHECK(r.services.sounds.empty());   // sites without reverb depth sites (0x299F50's) set no depth
   }
   // A step word the game never writes: no call and no end.
   {
@@ -82,6 +92,15 @@ int main() {
     CHECK(bank::resultsBankLoad(kit) == 0);
     CHECK(r.state.outside[outside_word::kResultsBankStep] == 1);
     CHECK(r.services.polls.size() == 1 && r.services.polls[0].site == 0x29A130);
+    // Kamata#23: 0x29A0E0's step 0 sets the reverb's depth 0x1FFF on both halves (0x295C58, mode -1), at its two call sites.
+    CHECK(r.services.sounds.size() == 2);
+    for (std::size_t half = 0; half < r.services.sounds.size() && half < 2; ++half) {
+      const auto& s = r.services.sounds[half];
+      CHECK(s.fn == SoundFn::ReverbDepth && s.site == (half == 0 ? 0x29A154u : 0x29A168u));
+      CHECK((s.args == std::vector<std::int32_t>{static_cast<std::int32_t>(half), 0x1FFF, 0x1FFF, -1}));
+    }
+    CHECK(bank::resultsBankLoad(kit) == 0);   // step 1, the poll: no depth again
+    CHECK(r.services.sounds.size() == 2);
   }
   if (g_failures == 0) std::printf("menu_results_bank_unit: all checks passed\n");
   return g_failures == 0 ? 0 : 1;

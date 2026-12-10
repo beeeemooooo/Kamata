@@ -13,6 +13,9 @@ namespace kamata::ui::menu::kit::ext::bank {
 struct VoiceLoadSites {
   Site streamWait;
   Site loadPoll;
+  // `0x29A0E0`'s step 0 ends by setting the reverb's depth on both halves (`0x295C58(half, 0x1FFF, 0x1FFF, -1)`, Kamata#23: the results' announcer); `0x299F50` sets none. The two calls' sites, 0: no call.
+  Site reverbDepth[2] = {0, 0};
+  std::int32_t depth = 0;
 };
 
 // One step of a voice bank load, one call a tick, over the caller's step word (`step`, the game's own word: one machine per word, never two at once). Step 0 stops the music (a library call), starts the stream wait
