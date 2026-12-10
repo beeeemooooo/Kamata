@@ -40,7 +40,7 @@ struct WheelConfig {
   bool invertSteering = false;
   bool invertThrottle = false;
   bool invertBrake = false;
-  float deadzone = 0.02f;               // fraction of half the steering travel that is still centre
+  float deadzone = 0.0f;                // fraction of half the steering travel that is still centre (0: none)
   float linearity = 1.0f;               // 1 linear; above 1 softer near the centre, below 1 sharper
   float range = 1.0f;                   // the steering travel used, 0.1..1 (a short "wheel range")
   // The calibration the ini holds (`wheel_min`, `wheel_max`, `wheel_centre`, and each pedal's): the raw axis values

@@ -74,7 +74,7 @@ struct PlayerSettings {
   int wheelAxis = 0;
   bool wheelInvert = false;
   float wheelRange = 1.0f;                 // the steering travel used, 0.1..1
-  float wheelDeadzone = 0.02f;
+  float wheelDeadzone = 0.0f;              // 0: a wheel reports its centre exactly; any band is a lag the player feels
   float wheelLinearity = 1.0f;
   std::string pedalDevice;                 // empty: a pedal-like joystick is looked for
   bool pedalsOnWheel = false;

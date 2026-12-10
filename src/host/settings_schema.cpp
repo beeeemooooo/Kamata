@@ -151,7 +151,7 @@ std::vector<Key> wheelKeys() {
          why = "wheel_deadzone is 0 to 0.5";
          return readFloatIn(v, 0.0, 0.5, s.wheelDeadzone);
        },
-       "; The part of the wheel's travel around the centre that is still straight ahead (a fraction of half the travel; 0.02 is 2 %).", "0.02"},
+       "; The part of the wheel's travel around the centre that is still straight ahead (a fraction of half the travel; 0.02 is 2 %). 0: none, the car answers the smallest turn.", "0"},
       {"controls", "wheel_linearity",
        [](const std::string& v, PlayerSettings& s, std::string& why) {
          why = "wheel_linearity is 0.5 to 2.0";

@@ -239,9 +239,12 @@ void aWheelIsTheGamesSchemeThree() {
   CHECK(host::wheelAxesOf(reading, config).steeringPosition < -0.99f);
   reading.steering = 0;
   CHECK(host::wheelAxesOf(reading, config).steering == 0x80 && host::wheelAxesOf(reading, config).steeringPosition == 0.0f);
-  reading.steering = 300;   // inside the 2 % dead zone
+  reading.steering = 300;   // no dead zone by default: a small turn already moves the byte off centre
+  CHECK(host::wheelAxesOf(reading, config).steering == 0x81);
+  config.deadzone = 0.02f;  // inside a 2 % dead zone
   CHECK(host::wheelAxesOf(reading, config).steering == 0x80);
   CHECK(host::wheelAxesOf(reading, config).steeringPosition > 0.0f && host::wheelAxesOf(reading, config).steeringPosition < 0.02f);   // the spring sees where the wheel is
+  config.deadzone = 0.0f;
   config.invertSteering = true;
   reading.steering = 32767;
   CHECK(host::wheelAxesOf(reading, config).steering == 1 && host::wheelAxesOf(reading, config).steeringPosition < -0.99f);
