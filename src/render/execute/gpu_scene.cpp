@@ -229,6 +229,14 @@ struct StagedUpload::Impl {
     return p;
   }
 
+  // A piece that has no room in the ring even when the ring is empty: no wait for the GPU would ever make room for it, so the upload fails here, naming it, instead of
+  // trying again every slice (a scene that never becomes whole, and the menus' car gate waiting on it with the screen black: issue #27).
+  [[noreturn]] void refuseUnplaceable(const Piece& p) const {
+    const rhi::SubresourceLayout at = device.copyLayout(p.format, p.level->width, p.level->height, 0);
+    refuse("texture " + std::to_string(texture) + " level " + std::to_string(p.mip) + (p.plane ? " (its alpha plane)" : "") + ", " + std::to_string(p.level->width) + " x " + std::to_string(p.level->height) +
+           ": its copy layout of " + std::to_string(at.bytes) + " bytes does not fit the upload ring of " + std::to_string(ringBytes) + " bytes");
+  }
+
   // The room the GPU has finished with comes back; an empty ring starts again at 0.
   void reclaim() {
     const std::uint64_t completed = device.completed();
@@ -344,7 +352,10 @@ bool StagedUpload::recordSlice(rhi::CommandList& cl, std::uint64_t budget) {
     else if (m.cursor == 3) {
       static constexpr std::uint8_t kOpaque = 255;
       cl.use(gpu_.opaqueAlpha.get(), rhi::UseCopyDst);
-      if (!copyPiece(gpu_.opaqueAlpha.get(), rhi::Format::R8Unorm, 1, 1, 0, 1, [](std::uint32_t) { return std::span<const std::uint8_t>(&kOpaque, 1); })) break;
+      if (!copyPiece(gpu_.opaqueAlpha.get(), rhi::Format::R8Unorm, 1, 1, 0, 1, [](std::uint32_t) { return std::span<const std::uint8_t>(&kOpaque, 1); })) {
+        if (m.inFlight.empty()) refuse("the opaque alpha texel does not fit the upload ring of " + std::to_string(m.ringBytes) + " bytes");   // (as a texture's level below: no wait would make room)
+        break;
+      }
       cl.use(gpu_.opaqueAlpha.get(), rhi::UseShaderRead);
     } else {
       while (m.texture < m.textureCount && m.level >= m.plan.pieces[m.texture]) ++m.texture, m.level = 0;
@@ -356,7 +367,10 @@ bool StagedUpload::recordSlice(rhi::CommandList& cl, std::uint64_t budget) {
       }
       rhi::Texture* const texture = piece.plane ? gpu_.alphaPlanes[m.texture].get() : gpu_.textures[m.texture].get();
       if (piece.first) cl.use(texture, rhi::UseCopyDst);
-      if (!copyPiece(texture, piece.format, level.width, level.height, piece.mip, pieceRows(level, piece.format), [&](std::uint32_t y) { return pieceRow(level, piece.format, y); })) break;   // no room until the GPU passes the lists before: the next slice goes on
+      if (!copyPiece(texture, piece.format, level.width, level.height, piece.mip, pieceRows(level, piece.format), [&](std::uint32_t y) { return pieceRow(level, piece.format, y); })) {
+        if (m.inFlight.empty()) m.refuseUnplaceable(piece);   // the ring is empty and the level still has no room: no wait would ever give it (issue #27 stalled here, the screen black)
+        break;   // no room until the GPU passes the lists before: the next slice goes on
+      }
       if (piece.last) cl.use(texture, rhi::UseShaderRead);
       ++m.level;
       continue;   // textures advance by their own cursor
@@ -376,6 +390,7 @@ bool StagedUpload::canRecord() {
   Impl& m = *impl_;
   if (m.cursor < kTexturesCursor || done()) return true;
   m.reclaim();
+  if (m.inFlight.empty()) return true;   // an empty ring: the next slice records, and refuses a piece that has no room even now (`refuseUnplaceable`) rather than waiting for room that never comes
   const Impl::Piece piece = m.pieceAt(m.texture, m.level);
   return m.place(piece.format, piece.level->width, piece.level->height).has_value();
 }

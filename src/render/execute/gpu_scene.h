@@ -59,7 +59,8 @@ class StagedUpload {
   void submitted(std::uint64_t fence);
   // Whether every copy has been recorded.
   bool done() const;
-  // Whether the next `recordSlice` would record something: false only when the ring has no room for the next texture level yet (no list need be begun and submitted for nothing).
+  // Whether the next `recordSlice` would record something: false only when the ring has no room for the next texture level yet (no list need be begun and submitted for nothing). An empty ring always
+  // says true: a level that has no room even then is refused by that `recordSlice` (rhi::Error), since no wait would ever make room for it (issue #27).
   bool canRecord();
   // Blocks until the GPU has passed the oldest list that holds room of the ring (nothing when none does): for a caller that must finish the upload now (`uploadScene`, `Executor::replaceScene`).
   void waitForRoom();

@@ -4,6 +4,7 @@
 //   - Read with the linear and the anisotropic filters, B is C within 50 dB (a device may filter a block format at its own precision).
 //   - The alpha the draws write is A's: the plane holds the alpha exactly, at every level.
 //   - B is A within 35 dB: BC7's colour error on these smooth pictures (the quality figure, not a pin).
+//   - A BC7 level under a block (2 x 2, 1 x 1) has the copy layout of the whole block, as in its chain's (issue #27: the runtime's answer for such a level alone is not relied on).
 //   - The encoder on the GPU (bc7_gpu_encoder.h): its blocks opaque, the same twice and the same in several submissions as alone, the decoded colour within 3 dB of the processor's encode at every level, the alpha exact.
 #include <algorithm>
 #include <cmath>
@@ -22,6 +23,9 @@
 #include "render/frontend/build_frame.h"
 #include "render/texture_codec/texture_codec.h"
 #include "rhi/error.h"
+#ifdef _WIN32
+#include "rhi/test_hooks.h"   // the copy layout hook (Direct3D 12)
+#endif
 
 using namespace kamata::render;
 namespace view = kamata::view;
@@ -207,6 +211,39 @@ int runOn(std::size_t adapter) {
   }
   const int failuresBefore = g_failures;
   try {
+    // Issue #27: a BC7 level under a block (the 2 x 2 and 1 x 1 levels of a full chain, uploaded one level at a time by gpu_scene.cpp) is laid out as the whole block it is stored in, the
+    // same as in the chain's own layout, whatever the runtime would answer for a 2 x 2 BC7 texture (an invalid description: Windows 10's black car select).
+    rhi::SubresourceLayout chain[4];
+    device->copyLayoutChain(rhi::Format::BC7, 8, 8, 4, 0, chain);
+    for (const std::uint32_t side : {4u, 2u, 1u}) {
+      const rhi::SubresourceLayout one = device->copyLayout(rhi::Format::BC7, side, side, 0);
+      const rhi::SubresourceLayout& inChain = chain[side == 4 ? 1 : side == 2 ? 2 : 3];
+      std::printf("    BC7 %u x %u level: layout %u x %u, %u rows, %llu bytes (in the chain %u x %u, %llu bytes)\n", side, side, one.width, one.height, one.rows, static_cast<unsigned long long>(one.bytes), inChain.width,
+                  inChain.height, static_cast<unsigned long long>(inChain.bytes));
+      CHECK(one.bytes == 16 && one.rows == 1 && one.bytes == inChain.bytes && one.rows == inChain.rows);
+      CHECK(one.width == 4 && one.height == 4 && inChain.width == 4 && inChain.height == 4);   // (both backends round a footprint up to the block)
+    }
+#ifdef _WIN32
+    // And when the runtime does answer a level's layout as invalid (all ones, the hook), the scene's upload fails, naming copyLayout, instead of waiting for room in its ring for ever (before the fix the upload never
+    // ended, and the window's car select stayed black with nothing in the log).
+    {
+      Scene compressed = makeScene(true);
+      for (SceneTexture& t : compressed.textures) t = compressTexture(t);
+      rhi::answerCopyLayoutsAsInvalidForTest(true);
+      bool refused = false;
+      try {
+        Executor executor(*device, compressed, 1);
+      } catch (const rhi::Error& e) {
+        refused = e.code == rhi::kLimitExceeded && std::string(e.what()).find("copyLayout") != std::string::npos;
+        std::printf("    a copy layout answered as invalid: %s\n", e.what());
+      } catch (...) {
+        rhi::answerCopyLayoutsAsInvalidForTest(false);   // never left on for the checks after
+        throw;
+      }
+      rhi::answerCopyLayoutsAsInvalidForTest(false);
+      CHECK(refused);
+    }
+#endif
     for (const bool filtered : {false, true}) {
       const Scene a = makeScene(filtered);
       Scene b = a, c = a;

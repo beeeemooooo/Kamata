@@ -85,7 +85,7 @@ add_test(NAME render_texture_crop_gpu COMMAND kamata_texture_crop_gpu_tests)
 set_tests_properties(render_texture_crop_gpu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS gpu)
 # Compressed scene textures on the GPU: BC7 colour and the R8 alpha plane read as the codec wrote them, the alpha exact (texture_compression_gpu_test.cpp).
 add_executable(kamata_texture_compression_gpu_tests texture_compression_gpu_test.cpp)
-target_link_libraries(kamata_texture_compression_gpu_tests PRIVATE kamata_tool_frame_submit kamata_render_execute kamata_render_texture_codec kamata_render_frontend kamata_rhi kamata_core)
+target_link_libraries(kamata_texture_compression_gpu_tests PRIVATE kamata_tool_frame_submit kamata_rhi_test_hooks kamata_render_execute kamata_render_texture_codec kamata_render_frontend kamata_rhi kamata_core)
 target_include_directories(kamata_texture_compression_gpu_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
 kamata_warnings(kamata_texture_compression_gpu_tests)
 kamata_sanitize(kamata_texture_compression_gpu_tests)

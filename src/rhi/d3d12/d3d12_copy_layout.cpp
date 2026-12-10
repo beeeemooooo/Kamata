@@ -4,7 +4,10 @@
 //
 // rhi/d3d12/d3d12_copy_layout.cpp -- the layout of a texture's mips in a buffer for copies (Direct3D 12's placed footprints).
 #include "rhi/d3d12/d3d12_impl.h"
+#include "rhi/d3d12/d3d12_removal.h"
 
+#include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <vector>
 
@@ -38,6 +41,49 @@ void refuseDepth(Format f, const char *call)
     }
 }
 
+// A level of a block-compressed format is described to GetCopyableFootprints in whole blocks: a 2 x 2 or 1 x 1 level of BC7 (the last
+// levels of a full mip chain) as the 4 x 4 block it is stored in. A BC texture whose sides are not whole blocks is an invalid
+// description, and what the runtime answers for one is its own: Windows 11's rounds it up to the block (measured), and the
+// documented answer for an invalid description is all ones, which the upload's ring never finds room for (issue #27: a black
+// car select on Windows 10, with texture filtering and compression both on, the only case that makes BC7 levels under a block).
+void wholeBlocks(Format f, uint32_t &w, uint32_t &h)
+{
+    const FormatInfo info = formatInfo(f);
+    if (!info.compressed)
+        return;
+    w = (w + info.blockW - 1) / info.blockW * info.blockW;
+    h = (h + info.blockH - 1) / info.blockH * info.blockH;
+}
+
+// The runtime's answer for a description it finds invalid (UINT64_MAX offsets and sizes, UINT_MAX rows) is refused here, naming the
+// call, rather than handed on as a layout no buffer can hold.
+void refuseInvalid(const D3D12_PLACED_SUBRESOURCE_FOOTPRINT &fp, UINT rows, UINT64 rowBytes, Format f, uint32_t w, uint32_t h,
+                   int level, const char *call)
+{
+    if (fp.Offset != UINT64_MAX && rows != UINT_MAX && rowBytes != UINT64_MAX && fp.Footprint.RowPitch != 0)
+        return;
+    char message[180];
+    if (level < 0) // a one-level query: `w` x `h` is the level itself (in whole blocks)
+        std::snprintf(message, sizeof message, "%s: Direct3D 12 gives no copy layout for a %u x %u level of format %u", call, w, h,
+                      static_cast<unsigned>(f));
+    else
+        std::snprintf(message, sizeof message, "%s: Direct3D 12 gives no copy layout for level %d of a %u x %u texture of format %u",
+                      call, level, w, h, static_cast<unsigned>(f));
+    fail(kLimitExceeded, message, __FILE__, __LINE__);
+}
+
+// A chain's first level of a block-compressed format in whole blocks (what a texture of it must be): refused otherwise, as copyLayout
+// would round it and the chain could not.
+void refusePartBlocks(Format f, uint32_t w, uint32_t h)
+{
+    const FormatInfo info = formatInfo(f);
+    if (!info.compressed || (w % info.blockW == 0 && h % info.blockH == 0))
+        return;
+    char message[140];
+    std::snprintf(message, sizeof message, "copyLayoutChain: a %u x %u chain of a block-compressed format is not whole blocks", w, h);
+    fail(kLimitExceeded, message, __FILE__, __LINE__);
+}
+
 // `bytes` runs to the end of the last row, not to the end of the pitch-aligned footprint.
 SubresourceLayout layoutOf(const D3D12_PLACED_SUBRESOURCE_FOOTPRINT &fp, UINT rows, UINT64 rowBytes)
 {
@@ -56,12 +102,16 @@ SubresourceLayout layoutOf(const D3D12_PLACED_SUBRESOURCE_FOOTPRINT &fp, UINT ro
 SubresourceLayout DeviceImpl::copyLayout(Format f, uint32_t w, uint32_t h, uint64_t baseOffset) const
 {
     refuseDepth(f, "copyLayout");
+    wholeBlocks(f, w, h);
     const D3D12_RESOURCE_DESC d = footprintDesc(f, w, h, 1);
     baseOffset = (baseOffset + kPlacementAlignment - 1) & ~(kPlacementAlignment - 1);
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
     UINT rows = 0;
     UINT64 rowBytes = 0;
     device_->GetCopyableFootprints(&d, 0, 1, baseOffset, &fp, &rows, &rowBytes, nullptr);
+    if (copyLayoutRefused()) // the test hook: the runtime's documented answer for an invalid description (rhi/test_hooks.h)
+        fp.Offset = UINT64_MAX, rows = UINT_MAX, rowBytes = UINT64_MAX;
+    refuseInvalid(fp, rows, rowBytes, f, w, h, -1, "copyLayout");
     return layoutOf(fp, rows, rowBytes);
 }
 
@@ -69,6 +119,7 @@ void DeviceImpl::copyLayoutChain(Format f, uint32_t w, uint32_t h, uint32_t leve
                                  SubresourceLayout *out) const
 {
     refuseDepth(f, "copyLayoutChain");
+    refusePartBlocks(f, w, h);
     const D3D12_RESOURCE_DESC d = footprintDesc(f, w, h, levels);
     baseOffset = (baseOffset + kPlacementAlignment - 1) & ~(kPlacementAlignment - 1);
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> fp(levels);
@@ -76,7 +127,10 @@ void DeviceImpl::copyLayoutChain(Format f, uint32_t w, uint32_t h, uint32_t leve
     std::vector<UINT64> rowBytes(levels);
     device_->GetCopyableFootprints(&d, 0, levels, baseOffset, fp.data(), rows.data(), rowBytes.data(), nullptr);
     for (uint32_t l = 0; l < levels; ++l)
+    {
+        refuseInvalid(fp[l], rows[l], rowBytes[l], f, w, h, static_cast<int>(l), "copyLayoutChain");
         out[l] = layoutOf(fp[l], rows[l], rowBytes[l]);
+    }
 }
 
 } // namespace kamata::rhi::d3d12
