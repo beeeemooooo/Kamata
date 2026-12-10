@@ -8,7 +8,7 @@
 #include <thread>
 
 #include "check.h"
-#include "host/wheel_ffb_belt.h"
+#include "host/wheel_ffb_model.h"
 #include "host/wheel_ffb_sender.h"
 
 int g_failures = 0;
@@ -42,7 +42,7 @@ host::FfbState rolling() {
   host::FfbState state;
   state.active = true;
   state.speed = 40.0f;
-  state.lateral = 10.0f;
+  state.lateral = 0.15f;   // a slip angle of about 9 degrees
   return state;
 }
 
@@ -93,7 +93,7 @@ void theMasterClampAndThePeriodicChannelsStayBounded() {
   tuning.gain = 10.0f;
   tuning.maxTorqueNm = 0.25f;
   host::FfbState hard = rolling();
-  hard.lateral = 30.0f;
+  hard.lateral = 0.6f;
   hard.steeringAngle = 1.5f;
   hard.slipRate = -8.0f;
   hard.travelRate = {4.0f, 4.0f, 4.0f, 4.0f};
@@ -214,23 +214,21 @@ void aSoftLandingAndANormalWheelDownStayQuiet() {
   CHECK(std::fabs(device.last().constant) < 0.01f);
 }
 
-void theBeltSoftensAStepAndIsStable() {
+// No belt: once the soft start is over, a change of the car's slip reaches the wheel within a few ticks, not over
+// the tenth of a second a belt stage took.
+void aChangeReachesTheWheelQuickly() {
+  FakeDevice device;
   host::FfbTuning tuning;
-  host::BeltFilter belt;
-  // A step of the full arcade torque: the belt does not pass it instantly ...
-  belt.step(3.0f, 0.001f, tuning);
-  CHECK(belt.torque > 0.0f && belt.torque < 1.5f);
-  // ... and settles on it within a few belt time constants.
-  for (int i = 0; i < 200; ++i) belt.step(3.0f, 0.001f, tuning);
-  CHECK(std::fabs(belt.torque - 3.0f) < 0.15f);
-  // A stalled frame cannot leave a runaway state.
-  for (int i = 0; i < 50; ++i) belt.step(3.0f, 0.2f, tuning);
-  CHECK(std::fabs(belt.torque) < tuning.maxTorqueNm * 2.0f + 1.0f);
-
-  host::FfbTuning off = tuning;
-  off.belt = false;
-  host::BeltFilter direct;
-  CHECK(direct.step(3.0f, 0.001f, off) == 3.0f);   // no belt: the target at once
+  host::WheelFfbSender sender(device, tuning, waitOneMillisecond);
+  host::FfbState straightOn = rolling();
+  straightOn.lateral = 0.0f;
+  hold(sender, straightOn, 700);
+  CHECK(std::fabs(device.last().constant) < 0.01f);
+  host::FfbState slide = rolling();
+  slide.lateral = 0.4f;
+  hold(sender, slide, 40);
+  const float expected = host::wheelFfbTorque(slide, tuning, 0.0f).total / tuning.devicePeakTorqueNm;
+  CHECK(std::fabs(device.last().constant - expected) < 0.15f * std::fabs(expected) + 0.01f);
 }
 
 }  // namespace
@@ -244,7 +242,7 @@ int main() {
   anImpactIsAShortShake();
   aHardLandingShakes();
   aSoftLandingAndANormalWheelDownStayQuiet();
-  theBeltSoftensAStepAndIsStable();
+  aChangeReachesTheWheelQuickly();
   if (g_failures != 0) {
     std::printf("%d check(s) failed\n", g_failures);
     return 1;

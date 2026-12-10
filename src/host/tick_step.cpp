@@ -60,7 +60,6 @@ TickResult stepTickCritical(RaceSession& session, const RaceSource& source, std:
     if (live && live->wheel) ffb.wheelPosition = live->wheelPosition;
     ffb.speed = car.speed;
     ffb.lateral = car.velocityBearing;
-    ffb.frontForce = car.wheels[0].spreadForce.x + car.wheels[1].spreadForce.x;
     ffb.load = car.load;
     ffb.revs = car.revs;
     ffb.slip = car.slip;

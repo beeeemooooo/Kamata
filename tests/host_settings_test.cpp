@@ -146,9 +146,9 @@ void testSettingsRows() {
   }
   const auto fileOnly = [](std::string_view key) { return std::any_of(fileOnlySettings().begin(), fileOnlySettings().end(), [&](const FileOnlyKey& f) { return f.key == key; }); };
   CHECK(fileOnly("disc") && fileOnly("career") && fileOnly("settings_shown") && fileOnly("check_updates") && fileOnly("update_notified") && fileOnly("wheel_device") &&
-        fileOnly("wheel_min") && fileOnly("wheel_deadzone") && fileOnly("engine") && fileOnly("friction") && fileOnly("understeer") && fileOnly("belt_resonance_hz") &&
-        fileOnly("belt_damping") && fileOnly("belt_friction_nm") && fileOnly("belt_viscous_nm_s_rad") && fileOnly("belt_slew_nm_s") && fileOnly("wheel_rotation_degrees") &&
-        fileOnlySettings().size() == 26);
+        fileOnly("wheel_min") && fileOnly("wheel_deadzone") && fileOnly("engine") && fileOnly("friction") && fileOnly("understeer") && fileOnly("sat_invert") &&
+        fileOnly("wheel_rotation_degrees") &&
+        fileOnlySettings().size() == 22);
 
   // The values written for a choice are what the setting reads.
   const auto rowOf = [](std::string_view key) -> const SettingsRow& {
@@ -186,10 +186,15 @@ void testSettingsRows() {
   // The wheel's button rows: `none` is -1, a number is the joystick index (the Buttons page learns one by a press).
   CHECK(read("wheel_button_start", "none").wheelButtons[0] == -1 && read("wheel_button_start", "5").wheelButtons[0] == 5);
   CHECK(read("wheel_button_gear_up", "12").wheelButtons[4] == 12 && read("wheel_button_circle", "127").wheelButtons[8] == 127);
-  CHECK(read("preset", "direct-drive-firm").ffbPreset == "direct-drive-firm" && read("preset", "arcade-belt").ffbPreset == "arcade-belt");
+  CHECK(read("preset", "direct-drive-firm").ffbPreset == "direct-drive-firm" && read("preset", "arcade-belt").ffbPreset == "direct-drive" &&
+        read("preset", "arcade-belt-safe").ffbPreset == "direct-drive-soft");   // the old names still load
   CHECK(read("landing", "150").ffbLanding == 1.5f);
   CHECK(read("device_peak_torque_nm", "5.5").ffbDevicePeakTorqueNm == 5.5f && read("max_torque_nm", "3.2").ffbMaxTorqueNm == 3.2f);
-  CHECK(read("belt", valueOf("belt", "Off")).ffbBelt == false);
+  {   // sat_invert is file-only (no row): read it through its own section
+    PlayerSettings s;
+    std::string why;
+    CHECK_WHY(readSettingValue("ffb", "sat_invert", "true", s, why) && s.ffbSatInvert, why);
+  }
 
   // Ranges: draw distance 0 to 16 (0 is the game's), load threads auto and 1 to 8; each value written as the setting reads it.
   const std::vector<SettingsValue> distance = settingsValues(rowOf("draw_distance"), {});
@@ -464,16 +469,16 @@ void testOptionsOverIni() {
     CHECK(opts.ok() && !opts.value.wheel.enabled && opts.value.wheel.steeringAxis == 3 && opts.value.wheel.invertSteering && opts.value.wheel.range == 0.8f);
     CHECK(opts.ok() && opts.value.wheel.deadzone == 0.03f && opts.value.wheel.steeringMin == -30000 && opts.value.wheel.steeringMax == 30000 && opts.value.wheel.steeringCentre == 120);
     CHECK(opts.ok() && opts.value.wheel.throttleAxis == 2 && opts.value.wheel.brakeAxis == 3 && opts.value.wheel.pedalsOnWheel && opts.value.wheel.buttons[8] == 9);
-    CHECK(opts.ok() && !opts.value.ffb && opts.value.ffbTuning.gain == 1.0f && opts.value.ffbTuning.maxTorqueNm == 3.5f && opts.value.ffbTuning.landingNm == 1.6f);   // the preset wins over gain and understeer
-    PlayerSettings arcade;
-    arcade.ffbPreset = "arcade-belt";
-    const auto belt = parse({}, arcade);
-    CHECK(belt.ok() && belt.value.ffbTuning.belt && belt.value.ffbTuning.maxTorqueNm == 3.2f && belt.value.ffbTuning.satNm == 3.0f && belt.value.ffbTuning.gain == 1.0f);
+    CHECK(opts.ok() && !opts.value.ffb && opts.value.ffbTuning.gain == 1.0f && opts.value.ffbTuning.maxTorqueNm == 5.0f &&
+          std::fabs(opts.value.ffbTuning.landingNm - 1.25f * FfbTuning{}.landingNm) < 1.0e-4f);   // the preset wins over gain and understeer
+    PlayerSettings dd;   // the default preset is the model's own tuning
+    const auto native = parse({}, dd);
+    CHECK(native.ok() && native.value.ffbTuning.maxTorqueNm == 5.0f && native.value.ffbTuning.satNm == FfbTuning{}.satNm && native.value.ffbTuning.gain == 1.0f);
     PlayerSettings custom = w;
     custom.ffbPreset = "custom";
     const auto tuned = parse({}, custom);
     CHECK(tuned.ok() && tuned.value.ffbTuning.gain == 0.2f && tuned.value.ffbTuning.understeer == 0.9f &&
-          std::fabs(tuned.value.ffbTuning.landingNm - 1.2f * 1.4f) < 1.0e-4f);
+          std::fabs(tuned.value.ffbTuning.landingNm - 1.2f * FfbTuning{}.landingNm) < 1.0e-4f);
   }
   // The full-screen resolution is the ini's alone: a run played by hand takes it, with --size too (Alt+Enter can still make the window full screen); a run nobody plays keeps the desktop's.
   PlayerSettings modeIni = ini;

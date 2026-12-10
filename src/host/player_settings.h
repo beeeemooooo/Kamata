@@ -91,19 +91,14 @@ struct PlayerSettings {
   // `wheel_button_*` key in [controls]).
   std::array<int, 9> wheelButtons{{-1, -1, -1, -1, -1, -1, -1, -1, -1}};
   // [ffb] (ours): the wheel's torque in Nm at the rim. `device_peak_torque_nm` is what full authority produces and
-  // `max_torque_nm` caps the arcade-sized torque; the components are percentages (100 is the model's own, 0 off, up
-  // to 200). The belt keys emulate the arcade's ~3.5 Nm belt-drive servo on a direct-drive wheel.
+  // `max_torque_nm` caps the constant force; the components are percentages (100 is the model's own, 0 off, up
+  // to 200). The model targets a direct-drive base: no belt or servo is emulated.
   bool ffb = true;
-  std::string ffbPreset = "arcade-belt";   // custom uses the component keys; a named preset sets all of them (see apply_settings)
+  std::string ffbPreset = "direct-drive";   // custom uses the component keys; a named preset sets all of them (see apply_settings)
   float ffbGain = 1.0f;
   float ffbDevicePeakTorqueNm = 5.0f;
-  float ffbMaxTorqueNm = 3.2f;
-  bool ffbBelt = true;
-  float ffbBeltResonanceHz = 25.0f;
-  float ffbBeltDamping = 0.8f;
-  float ffbBeltFrictionNm = 0.30f;
-  float ffbBeltViscousNmPerRadSec = 0.08f;
-  float ffbBeltSlewNmPerSec = 50.0f;
+  float ffbMaxTorqueNm = 5.0f;
+  bool ffbSatInvert = false;
   float ffbWheelRotationDegrees = 270.0f;
   float ffbSat = 1.0f;
   float ffbDamping = 1.0f;

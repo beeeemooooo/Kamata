@@ -36,13 +36,20 @@ struct SteeringResult {
 };
 
 // `dt` is the game's time step (a global); with no input the value is multiplied by dt * 12 per tick (a denormal product is flushed: `steering_detail::flushedIfDenormal`).
-inline SteeringResult steeringResponse(const SteeringTuning& tuning, std::int8_t input, float dt, float value) {
+//
+// `direct` (ours, not the original's): an absolute steering wheel's response. The original ramps the value toward its bound by a fixed step a
+// tick and lets it decay when the input is centred, which smooths a d-pad or a stick but puts a lag and a curve between a wheel and the car.
+// With `direct` the value is the bound itself (or zero at the centre): the same speed-dependent scale, linear in the input and with no ramp.
+// Only the wheel's pad type asks for it (BoundTree::steering), so the pads the original was checked with are unchanged.
+inline SteeringResult steeringResponse(const SteeringTuning& tuning, std::int8_t input, float dt, float value, bool direct = false) {
   float magnitude = static_cast<float>(input);
   if (magnitude < 0.0f) magnitude = -magnitude;
   SteeringResult out;
   out.negativeLimit = (tuning.negativeScale * magnitude) / 127.0f;
   out.positiveLimit = (tuning.positiveScale * magnitude) / 127.0f;
-  if (input == 0) {
+  if (direct) {
+    value = input == 0 ? 0.0f : input < 0 ? out.negativeLimit : out.positiveLimit;
+  } else if (input == 0) {
     value = steering_detail::flushedIfDenormal(value * (dt * 12.0f));
   } else if (input < 0) {
     value = value + tuning.negativeStep;

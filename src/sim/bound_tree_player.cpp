@@ -158,8 +158,12 @@ void BoundTree::forceLimit(std::uint32_t car) {
 }
 
 void BoundTree::steering(std::uint32_t car, std::uint32_t player) {
-  stepCarSteeringResponse(carAt(car), steeringByteOf(player), data_.constants.timeStep,
-                          [this, car](std::int32_t mode) { steeringRate(car, static_cast<std::uint32_t>(mode)); });
+  // A player on the analog wheel (pad type 3, the host's PC wheel) steers linearly with no ramp (ours: steering.h `direct`). The type is the
+  // pad sample's, which a replay records, so a replay plays back the same response; every other pad keeps the original's.
+  constexpr std::uint32_t kAnalogWheelType = 3;
+  const bool direct = player < state_.pads.size() && state_.pads[player].scheme == kAnalogWheelType;
+  stepCarSteeringResponse(
+      carAt(car), steeringByteOf(player), data_.constants.timeStep, [this, car](std::int32_t mode) { steeringRate(car, static_cast<std::uint32_t>(mode)); }, direct);
 }
 
 // The entry of 0x20FFA8 the steering mode names: 0x210860 for mode 0, 0x210958 for mode 1.

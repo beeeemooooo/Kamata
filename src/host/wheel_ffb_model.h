@@ -27,11 +27,12 @@ struct FfbTorque {
   float total = 0.0f;           // Nm
 };
 
-// The torque of `state` with `steeringRate` (radians a second, computed by the sender from two snapshots). A zero
+// The torque of `state` with `handRate` (the hand wheel's rate, radians a second at the rim, computed by the sender
+// from two snapshots and the base's rotation). A zero
 // torque for an inactive or paused state. The constant part is SAT, damping, friction and the hand-wheel spring; the
 // scrub is a trigger the sender merges with the road's jerk and the kerb, and the engine is its firing sine's
 // magnitude. Both periodic values are raw (0..1); the sender owns their budget against the constant.
-FfbTorque wheelFfbTorque(const FfbState& state, const FfbTuning& tuning, float steeringRate);
+FfbTorque wheelFfbTorque(const FfbState& state, const FfbTuning& tuning, float handRate);
 
 // The tuning from the environment (`KAMATA_FFB_GAIN`, `KAMATA_FFB_MAX`, and the per-component `KAMATA_FFB_*`
 // percentages), applied over `base`: the ini's values are the base and a variable that is set wins for this run. An

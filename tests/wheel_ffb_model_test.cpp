@@ -44,7 +44,7 @@ void theSpringCentresTheHandWheel() {
   CHECK(host::wheelFfbTorque(angleOnly, host::FfbTuning{}, 0.0f).spring == 0.0f);
 }
 
-void theSpringFadesWithSpeedAndYieldsToTheSat() {
+void theSpringFadesWithSpeedAndAddsToTheSat() {
   const host::FfbTuning tuning;
   host::FfbState parked;
   parked.active = true;
@@ -54,12 +54,13 @@ void theSpringFadesWithSpeedAndYieldsToTheSat() {
   host::FfbState fast = parked;
   fast.speed = 45.0f;
   const float atSpeed = std::fabs(host::wheelFfbTorque(fast, tuning, 0.0f).spring);
-  CHECK(atRest > atSpeed * 1.5f);   // strongest at a crawl
+  CHECK(atRest > atSpeed * 3.0f);   // strongest at a crawl, a quarter at speed
 
-  fast.lateral = 40.0f;   // a loaded front: the SAT owns the wheel
+  fast.lateral = 0.15f;   // a cornering slip angle: the SAT is felt on top of the spring, not instead of it
   const host::FfbTorque cornering = host::wheelFfbTorque(fast, tuning, 0.0f);
-  CHECK(std::fabs(cornering.sat) > 0.5f);
-  CHECK(std::fabs(cornering.spring) < atSpeed * 0.25f);   // the spring does not add to it
+  CHECK(std::fabs(cornering.sat) > 0.75f * tuning.satNm);
+  CHECK(std::fabs(std::fabs(cornering.spring) - atSpeed) < 1.0e-6f);   // the spring does not yield to the SAT
+  CHECK(std::fabs(cornering.total - (cornering.sat + cornering.spring)) < 1.0e-4f);
 
   host::FfbState sliding = fast;
   sliding.lateral = 0.0f;
@@ -69,11 +70,21 @@ void theSpringFadesWithSpeedAndYieldsToTheSat() {
 
 void theSelfAligningTorqueFollowsTheLateralValue() {
   host::FfbState left = straight();
-  left.lateral = 10.0f;
+  left.lateral = 0.1f;
   const host::FfbTorque out = host::wheelFfbTorque(left, host::FfbTuning{}, 0.0f);
   CHECK(out.sat > 0.0f && out.total > 0.0f);
-  left.lateral = -10.0f;
+  left.lateral = -0.1f;
   CHECK(host::wheelFfbTorque(left, host::FfbTuning{}, 0.0f).sat < 0.0f);
+
+  // `lateral` is a slip angle in radians: a few degrees already loads the wheel at speed (the old model divided it
+  // by the speed and left the SAT near zero).
+  host::FfbState grip = straight();
+  grip.lateral = 0.05f;
+  CHECK(host::wheelFfbTorque(grip, host::FfbTuning{}, 0.0f).sat > 0.3f * host::FfbTuning{}.satNm);
+
+  host::FfbTuning inverted;
+  inverted.satInvert = true;
+  CHECK(host::wheelFfbTorque(grip, inverted, 0.0f).sat < 0.0f);
 }
 
 void dampingAndFrictionOpposeTheRate() {
@@ -85,7 +96,7 @@ void dampingAndFrictionOpposeTheRate() {
 
 void understeerMakesTheWheelLighter() {
   host::FfbState grip = straight();
-  grip.lateral = 10.0f;
+  grip.lateral = 0.15f;
   host::FfbState slip = grip;
   slip.slipRate = 6.0f;
   CHECK(std::fabs(host::wheelFfbTorque(slip, host::FfbTuning{}, 0.0f).total) < std::fabs(host::wheelFfbTorque(grip, host::FfbTuning{}, 0.0f).total));
@@ -94,7 +105,7 @@ void understeerMakesTheWheelLighter() {
 
 void theScrubAndTheEngineAreTriggers() {
   host::FfbState sliding = straight();
-  sliding.lateral = 10.0f;
+  sliding.lateral = 0.15f;
   sliding.slipRate = 6.0f;
   const host::FfbTorque scrub = host::wheelFfbTorque(sliding, host::FfbTuning{}, 0.0f);
   CHECK(scrub.scrub > 0.0f && scrub.scrub <= 1.0f);   // the sender turns this into a texture burst
@@ -130,7 +141,7 @@ void theMasterClampAndTheGainAreTheLastWord() {
   tuning.maxTorqueNm = 0.2f;
   host::FfbState hard = straight();
   hard.steeringAngle = 1.5f;
-  hard.lateral = 30.0f;
+  hard.lateral = 1.0f;
   hard.slipRate = -8.0f;
   const float total = host::wheelFfbTorque(hard, tuning, 8.0f).total;
   CHECK(total <= tuning.maxTorqueNm && total >= -tuning.maxTorqueNm);
@@ -142,9 +153,9 @@ void theComponentsAreNmAtTheRim() {
   host::FfbTuning tuning;
   host::FfbState fast = straight();
   fast.speed = 45.0f;
-  fast.frontForce = 6000.0f;   // the simulation's front force: the model's full 3 Nm
+  fast.lateral = 0.6f;   // a full slide, before the falloff: the model's full SAT
   const host::FfbTorque sat = host::wheelFfbTorque(fast, tuning, 0.0f);
-  CHECK(std::fabs(sat.sat - tuning.satNm) < 1.0e-3f);   // the default is the arcade's ~3 Nm, not a fraction
+  CHECK(std::fabs(sat.sat - tuning.satNm) < 0.01f * tuning.satNm);   // Nm, not a fraction
 
   host::FfbState hit = fast;
   hit.impact = 1.0f;
@@ -166,7 +177,7 @@ int main() {
   theComponentsAreNmAtTheRim();
   anInactiveOrPausedStateIsZero();
   theSpringCentresTheHandWheel();
-  theSpringFadesWithSpeedAndYieldsToTheSat();
+  theSpringFadesWithSpeedAndAddsToTheSat();
   theSelfAligningTorqueFollowsTheLateralValue();
   dampingAndFrictionOpposeTheRate();
   understeerMakesTheWheelLighter();

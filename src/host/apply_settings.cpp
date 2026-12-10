@@ -35,52 +35,32 @@ WheelConfig wheelConfigOf(const PlayerSettings& s) {
   return w;
 }
 
-// The component percentages' Nm bases: 100% at the arcade reference (a ~3.5 Nm belt wheel at the rim).
-constexpr float kSatNm = 3.0f;
-constexpr float kDampingNm = 1.0f;
-constexpr float kFrictionNm = 0.30f;
-constexpr float kSpringNm = 1.20f;
-constexpr float kImpactNm = 2.5f;
-constexpr float kLandingNm = 1.40f;
-constexpr float kEngineNm = 0.10f;
-constexpr float kTextureNm = 0.18f;
-constexpr float kKerbNm = 0.85f;
+// The component percentages' Nm bases: 100% is the `direct-drive` preset on a ~5 Nm base (FfbTuning's defaults).
+const FfbTuning kBase{};
+const float kSatNm = kBase.satNm;
+const float kDampingNm = kBase.dampingNm;
+const float kFrictionNm = kBase.frictionNm;
+const float kSpringNm = kBase.springNm;
+const float kImpactNm = kBase.impactNm;
+const float kLandingNm = kBase.landingNm;
+const float kEngineNm = kBase.engineNm;
+const float kTextureNm = kBase.textureNm;
+const float kKerbNm = kBase.kerbNm;
 
-// The arcade match: ~3.2 Nm at the rim, the belt's compliance and friction, and the arcade's component peaks.
-void arcadeBelt(FfbTuning& f, float maxTorqueNm) {
+// The direct-drive presets: the model's own peaks scaled as a whole, so the balance between the SAT, the spring and
+// the effects stays the same and only the strength changes. `firm` also leans a little more on the SAT and effects.
+void directDrive(FfbTuning& f, float scale, float maxTorqueNm) {
   f.gain = 1.0f;
   f.maxTorqueNm = maxTorqueNm;
-  f.satNm = 3.0f;
-  f.dampingNm = 1.0f;
-  f.frictionNm = 0.30f;
-  f.springNm = 1.20f;
+  f.satNm = kSatNm * scale;
+  f.dampingNm = kDampingNm * scale;
+  f.frictionNm = kFrictionNm;
+  f.springNm = kSpringNm * scale;
   f.texture = 1.0f;
-  f.impactNm = 2.5f;
-  f.landingNm = 1.4f;
-  f.engineNm = 0.10f;
+  f.impactNm = kImpactNm * scale;
+  f.landingNm = kLandingNm * scale;
+  f.engineNm = kEngineNm * scale;
   f.understeer = 0.6f;
-  f.belt = true;
-  f.beltResonanceHz = 25.0f;
-  f.beltDampingRatio = 0.8f;
-  f.beltFrictionNm = 0.30f;
-  f.beltViscousNmPerRadSec = 0.08f;
-  f.beltSlewNmPerSec = 50.0f;
-}
-
-// A direct-drive wheel with no belt emulation: lower torque, less friction, no compliance.
-void directDrive(FfbTuning& f) {
-  f.gain = 1.0f;
-  f.maxTorqueNm = 2.2f;
-  f.satNm = 2.0f;
-  f.dampingNm = 0.5f;
-  f.frictionNm = 0.10f;
-  f.springNm = 0.40f;
-  f.texture = 0.5f;
-  f.impactNm = 1.2f;
-  f.landingNm = 1.4f;
-  f.engineNm = 0.10f;
-  f.understeer = 0.6f;
-  f.belt = false;
 }
 
 FfbTuning ffbTuningOf(const PlayerSettings& s) {
@@ -99,31 +79,16 @@ FfbTuning ffbTuningOf(const PlayerSettings& s) {
   f.landingNm = s.ffbLanding * kLandingNm;
   f.engineNm = s.ffbEngine * kEngineNm;
   f.understeer = s.ffbUndersteer;
-  f.belt = s.ffbBelt;
-  f.beltResonanceHz = s.ffbBeltResonanceHz;
-  f.beltDampingRatio = s.ffbBeltDamping;
-  f.beltFrictionNm = s.ffbBeltFrictionNm;
-  f.beltViscousNmPerRadSec = s.ffbBeltViscousNmPerRadSec;
-  f.beltSlewNmPerSec = s.ffbBeltSlewNmPerSec;
+  f.satInvert = s.ffbSatInvert;
   f.wheelRotationDegrees = s.ffbWheelRotationDegrees;
   // A named preset is a starting point for all of them (the component keys are its fallback's, so they are ignored
-  // while one is chosen; `custom` uses them). `arcade` and `direct-drive-soft` are kept for old ini files.
-  if (s.ffbPreset == "arcade-belt" || s.ffbPreset == "arcade") {
-    arcadeBelt(f, 3.2f);
-  } else if (s.ffbPreset == "arcade-belt-safe") {
-    arcadeBelt(f, 2.5f);
-    f.satNm = 2.4f;
-    f.impactNm = 2.0f;
-  } else if (s.ffbPreset == "dd-native" || s.ffbPreset == "direct-drive-soft") {
-    directDrive(f);
+  // while one is chosen; `custom` uses them). The old arcade-belt names map to their direct-drive equivalents.
+  if (s.ffbPreset == "direct-drive" || s.ffbPreset == "arcade-belt" || s.ffbPreset == "arcade" || s.ffbPreset == "dd-native") {
+    directDrive(f, 1.0f, 5.0f);
+  } else if (s.ffbPreset == "direct-drive-soft" || s.ffbPreset == "arcade-belt-safe") {
+    directDrive(f, 0.65f, 3.5f);
   } else if (s.ffbPreset == "direct-drive-firm") {
-    arcadeBelt(f, 3.5f);
-    f.satNm = 3.2f;
-    f.dampingNm = 1.2f;
-    f.frictionNm = 0.35f;
-    f.impactNm = 2.8f;
-    f.landingNm = 1.6f;
-    f.engineNm = 0.15f;
+    directDrive(f, 1.25f, 5.0f);
     f.understeer = 0.7f;
   }
   return f;

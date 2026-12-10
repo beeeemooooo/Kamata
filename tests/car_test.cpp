@@ -82,6 +82,16 @@ void testSteering() {
   // the input is a signed byte
   r = steeringResponse(tuning, -128, 0.25f, 0.0f);
   CHECK(r.negativeLimit == -128.0f);
+
+  // direct (ours, the PC wheel): the value is the bound at once, linear in the input, and zero at the centre
+  const SteeringTuning game{2.0f, -2.0f, 0.01f, -0.01f};   // the game's signs: a ramp of 0.01 a tick toward the bound
+  r = steeringResponse(game, 64, 1.0f / 60.0f, 0.0f, true);
+  CHECK(r.value == r.positiveLimit && std::fabs(r.value + 2.0f * 64.0f / 127.0f) < 1e-6f);
+  const float half = steeringResponse(game, 32, 1.0f / 60.0f, 0.0f, true).value;
+  CHECK(std::fabs(half * 2.0f - r.value) < 1e-6f);
+  CHECK(steeringResponse(game, -64, 1.0f / 60.0f, 0.0f, true).value == -r.value);
+  CHECK(steeringResponse(game, 0, 1.0f / 60.0f, 1.5f, true).value == 0.0f);
+  CHECK(steeringResponse(game, 64, 1.0f / 60.0f, 0.0f).value == -0.01f);   // without it, the original's ramp
 }
 
 void testOverRev() {

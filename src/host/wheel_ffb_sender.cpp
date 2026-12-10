@@ -8,7 +8,6 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "host/wheel_ffb_belt.h"
 #include "host/wheel_ffb_model.h"
 
 namespace kamata::host {
@@ -19,12 +18,12 @@ using Clock = std::chrono::steady_clock;
 constexpr auto kPeriod = std::chrono::milliseconds(1);
 constexpr double kWatchdogSeconds = 0.10;
 constexpr double kSoftStartSeconds = 0.5;
-constexpr float kLowPassHertz = 20.0f;   // belt off: the old safety filter, in the direct-drive preset
+constexpr float kEngineSmoothHertz = 20.0f;   // the engine level's smoothing
 constexpr float kPi = 3.14159265358979f;
 
 // The constant force's cap leaves headroom for the cues, and the cues themselves share the same Nm budget so that
 // a vibration can never clip the self-aligning torque.
-constexpr float kConstantShare = 0.88f;
+constexpr float kConstantShare = 0.85f;
 
 // The texture burst's envelope: the arcade's channel peak fell eight a tick on a 0..255 scale, which is this a
 // second, so a single bump fades in about half a second. `kTextureSpan` is the jerk above the threshold that reaches
@@ -32,31 +31,28 @@ constexpr float kConstantShare = 0.88f;
 constexpr float kTextureFallPerSecond = 1.9f;
 constexpr float kTextureSpan = 0.75f;
 
-// The Coulomb term's rate scale (radians a second at the hand wheel): below it the belt grips, above it slides.
-constexpr float kBeltFrictionRate = 0.35f;
-
 float clamp(float value, float low, float high) { return value < low ? low : value > high ? high : value; }
 
 double secondsSince(Clock::time_point then, Clock::time_point now) { return std::chrono::duration<double>(now - then).count(); }
 
-// The two rates the model needs, from two consecutive snapshots: the front wheel's (for damping and friction) and
-// the hand wheel's (for the belt's friction). They are held between snapshots, so the 1 kHz loop does not divide by
-// its own millisecond.
+// The hand wheel's rate (its -1..1 position a second) from two consecutive snapshots, for the damper and the
+// friction. It is held between snapshots, so the 1 kHz loop does not divide by its own millisecond, and lightly
+// averaged, since a 60 Hz difference of a quantised axis is noisy.
 struct SnapshotRates {
-  float previousAngle = 0.0f, previousPosition = 0.0f;
-  float front = 0.0f, wheel = 0.0f;
+  float previousPosition = 0.0f;
+  float wheel = 0.0f;
   Clock::time_point time{};
   bool have = false;
 
   void update(const FfbState& state, Clock::time_point now) {
     const float seconds = static_cast<float>(secondsSince(time, now));
-    front = have && seconds > 0.0f ? (state.steeringAngle - previousAngle) / seconds : 0.0f;
-    wheel = have && seconds > 0.0f ? (state.wheelPosition - previousPosition) / seconds : 0.0f;
-    previousAngle = state.steeringAngle;
+    const float raw = have && seconds > 0.0f && seconds < 0.1f ? (state.wheelPosition - previousPosition) / seconds : 0.0f;
+    wheel += (raw - wheel) * 0.5f;
     previousPosition = state.wheelPosition;
     time = now;
     have = true;
   }
+  void reset() { wheel = 0.0f; have = false; }
 };
 
 // A hit's short decaying shake: the sender latches a rising edge into it, it alternates its first direction, and it
@@ -119,15 +115,14 @@ struct LandingGate {
   }
 };
 
-// The belt, the constant force's low-pass and rate clamp, the texture burst's envelope, and the shared Nm budget.
+// The constant force's low-pass and rate clamp, the texture burst's envelope, and the shared Nm budget.
 // One call a loop: its output is what the device is asked for. The road texture is derived here, not in the model,
 // because it needs the suspension's change from the previous snapshot: a steady wheel on smooth tarmac has no jerk
 // and so no texture. A kerb is always full strength, and the understeer scrub arrives from the model as a trigger.
 struct FfbFilters {
-  float constant = 0.0f;   // belt off: the low-passed constant, Nm
+  float constant = 0.0f;   // the low-passed constant, Nm
   float engine = 0.0f;     // the smoothed engine level, Nm
   float lastOutput = 0.0f;
-  BeltFilter beltFilter;
   std::array<float, 4> previousTravel{};
   bool haveTravel = false;
   float textureLevel = 0.0f;   // the burst's envelope, 0..1
@@ -149,30 +144,21 @@ struct FfbFilters {
     return clamp(road > kerb ? road : kerb, torque.scrub, 1.0f);
   }
 
-  // `handRate` is the hand wheel's angular rate in radians a second; the belt's friction uses it.
-  FfbOutput step(const FfbTorque& torque, const FfbTuning& tuning, const FfbState& state, float dt, float softStart, float shakeNm, bool fresh, float handRate) {
+  FfbOutput step(const FfbTorque& torque, const FfbTuning& tuning, const FfbState& state, float dt, float softStart, float shakeNm, bool fresh) {
     const float total = std::max(tuning.maxTorqueNm, 0.0f);
     const float target = clamp(torque.total * softStart, -total, total);
     float filtered = 0.0f;
     if (!state.active) {
-      beltFilter.reset();
       constant = 0.0f;
-      filtered = 0.0f;
-    } else if (tuning.belt) {
-      filtered = beltFilter.step(target, dt, tuning);
-      // The belt's bearings and tension: Coulomb friction against any hand motion and a little viscous drag. Both
-      // are at the rim, so they add to the model's own front-wheel damping rather than replace it.
-      const float friction = tuning.beltFrictionNm * std::tanh(handRate / kBeltFrictionRate);
-      const float viscous = tuning.beltViscousNmPerRadSec * handRate;
-      filtered -= clamp(friction + viscous, -total, total);
     } else {
-      const float smooth = clamp(1.0f - std::exp(-2.0f * kPi * kLowPassHertz * dt), 0.0f, 1.0f);
+      // A first-order low-pass that hides the 60 Hz tick's steps without adding weight: at 30 Hz its time constant is
+      // about 5 ms. The slew limit below only catches a step a direct-drive base would knock.
+      const float smooth = clamp(1.0f - std::exp(-2.0f * kPi * std::max(tuning.smoothingHz, 1.0f) * dt), 0.0f, 1.0f);
       constant += (target - constant) * smooth;
       filtered = constant;
     }
-    // Smooth the change as well as the level: a step of the model's input still moves the wheel over tens of
-    // milliseconds instead of kicking it. The impact's shake is added after the filters: it is meant to be felt.
-    const float maxStep = std::max(tuning.beltSlewNmPerSec, 1.0f) * dt;
+    // The impact's shake is added after the filters: it is meant to be felt.
+    const float maxStep = std::max(tuning.slewNmPerSec, 1.0f) * dt;
     lastOutput += clamp(filtered - lastOutput, -maxStep, maxStep);
     lastOutput = clamp(lastOutput, -total, total);
 
@@ -197,7 +183,7 @@ struct FfbFilters {
 
     const float engineTarget = clamp(torque.engine * softStart, 0.0f, tuning.engineNm);
     if (state.active) {
-      const float smooth = clamp(1.0f - std::exp(-2.0f * kPi * kLowPassHertz * dt), 0.0f, 1.0f);
+      const float smooth = clamp(1.0f - std::exp(-2.0f * kPi * kEngineSmoothHertz * dt), 0.0f, 1.0f);
       engine += (engineTarget - engine) * smooth;
     }
     const float engineNm = std::min(engine * tuning.gain, std::max(0.0f, avail - textureNm));
@@ -304,6 +290,7 @@ void WheelFfbSender::run() {
 
     if (!have || secondsSince(lastPost, now) > kWatchdogSeconds) state.active = false;
     if (fresh) rates.update(state, now);
+    if (!state.active) rates.reset();
 
     // A soft start after any quiet stretch: the first half second of a race (and after a menu) ramps in.
     if (!state.active) {
@@ -332,9 +319,10 @@ void WheelFfbSender::run() {
     impact.decay(dt);
     landing.decay(dt);
 
-    const FfbTorque torque = wheelFfbTorque(state, tuning, rates.front);
+    // The hand wheel's rate in radians a second at the rim: its -1..1 position spans half the base's rotation a side.
     const float handRate = state.active ? rates.wheel * (kPi / 180.0f) * tuning.wheelRotationDegrees * 0.5f : 0.0f;
-    const FfbOutput output = filters.step(torque, tuning, state, dt, softStart, impact.value() + landing.value(), fresh, handRate);
+    const FfbTorque torque = wheelFfbTorque(state, tuning, handRate);
+    const FfbOutput output = filters.step(torque, tuning, state, dt, softStart, impact.value() + landing.value(), fresh);
     device_.apply(output);
 
     if (debug_ && secondsSince(lastDebug, now) >= 0.5) {   // KAMATA_FFB_DEBUG: what the model is asking for

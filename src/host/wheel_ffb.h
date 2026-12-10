@@ -22,8 +22,7 @@ struct FfbState {
   float steeringAngle = 0.0f;    // car.steeringAngle, radians
   float wheelPosition = 0.0f;    // the hand wheel itself, -1..1, 0 centre (ControlState::wheelPosition): the spring's source
   float speed = 0.0f;            // car.speed
-  float lateral = 0.0f;          // car.velocityBearing: the lateral value the engine and steering tables read
-  float frontForce = 0.0f;       // the front wheels' lateral force (a fallback is the slip angle)
+  float lateral = 0.0f;          // car.velocityBearing: minus the body's slip angle, radians (-atan2 of the local velocity)
   float load = 0.0f;             // car.load, 0..1
   float revs = 0.0f;             // car.revs
   float slip = 0.0f;             // car.slip
@@ -36,40 +35,37 @@ struct FfbState {
   float verticalSpeed = 0.0f;    // car.lastVelocity.y: the fall speed at the tick a landing starts
 };
 
-// The torque model's constants, in Nm at the rim (RRV-arcade/FFB-ARCADE-MATCH-PLAN.md). The arcade wheel is a
-// ~3.5 Nm servo through a belt; a direct-drive wheel is stiffer and faster, so `devicePeakTorqueNm` says what full
-// authority is and `maxTorqueNm` caps the arcade-sized torque. `gain` is a master trim (0..1).
+// The torque model's constants, in Nm at the rim. The model targets a direct-drive base (a ~5 Nm Moza R5), not the
+// arcade's belt-driven servo: the base's own response is used as it is, with no emulated compliance or breakaway
+// friction. `devicePeakTorqueNm` says what full authority is and `maxTorqueNm` caps the constant force. `gain` is a
+// master trim (0..1).
 struct FfbTuning {
   float devicePeakTorqueNm = 5.0f;   // full SDL level; measure the wheel (the R5 is sold as 5.5 Nm peak)
-  float maxTorqueNm = 3.2f;          // never ask for more than this at the rim
+  float maxTorqueNm = 5.0f;          // never ask for more than this at the rim
 
   // The components' peaks, Nm at the rim. The settings' percentages scale these.
-  float satNm = 3.0f;                // self-aligning torque in a loaded corner
-  float dampingNm = 1.0f;            // opposing the rate the wheel turns at
-  float frictionNm = 0.30f;          // Coulomb friction against any steering motion
-  float springNm = 1.20f;            // low-speed centring at full lock
-  float impactNm = 2.5f;             // a wall, a car, a hard kerb (the sender envelopes it)
-  float landingNm = 1.4f;            // a hard landing after a jump
-  float engineNm = 0.10f;            // the engine's firing sine
+  float satNm = 3.6f;                // self-aligning torque from the car's slip angle
+  float dampingNm = 0.35f;           // opposing the hand wheel's rate (at `kDampingRate` and above), scaled up with speed
+  float frictionNm = 0.05f;          // a light Coulomb friction against any hand-wheel motion
+  float springNm = 1.40f;            // centring at a crawl, at full lock; it fades to a quarter at speed
+  float impactNm = 3.5f;             // a wall, a car, a hard kerb (the sender envelopes it)
+  float landingNm = 2.6f;            // a hard landing after a jump
+  float engineNm = 0.15f;            // the engine's firing sine
 
   // The texture knob (0..2) and the peaks it scales: a road bump and a kerb.
   float texture = 1.0f;
-  float textureNm = 0.18f;
-  float kerbNm = 0.85f;
+  float textureNm = 0.40f;
+  float kerbNm = 1.30f;
 
   float understeer = 0.6f;           // how much the wheel lightens and scrubs when the front slides
   float gain = 1.0f;                 // master trim, applied once at the end
+  bool satInvert = false;            // flip the SAT's sign if a base reads the slip angle the other way round
 
-  // Belt-drive emulation. The arcade wheel's belt adds compliance, inertia and friction; a direct-drive base has
-  // none of them, so without this a 3.2 Nm cap feels harsh and twitchy. `beltResonanceHz`/`beltDampingRatio` shape
-  // the compliance, and the friction terms use the hand wheel's own rate (`wheelRotationDegrees` converts it).
-  bool belt = true;
-  float beltResonanceHz = 25.0f;
-  float beltDampingRatio = 0.8f;
-  float beltFrictionNm = 0.30f;
-  float beltViscousNmPerRadSec = 0.08f;
-  float beltSlewNmPerSec = 50.0f;
-  float wheelRotationDegrees = 270.0f;   // the base's lock-to-lock, set in Pit House
+  // The constant force's output stage: a low-pass that hides the 60 Hz tick's steps, and a slew limit. Both are set
+  // so that a direct-drive base keeps its crispness; neither adds weight to the wheel.
+  float smoothingHz = 30.0f;
+  float slewNmPerSec = 400.0f;
+  float wheelRotationDegrees = 270.0f;   // the base's lock-to-lock, set in Pit House: turns the hand wheel's rate into rad/s
 
   // The suspension jerk (the mean change of the four wheels' travel rate from one tick to the next) under which the
   // road is silent, so smooth tarmac gives no texture. Presentation-only; `KAMATA_FFB_TEXTURE_THRESHOLD` overrides it.

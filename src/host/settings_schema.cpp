@@ -203,18 +203,19 @@ std::vector<Key> ffbKeys() {
   return {
       {"ffb", "preset",
        [](const std::string& v, PlayerSettings& s, std::string& why) {
-         why = "preset is custom, arcade-belt, arcade-belt-safe, dd-native, arcade, direct-drive-soft or direct-drive-firm";
-         const std::string word = lowerAscii(v);
-         if (word != "custom" && word != "arcade-belt" && word != "arcade-belt-safe" && word != "dd-native" && word != "arcade" && word != "direct-drive-soft" &&
-             word != "direct-drive-firm")
-           return false;
+         why = "preset is custom, direct-drive, direct-drive-soft or direct-drive-firm";
+         std::string word = lowerAscii(v);
+         // The old arcade-belt names are read as their direct-drive equivalents, so an existing file still loads.
+         if (word == "arcade-belt" || word == "arcade" || word == "dd-native") word = "direct-drive";
+         if (word == "arcade-belt-safe") word = "direct-drive-soft";
+         if (word != "custom" && word != "direct-drive" && word != "direct-drive-soft" && word != "direct-drive-firm") return false;
          s.ffbPreset = word;
          return true;
        },
-       "; custom: the component keys below are the torque. arcade-belt (the default) matches the arcade's ~3.5 Nm belt wheel on a 5 Nm direct-drive base;\n"
-       "; arcade-belt-safe is the same at 2.5 Nm for a first run; dd-native is a direct-drive wheel with no belt emulation. A named preset sets all of them (the\n"
-       "; component keys below are then ignored; set custom to tune them yourself). arcade and direct-drive-soft are old names kept for existing files.",
-       "arcade-belt"},
+       "; custom: the component keys below are the torque. direct-drive (the default) is tuned for a ~5 Nm direct-drive base such as the Moza R5;\n"
+       "; direct-drive-soft is about two thirds of it (a gentler first run), direct-drive-firm about a quarter more. A named preset sets all of them (the\n"
+       "; component keys below are then ignored; set custom to tune them yourself).",
+       "direct-drive"},
       {"ffb", "enabled", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "enabled is true or false"; return readBool(v, s.ffb); },
        "; true: the wheel's haptic device is opened and the torque model drives it; false: the wheel turns without force (KAMATA_FFB=off also turns it off).", "true"},
       {"ffb", "gain", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "gain is 0 to 1"; return readFloatIn(v, 0.0, 1.0, s.ffbGain); },
@@ -224,27 +225,12 @@ std::vector<Key> ffbKeys() {
        "; What full authority produces at the rim, Nm. 5.0 for the 5 Nm direct-drive wheel; measure it (the Moza R5 is sold as 5.5 Nm peak) and keep Pit House from limiting it.", "5.0"},
       {"ffb", "max_torque_nm",
        [](const std::string& v, PlayerSettings& s, std::string& why) { why = "max_torque_nm is 0 to 20"; return readFloatIn(v, 0.0, 20.0, s.ffbMaxTorqueNm); },
-       "; The torque cap at the rim, Nm: the wheel is never asked for more than this. The arcade wheel is about 3 to 4 Nm; 3.2 is the match, 2.5 a safe first run.", "3.2"},
-      {"ffb", "belt", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt is true or false"; return readBool(v, s.ffbBelt); },
-       "; true: emulate the arcade belt's compliance, friction and slower torque through a second-order stage; false: a direct-drive wheel's stiff response.", "true"},
-      {"ffb", "belt_resonance_hz",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt_resonance_hz is 5 to 100"; return readFloatIn(v, 5.0, 100.0, s.ffbBeltResonanceHz); },
-       "; The belt's natural frequency (file-only normally): 20 to 30 Hz is the arcade wheel's soft, loaded feel; higher is stiffer.", "25"},
-      {"ffb", "belt_damping",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt_damping is 0.1 to 2"; return readFloatIn(v, 0.1, 2.0, s.ffbBeltDamping); },
-       "; The belt filter's damping ratio (file-only): 0.8 has no resonance peak; lower rings like a loose belt.", "0.8"},
-      {"ffb", "belt_friction_nm",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt_friction_nm is 0 to 3"; return readFloatIn(v, 0.0, 3.0, s.ffbBeltFrictionNm); },
-       "; The belt's breakaway friction at the rim, Nm (file-only): the weight the wheel has before it moves.", "0.3"},
-      {"ffb", "belt_viscous_nm_s_rad",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt_viscous_nm_s_rad is 0 to 2"; return readFloatIn(v, 0.0, 2.0, s.ffbBeltViscousNmPerRadSec); },
-       "; The belt's viscous drag, Nm per radian a second of hand-wheel motion (file-only).", "0.08"},
-      {"ffb", "belt_slew_nm_s",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "belt_slew_nm_s is 5 to 500"; return readFloatIn(v, 5.0, 500.0, s.ffbBeltSlewNmPerSec); },
-       "; The fastest torque change, Nm a second (file-only): the belt and servo cannot step instantly, and neither should the wheel.", "50"},
+       "; The constant force's cap at the rim, Nm: the wheel is never asked for more than this (impacts and texture share it). 5.0 uses a 5 Nm base fully.", "5.0"},
+      {"ffb", "sat_invert", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "sat_invert is true or false"; return readBool(v, s.ffbSatInvert); },
+       "; true: flip the self-aligning torque (file-only). Set it if the wheel pushes into a slide instead of pulling toward the countersteer.", "false"},
       {"ffb", "wheel_rotation_degrees",
        [](const std::string& v, PlayerSettings& s, std::string& why) { why = "wheel_rotation_degrees is 90 to 1080"; return readFloatIn(v, 90.0, 1080.0, s.ffbWheelRotationDegrees); },
-       "; The base's lock-to-lock in degrees (file-only): set the base to the arcade wheel's range in Pit House. The belt's friction uses it to turn the hand wheel's rate into radians a second.", "270"},
+       "; The base's lock-to-lock in degrees (file-only), as set in Pit House. The damper and the friction use it to turn the hand wheel's rate into radians a second.", "270"},
       {"ffb", "sat", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "sat is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbSat = p / 100.0f; return true; },
        "; The self-aligning torque (the front tyres' force), percent: 100 is the model's own, 0 off.", "100"},
       {"ffb", "damping", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "damping is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbDamping = p / 100.0f; return true; },
@@ -252,7 +238,7 @@ std::vector<Key> ffbKeys() {
       {"ffb", "friction", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "friction is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbFriction = p / 100.0f; return true; },
        "; Friction against any steering motion, including at a crawl, percent.", "100"},
       {"ffb", "spring", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "spring is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbSpring = p / 100.0f; return true; },
-       "; A centring spring on the wheel itself: strongest at a crawl and lighter at speed, and it yields to the SAT (it never props up a wheel whose front tyres are loaded), percent.", "100"},
+       "; A centring spring on the wheel itself: strongest at a crawl and fading to a quarter at speed, where the SAT takes over, percent.", "100"},
       {"ffb", "texture", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "texture is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbTexture = p / 100.0f; return true; },
        "; The road and kerb texture (a 40 to 60 Hz rattle from the suspension), percent.", "100"},
       {"ffb", "impact", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "impact is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbImpact = p / 100.0f; return true; },

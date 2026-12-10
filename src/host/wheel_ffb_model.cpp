@@ -11,6 +11,15 @@ namespace {
 
 float clamp(float value, float low, float high) { return value < low ? low : value > high ? high : value; }
 
+// The SAT's shape over the slip angle (radians): the tanh's scale, and where and over what span it eases off.
+constexpr float kSatSlipScale = 0.12f;
+constexpr float kSatFalloffStart = 0.7f;
+constexpr float kSatFalloffSpan = 0.6f;
+constexpr float kSatFullSpeed = 12.0f;   // the speed at which the slip angle is trusted fully
+// The hand wheel's rates (rad/s at the rim) at which the damper is full and the friction has broken away.
+constexpr float kDampingRate = 6.0f;
+constexpr float kFrictionRate = 0.4f;
+
 // A component from the environment as a percentage (0..200, 100 is the model's own): `KAMATA_FFB_SAT=80` is four
 // fifths. A missing or unreadable value keeps 1.0.
 float multiplierOf(const char* name) {
@@ -32,7 +41,7 @@ float fractionOf(const char* name, float fallback, double low, double high) {
   return static_cast<float>(std::clamp(number, low, high));
 }
 
-// A plain number (Nm, hertz, degrees, a speed), not a fraction: `KAMATA_FFB_PEAK_NM`, `_BELT_HZ`, `_ROTATION`.
+// A plain number (Nm, hertz, degrees, a speed), not a fraction: `KAMATA_FFB_PEAK_NM`, `_SMOOTHING_HZ`, `_ROTATION`.
 float numberOf(const char* name, float fallback, double low, double high) {
   return fractionOf(name, fallback, low, high);
 }
@@ -49,39 +58,41 @@ bool boolOf(const char* name, bool fallback) {
 
 }  // namespace
 
-FfbTorque wheelFfbTorque(const FfbState& state, const FfbTuning& tuning, float steeringRate) {
+FfbTorque wheelFfbTorque(const FfbState& state, const FfbTuning& tuning, float handRate) {
   FfbTorque out;
   if (!state.active || state.paused || tuning.gain <= 0.0f || tuning.maxTorqueNm <= 0.0f) return out;
 
   const float speed = std::fabs(state.speed);
   const float speedFactor = clamp(speed / 45.0f, 0.0f, 1.0f);
 
-  // The self-aligning torque: the front wheels' lateral force when the simulation gives one, else the classic
-  // sin(2 * slip angle), which peaks at about 45 degrees and falls away after it. The lateral value is the game's
-  // velocity bearing; at a crawl it is divided by 1 so the sign stays finite.
-  float sat = std::sin(2.0f * clamp(std::atan2(state.lateral, std::max(speed, 1.0f)), -0.6f, 0.6f));
-  if (std::fabs(state.frontForce) > 1.0e-3f) sat = clamp(state.frontForce / 6000.0f, -1.0f, 1.0f);
+  // The self-aligning torque from the body's slip angle (`lateral` is minus it, in radians). A tanh rises quickly so
+  // that an ordinary grip corner already loads the wheel (a 6 degree slip is about 70%), stays near full through a
+  // drift so the countersteer is felt, and eases off past ~40 degrees as the tyres' pneumatic trail collapses. It
+  // fades in over the first few units of speed: a parked car's slip angle is noise.
+  const float slipAngle = clamp(state.lateral, -1.5f, 1.5f);
+  const float pastPeak = clamp((std::fabs(slipAngle) - kSatFalloffStart) / kSatFalloffSpan, 0.0f, 1.0f);
+  float sat = std::tanh(slipAngle / kSatSlipScale) * (1.0f - 0.35f * pastPeak);
+  if (tuning.satInvert) sat = -sat;
+  const float satSpeed = clamp(speed / kSatFullSpeed, 0.0f, 1.0f);
 
   // Understeer: the wheel goes light when the front is saturated. `slipRate` is the model's main cue; the SAT is
-  // reduced and the missing torque is left to the texture and the impact cues.
+  // reduced and the missing torque is left to the texture's scrub.
   const float under = clamp(std::fabs(state.slipRate) / 6.0f, 0.0f, 1.0f);
   out.understeer = tuning.understeer * under;
-  sat *= 1.0f - 0.6f * out.understeer;
-  out.sat = tuning.satNm * sat * speedFactor;
+  sat *= 1.0f - 0.6f * clamp(out.understeer, 0.0f, 1.0f);
+  out.sat = tuning.satNm * sat * satSpeed;
 
-  // Damping opposes the rate of the steering angle; friction opposes any motion with a tanh so that it is smooth
-  // at rest. Both are scaled with speed, so that a parked car does not fight the player. The rate is the game's
-  // front-wheel rate; the hand wheel's own rate is the sender's belt term.
-  out.damping = -tuning.dampingNm * clamp(steeringRate / 8.0f, -1.0f, 1.0f) * speedFactor;
-  out.friction = -tuning.frictionNm * std::tanh(steeringRate / 3.0f);
+  // Damping and friction act on the hand wheel's own rate (radians a second at the rim), not the game's rate-limited
+  // front-wheel angle: on a direct-drive base a lagging damper feels like stickiness. The damper is light at a crawl
+  // and full at speed; the friction is a small tanh so that it is smooth at rest.
+  out.damping = -tuning.dampingNm * clamp(handRate / kDampingRate, -1.0f, 1.0f) * (0.3f + 0.7f * speedFactor);
+  out.friction = -tuning.frictionNm * std::tanh(handRate / kFrictionRate);
 
-  // The centring spring acts on the hand wheel's own angle (not the car's steering angle, which is the game's
-  // rate-limited and saturated response and made the old spring nearly invisible). It is strongest at a crawl and
-  // lighter at speed, and it yields to the SAT and disappears on understeer: when the front is loaded the
-  // self-aligning torque owns the wheel, and a saturated front is not propped up by the spring.
-  const float satAuthority = clamp(std::fabs(out.sat) / std::max(tuning.satNm, 1.0e-3f), 0.0f, 1.0f);
+  // The centring spring acts on the hand wheel's own angle. It is strongest at a crawl and fades to a quarter at
+  // speed, where the SAT takes over, and it goes with the front on understeer. It does not yield to the SAT any
+  // more: the two simply add, so the SAT's changes are felt on top of a steady centre instead of being cancelled.
   const float understeerYield = 1.0f - clamp(out.understeer, 0.0f, 1.0f);
-  out.spring = -tuning.springNm * state.wheelPosition * (1.0f - 0.5f * speedFactor) * (1.0f - 0.85f * satAuthority) * understeerYield;
+  out.spring = -tuning.springNm * state.wheelPosition * (1.0f - 0.75f * speedFactor) * understeerYield;
 
   // The understeer scrub: a vibration trigger, not a magnitude. The road's own roughness is the sender's (it needs
   // the suspension's change from one tick to the next); the model only supplies this persistent cue. It obeys both
@@ -99,7 +110,7 @@ FfbTorque wheelFfbTorque(const FfbState& state, const FfbTuning& tuning, float s
   out.engineHz = clamp(std::fabs(state.revs) * 2.0f / 60.0f, 20.0f, 110.0f);
 
   const float sum = out.sat + out.damping + out.friction + out.spring;
-  out.total = clamp(clamp(sum, -tuning.maxTorqueNm, tuning.maxTorqueNm) * tuning.gain, -tuning.maxTorqueNm, tuning.maxTorqueNm);
+  out.total = clamp(sum * tuning.gain, -tuning.maxTorqueNm, tuning.maxTorqueNm);
   return out;
 }
 
@@ -122,12 +133,9 @@ FfbTuning wheelFfbTuningFromEnvironment(const FfbTuning& base) {
   tuning.engineNm *= multiplierOf("KAMATA_FFB_ENGINE");
   tuning.understeer *= multiplierOf("KAMATA_FFB_UNDERSTEER");
 
-  tuning.belt = boolOf("KAMATA_FFB_BELT", tuning.belt);
-  tuning.beltResonanceHz = numberOf("KAMATA_FFB_BELT_HZ", tuning.beltResonanceHz, 5.0, 100.0);
-  tuning.beltDampingRatio = numberOf("KAMATA_FFB_BELT_DAMPING", tuning.beltDampingRatio, 0.1, 2.0);
-  tuning.beltFrictionNm = numberOf("KAMATA_FFB_BELT_FRICTION", tuning.beltFrictionNm, 0.0, 3.0);
-  tuning.beltViscousNmPerRadSec = numberOf("KAMATA_FFB_BELT_VISCOUS", tuning.beltViscousNmPerRadSec, 0.0, 2.0);
-  tuning.beltSlewNmPerSec = numberOf("KAMATA_FFB_BELT_SLEW", tuning.beltSlewNmPerSec, 5.0, 500.0);
+  tuning.satInvert = boolOf("KAMATA_FFB_SAT_INVERT", tuning.satInvert);
+  tuning.smoothingHz = numberOf("KAMATA_FFB_SMOOTHING_HZ", tuning.smoothingHz, 5.0, 200.0);
+  tuning.slewNmPerSec = numberOf("KAMATA_FFB_SLEW", tuning.slewNmPerSec, 5.0, 2000.0);
   tuning.wheelRotationDegrees = numberOf("KAMATA_FFB_ROTATION", tuning.wheelRotationDegrees, 90.0, 1080.0);
 
   tuning.textureThreshold = fractionOf("KAMATA_FFB_TEXTURE_THRESHOLD", tuning.textureThreshold, 0.0, 1.0);
