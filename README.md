@@ -82,7 +82,7 @@ The defaults target a ~5 Nm direct-drive base, not the arcade cabinet's belt-dri
 - the profile and direction Kamata chose, and the direction test's raw readings;
 - a 20 Hz trace of the force;
 - a per-second summary of the loop rate and the driver's update calls;
-- `WARN` lines for known quirks: a refused or slow effect update, a driver that keeps its own centring spring, a force loop far below 1 kHz, a wheel pinned at full lock against the force (wrong direction), and a steering axis that never moves.
+- `WARN` lines for known quirks: an effect the driver will not make or start, a refused or slow effect update, an effect that stopped on the device (Kamata starts it again; checked every second on wheels that can report it), a driver that keeps its own centring spring, a force loop far below 1 kHz, a wheel pinned at full lock against the force (wrong direction), and a steering axis that never moves.
 
 The log holds no personal data, only the wheel's details and the force. Leave it off when you are not reporting a problem.
 

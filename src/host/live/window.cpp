@@ -358,23 +358,18 @@ class SdlWheelFfb final : public FfbDevice {
       SDL_CloseHaptic(haptic);
       return false;
     }
-    SDL_HapticEffect texture{};
-    texture.type = SDL_HAPTIC_SINE;
-    texture.periodic.direction = direction;
-    texture.periodic.length = SDL_HAPTIC_INFINITY;
-    texture.periodic.period = 1000 / 42;   // the road and kerb texture (the model's frequency replaces this)
-    texture.periodic.magnitude = 0;
-    const SDL_HapticEffectID textureId = (features & SDL_HAPTIC_SINE) != 0 ? SDL_CreateHapticEffect(haptic, &texture) : -1;
-    SDL_HapticEffect engine{};
-    engine.type = SDL_HAPTIC_SINE;
-    engine.periodic.direction = direction;
-    engine.periodic.length = SDL_HAPTIC_INFINITY;
-    engine.periodic.period = 1000 / 30;
-    engine.periodic.magnitude = 0;
-    const SDL_HapticEffectID engineId = (features & SDL_HAPTIC_SINE) != 0 ? SDL_CreateHapticEffect(haptic, &engine) : -1;
-    SDL_RunHapticEffect(haptic, constantId, 1);
-    if (textureId >= 0) SDL_RunHapticEffect(haptic, textureId, 1);
-    if (engineId >= 0) SDL_RunHapticEffect(haptic, engineId, 1);
+    // The road and kerb texture and the engine (the model's frequencies replace these).
+    SDL_HapticEffect texture{}, engine{};
+    const SDL_HapticEffectID textureId = makeSine(haptic, features, direction, 42, "the texture sine (the road and kerb cues are silent)", texture);
+    const SDL_HapticEffectID engineId = makeSine(haptic, features, direction, 30, "the engine sine (the engine cue is silent)", engine);
+    startEffect(haptic, "constant", constantId);
+    startEffect(haptic, "texture", textureId);
+    startEffect(haptic, "engine", engineId);
+    const bool hasStatus = (features & SDL_HAPTIC_STATUS) != 0;
+    if (log_) {
+      log_->line(hasStatus ? "status: the device reports whether each effect plays; checked every second, a stopped one is started again"
+                           : "status: the device cannot report whether an effect plays, so a stopped effect cannot be seen");
+    }
 
     // At rest until the race's first snapshot: a wheel plugged in mid-race does not jump. The thread sees the inactive
     // state before the new haptic exists, so the next active snapshot goes through the soft start.
@@ -393,6 +388,8 @@ class SdlWheelFfb final : public FfbDevice {
       engineEffect_ = engine;
       lastLevel_ = 0;
       sign_ = sign;
+      hasStatus_ = hasStatus;
+      lastStatusCheck_ = SDL_GetTicks();
     }
     std::printf("ffb: %s, constant%s%s\n", SDL_GetHapticName(haptic), (features & SDL_HAPTIC_SINE) ? " and two sines" : "",
                 (features & SDL_HAPTIC_SPRING) ? ", spring" : "");
@@ -509,6 +506,54 @@ class SdlWheelFfb final : public FfbDevice {
     unbind();
   }
 
+  // A setup step the driver refused, on the console and in the log.
+  void reportSetupFailure(const char* what) {
+    std::printf("ffb: the driver %s: %s\n", what, SDL_GetError());
+    if (log_) log_->line("WARN the driver %s: %s", what, SDL_GetError());
+  }
+
+  // A silent infinite sine at `hertz` in `effect`, made on the device; -1 when the device has no sines, or (said, as
+  // `what`) when the driver says it has them but will not make one.
+  SDL_HapticEffectID makeSine(SDL_Haptic* haptic, Uint32 features, const SDL_HapticDirection& direction, int hertz, const char* what, SDL_HapticEffect& effect) {
+    effect = SDL_HapticEffect{};
+    effect.type = SDL_HAPTIC_SINE;
+    effect.periodic.direction = direction;
+    effect.periodic.length = SDL_HAPTIC_INFINITY;
+    effect.periodic.period = static_cast<Uint16>(1000 / hertz);
+    effect.periodic.magnitude = 0;
+    if ((features & SDL_HAPTIC_SINE) == 0) return -1;
+    const SDL_HapticEffectID id = SDL_CreateHapticEffect(haptic, &effect);
+    if (id < 0) reportSetupFailure((std::string("could not make ") + what).c_str());
+    return id;
+  }
+
+  // Starts a made effect (`id` -1: none), saying so when the driver will not.
+  void startEffect(SDL_Haptic* haptic, const char* what, SDL_HapticEffectID id) {
+    if (id < 0 || SDL_RunHapticEffect(haptic, id, 1)) return;
+    const std::string step = std::string("would not start the ") + what + " effect";
+    reportSetupFailure(step.c_str());
+  }
+
+  // Once a second, on a device that can say: each effect that should be playing and is not is started again (a wheel
+  // that reset or woke from sleep, or a vendor's software that took the device). Called with the mutex held.
+  void checkEffectsPlay() {
+    if (!hasStatus_) return;
+    const Uint64 now = SDL_GetTicks();
+    if (now - lastStatusCheck_ < 1000) return;
+    lastStatusCheck_ = now;
+    const auto check = [&](const char* what, SDL_HapticEffectID id) {
+      if (id < 0) return;
+      SDL_ClearError();
+      if (SDL_GetHapticEffectStatus(haptic_, id)) return;
+      if (const char* error = SDL_GetError(); error != nullptr && *error != '\0') return;   // the query failed: no answer, not a stop
+      const bool restarted = SDL_RunHapticEffect(haptic_, id, 1);
+      if (log_) log_->effectStopped(what, restarted, restarted ? nullptr : SDL_GetError());
+    };
+    check("constant", constant_);
+    check("texture", texture_);
+    check("engine", engine_);
+  }
+
   // One effect update, timed and checked for the diagnostic log. Called with the mutex held.
   void update(const char* what, SDL_HapticEffectID id, SDL_HapticEffect& effect) {
     if (!log_) {
@@ -542,6 +587,7 @@ class SdlWheelFfb final : public FfbDevice {
     };
     updatePeriodic(texture_, textureEffect_, output.texture, output.textureHz);
     updatePeriodic(engine_, engineEffect_, output.engine, output.engineHz);
+    checkEffectsPlay();
   }
 
  private:
@@ -555,6 +601,8 @@ class SdlWheelFfb final : public FfbDevice {
   SDL_HapticEffectID constant_ = -1, texture_ = -1, engine_ = -1;
   SDL_HapticEffect constantEffect_{}, textureEffect_{}, engineEffect_{};
   Sint16 lastLevel_ = 0;
+  bool hasStatus_ = false;          // the device reports whether an effect plays (SDL_HAPTIC_STATUS)
+  Uint64 lastStatusCheck_ = 0;      // SDL_GetTicks of the last check (the sender's thread)
   float sign_ = -1.0f;
   WheelFfbSender sender_;   // last: it starts when the rest is made, and `stop` ends it before the fields go
 };

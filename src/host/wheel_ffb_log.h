@@ -61,6 +61,10 @@ class WheelFfbLog final : public FfbObserver {
   // the call took. `what` names the effect (constant, texture, engine).
   void deviceCall(const char* what, bool ok, const char* error, double micros);
 
+  // A running effect the device said had stopped (a status check): `restarted` whether starting it again worked,
+  // `error` the driver's message when it did not. The first few are written, all are counted in the summary.
+  void effectStopped(const char* what, bool restarted, const char* error);
+
   void observe(const FfbTrace& trace) override;
 
   // The counts so far, for a test.
@@ -85,11 +89,13 @@ class WheelFfbLog final : public FfbObserver {
   std::uint64_t loops_ = 0;
   std::uint64_t updates_ = 0;
   std::uint64_t refused_ = 0;
+  std::uint64_t stopped_ = 0;
   double slowestMicros_ = 0.0;
   double totalMicros_ = 0.0;
 
   // The quirk checks' state; each warning is said once a run (the counts carry on in the summary).
   std::uint64_t refusedSaid_ = 0;    // a refusal's message is written for the first few
+  std::uint64_t stoppedSaid_ = 0;    // and a stopped effect's
   bool slowCallSaid_ = false;
   bool slowLoopSaid_ = false;
   double pushingOutSince_ = -1.0;

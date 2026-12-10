@@ -110,19 +110,33 @@ void WheelFfbLog::deviceCall(const char* what, bool ok, const char* error, doubl
   }
 }
 
+void WheelFfbLog::effectStopped(const char* what, bool restarted, const char* error) {
+  const std::lock_guard<std::mutex> lock(mutex_);
+  ++stopped_;
+  if (stoppedSaid_ >= kRefusalsWritten) return;
+  ++stoppedSaid_;
+  const char* later = stoppedSaid_ == kRefusalsWritten ? " (later stops are only counted)" : "";
+  if (restarted) {
+    warn("the %s effect had stopped on the device (a reset, a wake from sleep, or the driver's own software taking over); started again%s", what, later);
+  } else {
+    warn("the %s effect had stopped on the device and would not start again: %s%s", what, error != nullptr && *error != '\0' ? error : "(no message)", later);
+  }
+}
+
 void WheelFfbLog::second(double seconds) {
   if (out_ == nullptr) return;
   const double span = seconds - lastSecond_;
   const double mean = updates_ > 0 ? totalMicros_ / static_cast<double>(updates_) : 0.0;
-  std::fprintf(out_, "second,t=%.1f,loops=%llu,updates=%llu,refused=%llu,update_mean_us=%.0f,update_max_us=%.0f\n", seconds, static_cast<unsigned long long>(loops_),
-               static_cast<unsigned long long>(updates_), static_cast<unsigned long long>(refused_), mean, slowestMicros_);
+  std::fprintf(out_, "second,t=%.1f,loops=%llu,updates=%llu,refused=%llu,stopped=%llu,update_mean_us=%.0f,update_max_us=%.0f\n", seconds,
+               static_cast<unsigned long long>(loops_), static_cast<unsigned long long>(updates_), static_cast<unsigned long long>(refused_),
+               static_cast<unsigned long long>(stopped_), mean, slowestMicros_);
   const double rate = span > 0.0 ? static_cast<double>(loops_) / span : 0.0;
   if (rate < static_cast<double>(kSlowLoopsPerSecond) && !slowLoopSaid_ && lastSecond_ > 0.0) {
     slowLoopSaid_ = true;
     warn("the force loop ran at %.0f Hz, not about 1000: the system's timer or the driver's update calls are holding it up", rate);
   }
   lastSecond_ = seconds;
-  loops_ = updates_ = refused_ = 0;
+  loops_ = updates_ = refused_ = stopped_ = 0;
   slowestMicros_ = totalMicros_ = 0.0;
 }
 

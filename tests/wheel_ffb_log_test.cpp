@@ -118,6 +118,21 @@ void aRefusedOrSlowUpdateIsWarnedAndCounted() {
   std::fclose(file);
 }
 
+void aStoppedEffectIsWarnedAndCounted() {
+  std::FILE* file = openScratch();
+  host::WheelFfbLog log(file, false);
+  log.effectStopped("constant", true, nullptr);
+  log.effectStopped("texture", false, "Haptic device lost");
+  for (int i = 0; i < 10; ++i) log.effectStopped("engine", true, nullptr);
+  CHECK(log.warnings() == 5);   // the first five written
+  run(log, 0.0, 1.1, driving);
+  const std::string text = contentsOf(file);
+  CHECK(text.find("constant effect had stopped") != std::string::npos && text.find("started again") != std::string::npos);
+  CHECK(text.find("would not start again: Haptic device lost") != std::string::npos && text.find("later stops are only counted") != std::string::npos);
+  CHECK(text.find("stopped=12") != std::string::npos);
+  std::fclose(file);
+}
+
 void aSlowLoopIsWarned() {
   std::FILE* file = openScratch();
   host::WheelFfbLog log(file, false);
@@ -145,6 +160,7 @@ int main() {
   aWheelPinnedAtLockAgainstTheForceIsADirectionWarning();
   aPlayerTurningIntoLockAtSpeedIsNoWarning();
   aRefusedOrSlowUpdateIsWarnedAndCounted();
+  aStoppedEffectIsWarnedAndCounted();
   aSlowLoopIsWarned();
   aSteeringAxisThatNeverMovesIsWarned();
   if (g_failures != 0) {
