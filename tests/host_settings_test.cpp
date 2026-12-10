@@ -147,8 +147,8 @@ void testSettingsRows() {
   const auto fileOnly = [](std::string_view key) { return std::any_of(fileOnlySettings().begin(), fileOnlySettings().end(), [&](const FileOnlyKey& f) { return f.key == key; }); };
   CHECK(fileOnly("disc") && fileOnly("career") && fileOnly("settings_shown") && fileOnly("check_updates") && fileOnly("update_notified") && fileOnly("wheel_device") &&
         fileOnly("wheel_min") && fileOnly("wheel_deadzone") && fileOnly("engine") && fileOnly("friction") && fileOnly("understeer") && fileOnly("sat_invert") &&
-        fileOnly("wheel_rotation_degrees") &&
-        fileOnlySettings().size() == 22);
+        fileOnly("wheel_rotation_degrees") && fileOnly("wheel_profile") &&
+        fileOnlySettings().size() == 23);
 
   // The values written for a choice are what the setting reads.
   const auto rowOf = [](std::string_view key) -> const SettingsRow& {
@@ -190,11 +190,20 @@ void testSettingsRows() {
         read("preset", "arcade-belt-safe").ffbPreset == "direct-drive-soft");   // the old names still load
   CHECK(read("landing", "150").ffbLanding == 1.5f);
   CHECK(read("device_peak_torque_nm", "5.5").ffbDevicePeakTorqueNm == 5.5f && read("max_torque_nm", "3.2").ffbMaxTorqueNm == 3.2f);
+  CHECK(read("device_peak_torque_nm", "32").ffbDevicePeakTorqueNm == 32.0f && read("max_torque_nm", "32").ffbMaxTorqueNm == 32.0f);   // the strongest bases (the profiles' largest peak)
+  {
+    PlayerSettings s;
+    std::string why;
+    CHECK(!readSettingValue("ffb", "device_peak_torque_nm", "32.5", s, why) && !readSettingValue("ffb", "max_torque_nm", "33", s, why));
+  }
   {   // sat_invert is file-only (no row): read it through its own section
     PlayerSettings s;
     std::string why;
     CHECK_WHY(readSettingValue("ffb", "sat_invert", "true", s, why) && s.ffbSatInvert, why);
+    CHECK_WHY(readSettingValue("ffb", "wheel_profile", "off", s, why) && !s.ffbWheelProfile, why);
+    CHECK(!readSettingValue("ffb", "wheel_profile", "maybe", s, why));
   }
+  CHECK(read("direction", "inverted").ffbDirection == -1 && read("direction", "normal").ffbDirection == 1 && read("direction", "auto").ffbDirection == 0);
 
   // Ranges: draw distance 0 to 16 (0 is the game's), load threads auto and 1 to 8; each value written as the setting reads it.
   const std::vector<SettingsValue> distance = settingsValues(rowOf("draw_distance"), {});

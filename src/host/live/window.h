@@ -30,9 +30,11 @@ class Window {
   // `wheelForce`: the wheel's haptic device and torque thread are made (a run played by hand); false leaves the wheel
   // without force (a replay, a headless or deterministic run, any run whose pictures and hashes must not touch a device).
   // `wheelConfig` and `ffbTuning` are the ini's ([controls] and [ffb]; host/player_settings.h); the KAMATA_* environment
-  // variables still win over them for a run (the handover's temporary interface).
+  // variables still win over them for a run (the handover's temporary interface). `ffbLogPath`: the force feedback's
+  // diagnostic log (host/wheel_ffb_log.h), empty for none.
   static core::Outcome<std::unique_ptr<Window>> create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode, bool wheelForce = true,
-                                                        const WheelConfig& wheelConfig = {}, bool ffbEnabled = true, const FfbTuning& ffbTuning = {});
+                                                        const WheelConfig& wheelConfig = {}, bool ffbEnabled = true, const FfbTuning& ffbTuning = {},
+                                                        const std::string& ffbLogPath = {});
   ~Window();
   Window(const Window&) = delete;
   Window& operator=(const Window&) = delete;

@@ -72,6 +72,10 @@ struct FfbTuning {
   // presentation-only and `KAMATA_FFB_LANDING_MIN` / `KAMATA_FFB_LANDING_FULL` override them.
   float landingMin = 2.0f;
   float landingFull = 8.0f;
+
+  // Which base this is, for the device side (live/window.cpp, host/wheel_profile.h); the model does not read them.
+  bool wheelProfile = true;   // [ffb] wheel_profile: auto lets the bound base's profile set the peak, rotation and drive; off keeps these values
+  int direction = 0;          // [ffb] direction: 0 auto (a measured base's sign, else a short test when it is bound), +1 normal, -1 inverted
 };
 
 // What the platform is asked for this instant: a constant force (-1..1), and the two periodic channels the model

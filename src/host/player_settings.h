@@ -109,6 +109,9 @@ struct PlayerSettings {
   float ffbLanding = 1.0f;
   float ffbEngine = 1.0f;
   float ffbUndersteer = 0.6f;
+  bool ffbWheelProfile = true;   // wheel_profile: auto (true) or off
+  int ffbDirection = 0;          // direction: auto 0, normal +1, inverted -1
+  bool ffbLog = false;           // log: the diagnostic log kamata_ffb.log beside kamata.log (host/wheel_ffb_log.h)
   unsigned threads = kAutomaticThreads;   // kAutomaticThreads: `automaticThreads` of this computer's processor (`applyPlayerSettings`)
   bool logFile = true;                 // a run with no terminal writes kamata.log
   // [kamata]

@@ -55,6 +55,15 @@ std::string logFilePath(const DataRoot& root, bool logFile) {
   return narrowPathOf(root.folder / "kamata.log").value_or(std::string());   // a folder the code page cannot name: no log file, never a throw before the crash report is set up
 }
 
+std::string ffbLogFilePath(const DataRoot& root, bool wanted) {
+  if (const char* flag = SDL_getenv("KAMATA_FFB_LOG"); flag != nullptr && flag[0] != 0) {
+    const std::string v = flag;
+    wanted = v == "1" || v == "on" || v == "true" || v == "yes";
+  }
+  if (!wanted || root.folder.empty()) return {};
+  return narrowPathOf(root.folder / "kamata_ffb.log").value_or(std::string());
+}
+
 std::string activeCodePageName() {
 #ifdef _WIN32
   const UINT page = GetACP();

@@ -221,10 +221,10 @@ std::vector<Key> ffbKeys() {
       {"ffb", "gain", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "gain is 0 to 1"; return readFloatIn(v, 0.0, 1.0, s.ffbGain); },
        "; The master trim, 0 to 1, over every component. The preset already sets the strength; use this for a quick taste change.", "1"},
       {"ffb", "device_peak_torque_nm",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "device_peak_torque_nm is 1 to 20"; return readFloatIn(v, 1.0, 20.0, s.ffbDevicePeakTorqueNm); },
+       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "device_peak_torque_nm is 1 to 32"; return readFloatIn(v, 1.0, 32.0, s.ffbDevicePeakTorqueNm); },
        "; What full authority produces at the rim, Nm. 5.0 for the 5 Nm direct-drive wheel; measure it (the Moza R5 is sold as 5.5 Nm peak) and keep Pit House from limiting it.", "5.0"},
       {"ffb", "max_torque_nm",
-       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "max_torque_nm is 0 to 20"; return readFloatIn(v, 0.0, 20.0, s.ffbMaxTorqueNm); },
+       [](const std::string& v, PlayerSettings& s, std::string& why) { why = "max_torque_nm is 0 to 32"; return readFloatIn(v, 0.0, 32.0, s.ffbMaxTorqueNm); },
        "; The constant force's cap at the rim, Nm: the wheel is never asked for more than this (impacts and texture share it). 5.0 uses a 5 Nm base fully.", "5.0"},
       {"ffb", "sat_invert", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "sat_invert is true or false"; return readBool(v, s.ffbSatInvert); },
        "; true: flip the self-aligning torque (file-only). Set it if the wheel pushes into a slide instead of pulling toward the countersteer.", "false"},
@@ -249,6 +249,34 @@ std::vector<Key> ffbKeys() {
        "; The engine's firing vibration, percent (subtle on a direct-drive wheel).", "100"},
       {"ffb", "understeer", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "understeer is 0 to 200 percent"; float p = 0; if (!readFloatIn(v, 0.0, 200.0, p)) return false; s.ffbUndersteer = p / 100.0f; return true; },
        "; How much the wheel goes light and scrubs when the front tyres slide, percent.", "60"},
+      {"ffb", "wheel_profile",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "wheel_profile is auto or off";
+         const std::string word = lowerAscii(v);
+         if (word != "auto" && word != "off") return false;
+         s.ffbWheelProfile = word == "auto";
+         return true;
+       },
+       "; auto: a known wheel base (Logitech, Thrustmaster, Fanatec, Moza, Simucube, Simagic and others) sets its own peak torque and rotation, and a gear\n"
+       "; or belt drive is calmed (file-only). The Moza R5 keeps the values above. off: device_peak_torque_nm and wheel_rotation_degrees are used as written.",
+       "auto"},
+      {"ffb", "direction",
+       [](const std::string& v, PlayerSettings& s, std::string& why) {
+         why = "direction is auto, normal or inverted";
+         const std::string word = lowerAscii(v);
+         if (word == "auto") s.ffbDirection = 0;
+         else if (word == "normal") s.ffbDirection = 1;
+         else if (word == "inverted") s.ffbDirection = -1;
+         else return false;
+         return true;
+       },
+       "; Which way the wheel's motor pushes. auto: a base whose direction is known uses it; any other gets two short, gentle pushes when it is found, with\n"
+       "; hands off the rim, and stays limited to 1 Nm if they do not show the way. Set normal or inverted if the wheel pulls away from the centre.",
+       "auto"},
+      {"ffb", "log", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "log is true or false"; return readBool(v, s.ffbLog); },
+       "; true: write kamata_ffb.log beside kamata.log: the wheel as the driver reports it, what Kamata chose for it, a trace of the force and\n"
+       "; warnings for known driver quirks. Attach it to a force feedback report. KAMATA_FFB_LOG=1 turns it on for one run.",
+       "false"},
   };
 }
 

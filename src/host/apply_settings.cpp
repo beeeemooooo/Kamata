@@ -81,6 +81,8 @@ FfbTuning ffbTuningOf(const PlayerSettings& s) {
   f.understeer = s.ffbUndersteer;
   f.satInvert = s.ffbSatInvert;
   f.wheelRotationDegrees = s.ffbWheelRotationDegrees;
+  f.wheelProfile = s.ffbWheelProfile;
+  f.direction = s.ffbDirection;
   // A named preset is a starting point for all of them (the component keys are its fallback's, so they are ignored
   // while one is chosen; `custom` uses them). The old arcade-belt names map to their direct-drive equivalents.
   if (s.ffbPreset == "direct-drive" || s.ffbPreset == "arcade-belt" || s.ffbPreset == "arcade" || s.ffbPreset == "dd-native") {

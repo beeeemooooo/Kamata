@@ -376,6 +376,10 @@ kamata_add_test(host_controls_unit kamata_host_controls_tests SOURCES host_contr
 kamata_add_test(wheel_ffb_model_unit kamata_wheel_ffb_model_tests SOURCES wheel_ffb_model_test.cpp LIBS kamata_core kamata_host_race)
 # The sender's thread with a fake device and a deterministic wait: the watchdog, the soft start, the clamps and the impact envelope.
 kamata_add_test(wheel_ffb_sender_unit kamata_wheel_ffb_sender_tests SOURCES wheel_ffb_sender_test.cpp LIBS kamata_core kamata_host_race)
+# The wheel bases' profiles with no device (host/wheel_profile.h): the table, the scaling, the unknown-direction cap and the direction test's reading.
+kamata_add_test(wheel_profile_unit kamata_wheel_profile_tests SOURCES wheel_profile_test.cpp LIBS kamata_core kamata_host_race)
+# The force feedback's diagnostic log with no device (host/wheel_ffb_log.h): the trace, the summary and the quirk warnings.
+kamata_add_test(wheel_ffb_log_unit kamata_wheel_ffb_log_tests SOURCES wheel_ffb_log_test.cpp LIBS kamata_core kamata_host_race)
 # The mode machine (D489) over fake screens, and the stand-in screens: no disc, no window.
 kamata_add_test(flow_unit kamata_flow_tests SOURCES flow_test.cpp LIBS kamata_core kamata_flow)
 kamata_add_test(host_title_flow kamata_host_title_flow_tests SOURCES host_title_flow_test.cpp LIBS kamata_core kamata_flow kamata_ui_title kamata_view kamata_host_title)

@@ -77,6 +77,7 @@ RunEnd run(int argc, char** argv, kamata::host::live::LaunchFiles& files) {
   live::UpdateCheck updateCheck;   // asks GitHub for the latest release on its own thread while the disc is set up; answered just before the run starts (host/live/update_launch.h)
   updateCheck.start(run, policy, files.settings);
   applyPlayerSettings(run, files.settings, line.value.given);   // kamata.ini where the command line said nothing, in a run played by hand (host/apply_settings.h)
+  run.ffbLogPath = live::ffbLogFilePath(files.root, run.playedByHand() && files.settings.ffbLog);   // the force feedback's diagnostic log ([ffb] log, KAMATA_FFB_LOG)
   if (const auto disc = live::setUpRunDisc(files, run, policy, droppedChd); !disc.ok()) {
     std::fprintf(stderr, "kamata: %s\n", disc.error.c_str());
     return {kRaceExitError, policy.showDialogs};

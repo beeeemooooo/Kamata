@@ -17,6 +17,9 @@ DataRoot userDataRoot();
 // The path of the run's log: `KAMATA_LOG_FILE` when it is set (a launcher that reads the log itself, as the test `host_console_log_file` does), else `kamata.log` in `root` when `logFile` (kamata.ini
 // `log_file`), else empty (no log file).
 std::string logFilePath(const DataRoot& root, bool logFile);
+// The path of the force feedback's diagnostic log (host/wheel_ffb_log.h): `kamata_ffb.log` in `root` when `wanted` ([ffb] log) or `KAMATA_FFB_LOG`
+// is set (1, on, true or yes), else empty.
+std::string ffbLogFilePath(const DataRoot& root, bool wanted);
 
 // The process's code page for the log ("UTF-8" when kamata.exe's manifest took effect: Windows 10 1903 and later), so an older system or a manifest that did not merge shows in the log.
 std::string activeCodePageName();

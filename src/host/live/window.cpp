@@ -7,7 +7,9 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -16,8 +18,10 @@
 
 #include "host/gamepad_mapping.h"
 #include "host/rumble_sender.h"
+#include "host/wheel_ffb_log.h"
 #include "host/wheel_ffb_model.h"
 #include "host/wheel_ffb_sender.h"
+#include "host/wheel_profile.h"
 
 namespace kamata::host::live {
 
@@ -172,22 +176,131 @@ bool ffbEnabledFromEnvironment(bool fallback) {
   return lowered(value) != "off";
 }
 
+// How far the steering axis moved under each of two gentle constant pushes, one positive and one negative
+// (`directionSignFromTest` reads them). Each push stops as soon as the axis has moved far enough to say, so a free
+// wheel turns only a few degrees and comes most of the way back; a held rim, or a base that ignores the effect, moves
+// too little and the test says nothing. Runs on the window's thread before the haptic is handed to the sender.
+struct PushMoves {
+  int positive = 0;
+  int negative = 0;
+};
+
+constexpr int kDirectionStopAt = 2500;    // raw axis units (of 65536): enough to read past a gear's play
+constexpr int kDirectionThreshold = 800;  // less than this is a held or blocked rim
+constexpr Uint32 kDirectionPushMs = 400;
+
+int pushAndWatch(SDL_Haptic* haptic, SDL_HapticEffectID id, SDL_HapticEffect& effect, SDL_Joystick* joystick, int axis, Sint16 level) {
+  effect.constant.level = level;
+  if (!SDL_UpdateHapticEffect(haptic, id, &effect) || !SDL_RunHapticEffect(haptic, id, 1)) return 0;
+  SDL_UpdateJoysticks();
+  const int start = SDL_GetJoystickAxis(joystick, axis);
+  int moved = 0;
+  const Uint64 until = SDL_GetTicks() + kDirectionPushMs;
+  while (SDL_GetTicks() < until) {
+    SDL_Delay(5);
+    SDL_UpdateJoysticks();
+    moved = SDL_GetJoystickAxis(joystick, axis) - start;
+    if (moved >= kDirectionStopAt || moved <= -kDirectionStopAt) break;
+  }
+  SDL_StopHapticEffect(haptic, id);
+  SDL_Delay(80);   // let the rim settle before the other push
+  return moved;
+}
+
+// `fraction` is the share of full level each push uses (the caller sizes it to under a newton-metre at the rim).
+PushMoves directionTest(SDL_Haptic* haptic, SDL_Joystick* joystick, int axis, const SDL_HapticDirection& direction, float fraction) {
+  PushMoves moves;
+  SDL_HapticEffect effect{};
+  effect.type = SDL_HAPTIC_CONSTANT;
+  effect.constant.direction = direction;
+  effect.constant.length = SDL_HAPTIC_INFINITY;
+  effect.constant.level = 0;
+  const SDL_HapticEffectID id = SDL_CreateHapticEffect(haptic, &effect);
+  if (id < 0) return moves;
+  const Sint16 level = static_cast<Sint16>(std::lround(std::clamp(fraction, 0.0f, 1.0f) * 32767.0f));
+  moves.positive = pushAndWatch(haptic, id, effect, joystick, axis, level);
+  moves.negative = pushAndWatch(haptic, id, effect, joystick, axis, static_cast<Sint16>(-level));
+  SDL_DestroyHapticEffect(haptic, id);
+  return moves;
+}
+
+// The haptic features SDL reports, as words for the log.
+std::string hapticFeatureWords(Uint32 features) {
+  static const struct {
+    Uint32 bit;
+    const char* word;
+  } kFeatures[] = {{SDL_HAPTIC_CONSTANT, "constant"}, {SDL_HAPTIC_SINE, "sine"},         {SDL_HAPTIC_SQUARE, "square"},     {SDL_HAPTIC_TRIANGLE, "triangle"},
+                   {SDL_HAPTIC_SAWTOOTHUP, "sawtooth-up"}, {SDL_HAPTIC_SAWTOOTHDOWN, "sawtooth-down"}, {SDL_HAPTIC_RAMP, "ramp"}, {SDL_HAPTIC_SPRING, "spring"},
+                   {SDL_HAPTIC_DAMPER, "damper"},     {SDL_HAPTIC_INERTIA, "inertia"},   {SDL_HAPTIC_FRICTION, "friction"}, {SDL_HAPTIC_LEFTRIGHT, "left-right"},
+                   {SDL_HAPTIC_CUSTOM, "custom"},     {SDL_HAPTIC_GAIN, "gain"},         {SDL_HAPTIC_AUTOCENTER, "autocenter"}, {SDL_HAPTIC_STATUS, "status"},
+                   {SDL_HAPTIC_PAUSE, "pause"}};
+  std::string words;
+  for (const auto& f : kFeatures) {
+    if ((features & f.bit) == 0) continue;
+    if (!words.empty()) words += ' ';
+    words += f.word;
+  }
+  return words.empty() ? "none" : words;
+}
+
+// Whether this Windows program runs under Wine or Proton (its ntdll says so): the force then goes through Linux's
+// drivers, whose quirks differ from Windows'.
+const char* wineVersion() {
+  SDL_SharedObject* ntdll = SDL_LoadObject("ntdll.dll");
+  if (ntdll == nullptr) return nullptr;
+  using GetVersion = const char* (*)();
+  const auto get = reinterpret_cast<GetVersion>(SDL_LoadFunction(ntdll, "wine_get_version"));
+  const char* version = get != nullptr ? get() : nullptr;   // a static string of Wine's: kept after the unload
+  SDL_UnloadObject(ntdll);
+  return version;
+}
+
+// What the platform says about a wheel and its haptic, for the diagnostic log (`haptic` may be null: none opened).
+void logWheelDevice(WheelFfbLog& log, SDL_Joystick* joystick, SDL_Haptic* haptic) {
+  const char* name = SDL_GetJoystickName(joystick);
+  char guid[64] = {};
+  SDL_GUIDToString(SDL_GetJoystickGUID(joystick), guid, static_cast<int>(sizeof guid));
+  const int version = SDL_GetVersion();
+  const char* wine = wineVersion();
+  log.line("platform: %s, SDL %d.%d.%d (%s)%s%s", SDL_GetPlatform(), SDL_VERSIONNUM_MAJOR(version), SDL_VERSIONNUM_MINOR(version), SDL_VERSIONNUM_MICRO(version), SDL_GetRevision(),
+           wine != nullptr ? ", Wine/Proton " : "", wine != nullptr ? wine : "");
+  log.line("device: %s; vendor 0x%04x product 0x%04x version 0x%04x firmware 0x%04x; guid %s; type %d; %d axes, %d buttons, %d hats", name != nullptr ? name : "(no name)",
+           SDL_GetJoystickVendor(joystick), SDL_GetJoystickProduct(joystick), SDL_GetJoystickProductVersion(joystick), SDL_GetJoystickFirmwareVersion(joystick), guid,
+           static_cast<int>(SDL_GetJoystickType(joystick)), SDL_GetNumJoystickAxes(joystick), SDL_GetNumJoystickButtons(joystick), SDL_GetNumJoystickHats(joystick));
+  if (haptic == nullptr) return;
+  const Uint32 features = SDL_GetHapticFeatures(haptic);
+  log.line("haptic: %s; features 0x%08x (%s); %d effects stored, %d playing at once, %d axes", SDL_GetHapticName(haptic), static_cast<unsigned>(features),
+           hapticFeatureWords(features).c_str(), SDL_GetMaxHapticEffects(haptic), SDL_GetMaxHapticEffectsPlaying(haptic), SDL_GetNumHapticAxes(haptic));
+}
+
+bool envSet(const char* name) {
+  const char* value = SDL_getenv(name);
+  return value != nullptr && *value != '\0';
+}
+
 }  // namespace
 
 // The wheel's haptic device (the SDL half of host/wheel_ffb_sender.h): a constant effect on the steering axis and a
 // periodic one for the texture, opened from the joystick the wheel was bound as. The torque thread runs the model and
 // calls `apply` about a thousand times a second; `bind` and `unbind` only happen on the window's thread, and the mutex
-// keeps the two apart. The empirical sign of the owner's Moza R5 (probe: a positive SDL level turns the axis negative)
-// is `KAMATA_FFB_INVERT`, on by default; another wheel is a flag away.
+// keeps the two apart. At `bind` the base's profile (host/wheel_profile.h) scales the ini's tuning to it, and the
+// direction comes from, in order: `KAMATA_FFB_INVERT`, the ini's `direction`, the profile's measured sign (the R5: a
+// positive SDL level turns its axis negative), a test already run on this model in this run, or a short test now. A
+// direction nothing could tell is limited to `kUnknownDirectionTorqueNm`.
 class SdlWheelFfb final : public FfbDevice {
  public:
   // The wait: SDL's precise delay (a high-resolution waitable timer on Windows), so the loop is a kilohertz and not the
   // standard timer's 64 Hz. The condition variable is the sender's own fallback for tests and for an older system.
-  SdlWheelFfb(bool enabled, const FfbTuning& tuning)
-      : enabled_(enabled), sender_(*this, wheelFfbTuningFromEnvironment(tuning), +[](std::uint32_t microseconds) { SDL_DelayPrecise(static_cast<Uint64>(microseconds) * 1000u); }) {}
+  // `logPath`: the diagnostic log's file ([ffb] log), empty for none.
+  SdlWheelFfb(bool enabled, const FfbTuning& tuning, const std::string& logPath)
+      : enabled_(enabled), iniTuning_(tuning), log_(logPath.empty() ? nullptr : WheelFfbLog::open(logPath)),
+        sender_(*this, wheelFfbTuningFromEnvironment(tuning), +[](std::uint32_t microseconds) { SDL_DelayPrecise(static_cast<Uint64>(microseconds) * 1000u); }) {
+    sender_.setObserver(log_.get());
+  }
   ~SdlWheelFfb() override { stop(); }
 
-  bool bind(SDL_Joystick* joystick) {
+  // `steeringAxis` and `invertSteering` are the wheel's config: the direction test reads that axis.
+  bool bind(SDL_Joystick* joystick, int steeringAxis, bool invertSteering) {
     if (joystick == nullptr) return false;
     const SDL_JoystickID id = SDL_GetJoystickID(joystick);
     {
@@ -202,21 +315,36 @@ class SdlWheelFfb final : public FfbDevice {
     SDL_Haptic* haptic = SDL_OpenHapticFromJoystick(joystick);
     if (haptic == nullptr) {
       std::printf("ffb: the wheel exposes no haptic through SDL (%s): it steers without force\n", SDL_GetError());
+      if (log_) {
+        logWheelDevice(*log_, joystick, nullptr);
+        log_->line("WARN no haptic through SDL: %s", SDL_GetError());
+      }
       return false;
     }
     const Uint32 features = SDL_GetHapticFeatures(haptic);
     if ((features & SDL_HAPTIC_CONSTANT) == 0) {
       std::printf("ffb: the wheel's haptic has no constant effect (features 0x%08x): it steers without force\n", static_cast<unsigned>(features));
+      if (log_) {
+        logWheelDevice(*log_, joystick, haptic);
+        log_->line("WARN the haptic has no constant effect");
+      }
       SDL_CloseHaptic(haptic);
       return false;
     }
-    SDL_SetHapticAutocenter(haptic, 0);   // the model's spring is the only centring force
-    SDL_SetHapticGain(haptic, 100);
-    const float sign = envFlag("KAMATA_FFB_INVERT", true) ? -1.0f : 1.0f;
+    if (log_) logWheelDevice(*log_, joystick, haptic);
+    const bool centreOff = SDL_SetHapticAutocenter(haptic, 0);   // the model's spring is the only centring force
+    const bool gainSet = SDL_SetHapticGain(haptic, 100);
+    if (log_ && (!centreOff || !gainSet)) {   // a driver that keeps its own centring spring fights the model's
+      log_->line("WARN the driver did not take %s%s%s: %s", centreOff ? "" : "autocentre off", !centreOff && !gainSet ? " or " : "", gainSet ? "" : "gain 100", SDL_GetError());
+    }
 
     SDL_HapticDirection direction{};
     direction.type = SDL_HAPTIC_CARTESIAN;
     direction.dir[0] = 1;   // the steering axis; SDL's steering-axis encoding behaves the same on the R5 (FFB-PROBE.md)
+
+    // The base's profile, then its direction; the tuning goes to the sender before any active snapshot can.
+    float sign = -1.0f;
+    const FfbTuning finalTuning = tuningFor(haptic, joystick, steeringAxis, invertSteering, direction, sign);
 
     SDL_HapticEffect constant{};
     constant.type = SDL_HAPTIC_CONSTANT;
@@ -226,6 +354,7 @@ class SdlWheelFfb final : public FfbDevice {
     const SDL_HapticEffectID constantId = SDL_CreateHapticEffect(haptic, &constant);
     if (constantId < 0) {
       std::printf("ffb: the wheel refused the constant effect (%s): it steers without force\n", SDL_GetError());
+      if (log_) log_->line("WARN the driver refused to make the constant effect: %s", SDL_GetError());
       SDL_CloseHaptic(haptic);
       return false;
     }
@@ -249,6 +378,7 @@ class SdlWheelFfb final : public FfbDevice {
 
     // At rest until the race's first snapshot: a wheel plugged in mid-race does not jump. The thread sees the inactive
     // state before the new haptic exists, so the next active snapshot goes through the soft start.
+    sender_.setTuning(finalTuning);
     sender_.post(FfbState{});
     sender_.settle();
     {
@@ -264,9 +394,91 @@ class SdlWheelFfb final : public FfbDevice {
       lastLevel_ = 0;
       sign_ = sign;
     }
-    std::printf("ffb: %s, constant%s%s; %s\n", SDL_GetHapticName(haptic), (features & SDL_HAPTIC_SINE) ? " and two sines" : "",
-                (features & SDL_HAPTIC_SPRING) ? ", spring" : "", sign < 0.0f ? "inverted (KAMATA_FFB_INVERT)" : "direct");
+    std::printf("ffb: %s, constant%s%s\n", SDL_GetHapticName(haptic), (features & SDL_HAPTIC_SINE) ? " and two sines" : "",
+                (features & SDL_HAPTIC_SPRING) ? ", spring" : "");
     return true;
+  }
+
+  // The ini's tuning fitted to the bound base (its profile, then its direction, then the environment), with `sign` the
+  // haptic level's sign. Logs what it chose.
+  FfbTuning tuningFor(SDL_Haptic* haptic, SDL_Joystick* joystick, int steeringAxis, bool invertSteering, const SDL_HapticDirection& direction, float& sign) {
+    const char* name = SDL_GetJoystickName(joystick);
+    const std::uint16_t vendor = SDL_GetJoystickVendor(joystick);
+    const std::uint16_t product = SDL_GetJoystickProduct(joystick);
+    const WheelProfile profile = iniTuning_.wheelProfile ? wheelProfileOf(vendor, product, name != nullptr ? name : "") : WheelProfile{};
+    FfbTuning tuning = tuningForWheel(iniTuning_, profile);
+    const SignChoice chosen = chooseSign(haptic, joystick, steeringAxis, invertSteering, direction, profile, tuning, vendor, product, name);
+    int signValue = chosen.sign;
+    const char* signFrom = chosen.from;
+    if (signValue == 0) {
+      tuning = tuningForUnknownDirection(tuning);
+      signValue = -1;
+      std::printf("ffb: the direction is not known: the force is limited to %.1f Nm. Set [ffb] direction = normal or inverted in kamata.ini\n"
+                  "     (inverted if the wheel pulls away from the centre now), or restart with hands off the rim.\n",
+                  static_cast<double>(kUnknownDirectionTorqueNm));
+      signFrom = "unknown, limited";
+    }
+    sign = static_cast<float>(signValue);
+    const FfbTuning finalTuning = wheelFfbTuningFromEnvironment(tuning);
+    if (log_) {
+      log_->line("profile: %s (%s drive); direction %s (%s)", profile.known ? profile.label : "none",
+                 profile.drive == WheelDrive::Gear ? "gear" : profile.drive == WheelDrive::Belt ? "belt" : "direct", signValue > 0 ? "normal" : "inverted", signFrom);
+      log_->line("tuning: peak %.2f Nm, cap %.2f Nm, gain %.2f, rotation %.0f; sat %.2f damping %.2f friction %.2f spring %.2f impact %.2f landing %.2f engine %.2f "
+                 "texture %.2f (%.2f/%.2f Nm) understeer %.2f; smoothing %.0f Hz, slew %.0f Nm/s; sat invert %s",
+                 static_cast<double>(finalTuning.devicePeakTorqueNm), static_cast<double>(finalTuning.maxTorqueNm), static_cast<double>(finalTuning.gain),
+                 static_cast<double>(finalTuning.wheelRotationDegrees), static_cast<double>(finalTuning.satNm), static_cast<double>(finalTuning.dampingNm),
+                 static_cast<double>(finalTuning.frictionNm), static_cast<double>(finalTuning.springNm), static_cast<double>(finalTuning.impactNm),
+                 static_cast<double>(finalTuning.landingNm), static_cast<double>(finalTuning.engineNm), static_cast<double>(finalTuning.texture),
+                 static_cast<double>(finalTuning.textureNm), static_cast<double>(finalTuning.kerbNm), static_cast<double>(finalTuning.understeer),
+                 static_cast<double>(finalTuning.smoothingHz), static_cast<double>(finalTuning.slewNmPerSec), finalTuning.satInvert ? "on" : "off");
+    }
+    std::printf("ffb: profile %s; peak %.1f Nm, cap %.1f Nm, rotation %.0f deg; direction %s (%s)\n", profile.known ? profile.label : "none (the ini's values)",
+                static_cast<double>(finalTuning.devicePeakTorqueNm), static_cast<double>(finalTuning.maxTorqueNm), static_cast<double>(finalTuning.wheelRotationDegrees),
+                signValue > 0 ? "normal" : "inverted", signFrom);
+    return finalTuning;
+  }
+
+  // Where a bound base's direction comes from (the class comment's order); 0 when nothing could tell it.
+  struct SignChoice {
+    int sign = 0;
+    const char* from = "";
+  };
+  SignChoice chooseSign(SDL_Haptic* haptic, SDL_Joystick* joystick, int steeringAxis, bool invertSteering, const SDL_HapticDirection& direction, const WheelProfile& profile,
+                        const FfbTuning& tuning, std::uint16_t vendor, std::uint16_t product, const char* name) {
+    SignChoice out;
+    if (envSet("KAMATA_FFB_INVERT")) {
+      out.sign = envFlag("KAMATA_FFB_INVERT", true) ? -1 : 1;
+      out.from = "KAMATA_FFB_INVERT";
+    } else if (iniTuning_.direction != 0) {
+      out.sign = iniTuning_.direction > 0 ? 1 : -1;
+      out.from = "the ini's direction";
+    } else if (profile.sign != 0) {
+      out.sign = profile.sign;
+      out.from = "measured on this base";
+    } else {
+      const std::uint32_t model = (static_cast<std::uint32_t>(vendor) << 16) | product;
+      if (const auto found = measured_.find(model); found != measured_.end() && model != 0) {
+        out.sign = found->second;
+        out.from = "tested earlier in this run";
+      } else {
+        // Under a newton-metre at the rim, and never more than a quarter of the base: enough to turn a free wheel.
+        const float fraction = std::clamp(0.8f / std::max(tuning.devicePeakTorqueNm, 1.0f), 0.03f, 0.25f);
+        std::printf("ffb: testing which way %s pushes (two short pushes; keep hands off the rim)\n", name != nullptr ? name : "the wheel");
+        const PushMoves moves = directionTest(haptic, joystick, steeringAxis, direction, fraction);
+        out.sign = directionSignFromTest(moves.positive, moves.negative, kDirectionThreshold, invertSteering);
+        if (log_) {
+          log_->line("direction test: %.0f%% level on axis %d, moved %+d then %+d (threshold %d), steering invert %s: %s", static_cast<double>(fraction) * 100.0, steeringAxis,
+                     moves.positive, moves.negative, kDirectionThreshold, invertSteering ? "on" : "off", out.sign > 0 ? "normal" : out.sign < 0 ? "inverted" : "not clear");
+        }
+        std::printf("ffb: the test moved the axis %+d then %+d: %s\n", moves.positive, moves.negative,
+                    out.sign > 0 ? "normal" : out.sign < 0 ? "inverted" : "not clear");
+        if (out.sign != 0) {
+          measured_[model] = out.sign;
+          out.from = "tested";
+        }
+      }
+    }
+    return out;
   }
 
   void unbind() {
@@ -283,6 +495,7 @@ class SdlWheelFfb final : public FfbDevice {
       boundTo_ = 0;
     }
     if (haptic == nullptr) return;
+    if (log_) log_->line("unbound: the wheel's haptic is closed (unplugged, or the run ends)");
     SDL_StopHapticEffects(haptic);
     if (constantId >= 0) SDL_DestroyHapticEffect(haptic, constantId);
     if (textureId >= 0) SDL_DestroyHapticEffect(haptic, textureId);
@@ -296,6 +509,18 @@ class SdlWheelFfb final : public FfbDevice {
     unbind();
   }
 
+  // One effect update, timed and checked for the diagnostic log. Called with the mutex held.
+  void update(const char* what, SDL_HapticEffectID id, SDL_HapticEffect& effect) {
+    if (!log_) {
+      SDL_UpdateHapticEffect(haptic_, id, &effect);   // false when the driver refuses: the race plays on
+      return;
+    }
+    const Uint64 start = SDL_GetTicksNS();
+    const bool ok = SDL_UpdateHapticEffect(haptic_, id, &effect);
+    const double micros = static_cast<double>(SDL_GetTicksNS() - start) / 1000.0;
+    log_->deviceCall(what, ok, ok ? nullptr : SDL_GetError(), micros);
+  }
+
   void apply(const FfbOutput& output) override {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (haptic_ == nullptr) return;
@@ -303,7 +528,7 @@ class SdlWheelFfb final : public FfbDevice {
     if (level != lastLevel_) {
       lastLevel_ = level;
       constantEffect_.constant.level = level;
-      SDL_UpdateHapticEffect(haptic_, constant_, &constantEffect_);
+      update("constant", constant_, constantEffect_);
     }
     const auto updatePeriodic = [&](SDL_HapticEffectID id, SDL_HapticEffect& effect, float magnitude, float hertz) {
       if (id < 0) return;
@@ -312,7 +537,7 @@ class SdlWheelFfb final : public FfbDevice {
       if (wanted != effect.periodic.magnitude || period != effect.periodic.period) {
         effect.periodic.magnitude = wanted;
         effect.periodic.period = period;
-        SDL_UpdateHapticEffect(haptic_, id, &effect);
+        update(id == texture_ ? "texture" : "engine", id, effect);
       }
     };
     updatePeriodic(texture_, textureEffect_, output.texture, output.textureHz);
@@ -322,6 +547,9 @@ class SdlWheelFfb final : public FfbDevice {
  private:
   std::mutex mutex_;
   bool enabled_ = true;   // the setting's [ffb] enabled (the environment can still turn it off)
+  FfbTuning iniTuning_;   // the ini's tuning, before a base's profile and the environment
+  std::map<std::uint32_t, int> measured_;
+  std::unique_ptr<WheelFfbLog> log_;   // the diagnostic log ([ffb] log), or null; declared before the sender, so it outlives its thread   // vendor << 16 | product: the sign a test found, so a replug is not tested again (window thread only)
   SDL_Haptic* haptic_ = nullptr;
   SDL_JoystickID boundTo_ = 0;
   SDL_HapticEffectID constant_ = -1, texture_ = -1, engine_ = -1;
@@ -348,7 +576,7 @@ std::optional<SDL_DisplayMode> closestFullScreenMode(SDL_DisplayID display, Full
 }  // namespace
 
 core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::uint32_t width, std::uint32_t height, bool fullScreen, FullScreenMode mode, bool wheelForce,
-                                                      const WheelConfig& wheelConfig, bool ffbEnabled, const FfbTuning& ffbTuning) {
+                                                      const WheelConfig& wheelConfig, bool ffbEnabled, const FfbTuning& ffbTuning, const std::string& ffbLogPath) {
   using Result = core::Outcome<std::unique_ptr<Window>>;
   std::unique_ptr<Window> out(new Window());
   out->impl_ = std::make_unique<Impl>();
@@ -381,7 +609,7 @@ core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::ui
   if (fullScreen) SDL_HideCursor();
   out->impl_->displayReads = std::make_unique<SdlDisplayReads>(out->impl_->window);
   out->impl_->displayFilter = std::make_unique<DisplayEventFilter>(*out->impl_->displayReads);   // seeded with the display as it is at the start: SDL's events at the window's creation that repeat it are not changes
-  if (wheelForce) out->impl_->ffb = std::make_unique<SdlWheelFfb>(ffbEnabled, ffbTuning);
+  if (wheelForce) out->impl_->ffb = std::make_unique<SdlWheelFfb>(ffbEnabled, ffbTuning, ffbLogPath);
   out->bindWheel();   // the joysticks already plugged in: SDL's add events for them come at the first pump, and bind is idempotent
   return Result::success(std::move(out));
 }
@@ -533,7 +761,7 @@ void Window::bindWheel() {
     } else {
       std::printf("wheel: %s, %d axes; steering axis %d%s\n", SDL_GetJoystickName(impl_->wheel), SDL_GetNumJoystickAxes(impl_->wheel), config.steeringAxis,
                   config.invertSteering ? ", inverted" : "");
-      if (impl_->ffb) impl_->ffb->bind(impl_->wheel);
+      if (impl_->ffb) impl_->ffb->bind(impl_->wheel, config.steeringAxis, config.invertSteering);
     }
   }
   if (pedalId != 0) {

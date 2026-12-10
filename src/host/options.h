@@ -105,6 +105,7 @@ struct RaceOptions {
   WheelConfig wheel;                        // how the wheel is read: device, axes, calibration, dead zone, range
   bool ffb = true;                          // the wheel's haptic device and torque are made
   FfbTuning ffbTuning;                      // the model's gains and components
+  std::string ffbLogPath;                   // the force feedback's diagnostic log ([ffb] log or KAMATA_FFB_LOG), empty for none
   bool extraChaseCamera = false;            // --extra-chase-camera / --no-extra-chase-camera (kamata.ini extra_chase_camera; ours): the view button has a farther chase camera after the game's (`RaceStart::extraChaseCamera`)
   // K9's graphics options (kamata.ini [graphics]): always off / Taa in a run nobody plays unless the switch is given (`applyPlayerSettings` never fills them there).
   bool rayShadows = false;                  // --ray-shadows / --no-ray-shadows

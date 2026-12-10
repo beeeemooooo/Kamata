@@ -52,6 +52,34 @@ SettingsRow bindRow(std::string_view key, std::string_view label, std::string_vi
   return row;
 }
 
+// The force feedback page (the ini's [ffb] keys).
+void addFfbRows(std::vector<SettingsRow>& rows) {
+  rows.push_back(listRow(Page::Ffb, "ffb", "preset", "Preset", "Custom uses the values below. A named preset sets all of them as a starting point.",
+                         {{"custom", "Custom"}, {"direct-drive", "Direct-drive"}, {"direct-drive-soft", "Direct-drive soft"}, {"direct-drive-firm", "Direct-drive firm"}},
+                         SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "enabled", "Force feedback", "Whether the wheel's haptic device is opened and driven.", onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "direction", "Direction", "Auto measures it with two gentle pushes (hands off). Flip it if the wheel pulls away from centre.",
+                         {{"auto", "Auto"}, {"normal", "Normal"}, {"inverted", "Inverted"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "log", "Diagnostic log", "On: writes kamata_ffb.log for a force feedback report (the wheel, its driver's quirks, a trace).",
+                         onOff("On", "Off", true), SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "gain", "Gain", "The master trim over every component.",
+                         {{"0", "0"}, {"0.1", "0.1"}, {"0.2", "0.2"}, {"0.3", "0.3"}, {"0.35", "0.35"}, {"0.4", "0.4"}, {"0.5", "0.5"}, {"0.6", "0.6"}, {"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1", "1"}},
+                         SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "device_peak_torque_nm", "Wheel peak (Nm)", "What full authority produces at the rim. Measure it; the R5 is sold as 5.5 Nm peak.",
+                         {{"2.5", "2.5"}, {"4.0", "4.0"}, {"5.0", "5.0"}, {"5.5", "5.5"}, {"6.0", "6.0"}, {"8.0", "8.0"}, {"9.0", "9.0"}, {"10.0", "10.0"}, {"11.0", "11.0"},
+                          {"12.0", "12.0"}, {"15.0", "15.0"}, {"17.0", "17.0"}, {"20.0", "20.0"}, {"21.0", "21.0"}, {"25.0", "25.0"}, {"27.0", "27.0"}, {"32.0", "32.0"}}, SettingWhen::Restart));
+  rows.push_back(listRow(Page::Ffb, "ffb", "max_torque_nm", "Max torque (Nm)", "The constant force's cap at the rim. 5.0 lets a 5 Nm base use all of it; 3.5 is a gentler first run.",
+                         {{"1.0", "1.0"}, {"2.0", "2.0"}, {"2.5", "2.5"}, {"3.0", "3.0"}, {"3.2", "3.2"}, {"3.5", "3.5"}, {"4.0", "4.0"}, {"5.0", "5.0"}, {"6.0", "6.0"},
+                          {"8.0", "8.0"}, {"10.0", "10.0"}, {"12.0", "12.0"}, {"15.0", "15.0"}, {"20.0", "20.0"}, {"25.0", "25.0"}, {"32.0", "32.0"}},
+                         SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "sat", "Aligning torque", "The front tyres' self-aligning torque, percent: 100 is the model's own.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "damping", "Damping", "Damping against the rate the wheel turns at, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "spring", "Centring spring", "A centring spring on the wheel, strongest at low speed and fading at speed, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "texture", "Road texture", "The road and kerb rattle, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "impact", "Impacts", "What a wall, car or hard kerb does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  rows.push_back(rangeRow(Page::Ffb, "ffb", "landing", "Landings", "What a hard landing after a jump or a crest does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+}
+
 std::vector<SettingsRow> makeRows() {
   std::vector<SettingsRow> rows;
   // Display
@@ -112,25 +140,7 @@ std::vector<SettingsRow> makeRows() {
                          {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", "6"}, {"7", "7"}}, SettingWhen::Restart));
   rows.push_back(listRow(Page::Wheel, "controls", "throttle_invert", "Throttle invert", "On: the throttle axis is the other way round.", onOff("On", "Off", true), SettingWhen::Restart));
   rows.push_back(listRow(Page::Wheel, "controls", "brake_invert", "Brake invert", "On: the brake axis is the other way round.", onOff("On", "Off", true), SettingWhen::Restart));
-  // Force feedback (the ini's [ffb] keys)
-  rows.push_back(listRow(Page::Ffb, "ffb", "preset", "Preset", "Custom uses the values below. A named preset sets all of them as a starting point.",
-                         {{"custom", "Custom"}, {"direct-drive", "Direct-drive"}, {"direct-drive-soft", "Direct-drive soft"}, {"direct-drive-firm", "Direct-drive firm"}},
-                         SettingWhen::Restart));
-  rows.push_back(listRow(Page::Ffb, "ffb", "enabled", "Force feedback", "Whether the wheel's haptic device is opened and driven.", onOff("On", "Off", true), SettingWhen::Restart));
-  rows.push_back(listRow(Page::Ffb, "ffb", "gain", "Gain", "The master trim over every component.",
-                         {{"0", "0"}, {"0.1", "0.1"}, {"0.2", "0.2"}, {"0.3", "0.3"}, {"0.35", "0.35"}, {"0.4", "0.4"}, {"0.5", "0.5"}, {"0.6", "0.6"}, {"0.7", "0.7"}, {"0.8", "0.8"}, {"0.9", "0.9"}, {"1", "1"}},
-                         SettingWhen::Restart));
-  rows.push_back(listRow(Page::Ffb, "ffb", "device_peak_torque_nm", "Wheel peak (Nm)", "What full authority produces at the rim. Measure it; the R5 is sold as 5.5 Nm peak.",
-                         {{"5.0", "5.0"}, {"5.5", "5.5"}, {"6.0", "6.0"}, {"8.0", "8.0"}, {"10.0", "10.0"}}, SettingWhen::Restart));
-  rows.push_back(listRow(Page::Ffb, "ffb", "max_torque_nm", "Max torque (Nm)", "The constant force's cap at the rim. 5.0 lets a 5 Nm base use all of it; 3.5 is a gentler first run.",
-                         {{"2.0", "2.0"}, {"2.5", "2.5"}, {"3.0", "3.0"}, {"3.2", "3.2"}, {"3.5", "3.5"}, {"4.0", "4.0"}, {"5.0", "5.0"}, {"6.0", "6.0"}},
-                         SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "sat", "Aligning torque", "The front tyres' self-aligning torque, percent: 100 is the model's own.", 0, 200, {}, {}, SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "damping", "Damping", "Damping against the rate the wheel turns at, percent.", 0, 200, {}, {}, SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "spring", "Centring spring", "A centring spring on the wheel, strongest at low speed and fading at speed, percent.", 0, 200, {}, {}, SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "texture", "Road texture", "The road and kerb rattle, percent.", 0, 200, {}, {}, SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "impact", "Impacts", "What a wall, car or hard kerb does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
-  rows.push_back(rangeRow(Page::Ffb, "ffb", "landing", "Landings", "What a hard landing after a jump or a crest does, percent.", 0, 200, {}, {}, SettingWhen::Restart));
+  addFfbRows(rows);
   // Buttons (the wheel's joystick buttons bound to the game's actions)
   rows.push_back(bindRow("wheel_button_start", "Start", "Confirm, then press the wheel button for Start/pause. Back cancels."));
   rows.push_back(bindRow("wheel_button_confirm", "Confirm", "Confirm, then press the wheel button for Confirm (the menus' Cross)."));
@@ -227,7 +237,8 @@ const std::vector<FileOnlyKey>& fileOnlySettings() {
                                                 {"ffb", "friction"},
                                                 // The SAT's sign and the base's lock: set once, then left alone.
                                                 {"ffb", "sat_invert"},
-                                                {"ffb", "wheel_rotation_degrees"}};
+                                                {"ffb", "wheel_rotation_degrees"},
+                                                {"ffb", "wheel_profile"}};
   return keys;
 }
 

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "host/wheel_ffb_log.h"
 #include "host/wheel_ffb_model.h"
 
 namespace kamata::host {
@@ -199,6 +200,18 @@ struct FfbFilters {
   }
 };
 
+// One loop as the diagnostic log sees it (host/wheel_ffb_log.h).
+FfbTrace traceOf(double seconds, float dt, float softStart, const FfbState& state, const FfbTorque& torque, const FfbOutput& output) {
+  FfbTrace trace;
+  trace.seconds = seconds;
+  trace.dt = dt;
+  trace.softStart = softStart;
+  trace.state = state;
+  trace.torque = torque;
+  trace.output = output;
+  return trace;
+}
+
 void printFfbDebug(const FfbTorque& torque, const FfbOutput& output, float peakNm, float impactLevel, float landingLevel, float landingFall) {
   const float peak = std::max(peakNm, 1.0e-3f);
   std::printf("ffb: sat %+.2f damp %+.2f fric %+.2f spring %+.2f tex %.2f@%.0fHz eng %.2f@%.0fHz imp %.2f land %.2f (%.1f) const %+.2f Nm\n", torque.sat,
@@ -231,6 +244,8 @@ void WheelFfbSender::setTuning(const FfbTuning& tuning) {
   tuning_ = tuning;
 }
 
+void WheelFfbSender::setObserver(FfbObserver* observer) { observer_.store(observer); }
+
 void WheelFfbSender::settle() {
   std::unique_lock<std::mutex> lock(mutex_);
   settled_.wait(lock, [&] { return !applying_ && applied_ == posted_; });
@@ -253,6 +268,7 @@ void WheelFfbSender::run() {
   auto lastPost = Clock::now();
   auto activeSince = Clock::now();
   auto lastDebug = Clock::now();
+  const auto started = Clock::now();
   FfbFilters filters;
   SnapshotRates rates;
   LandingGate landingGate;
@@ -324,6 +340,7 @@ void WheelFfbSender::run() {
     const FfbTorque torque = wheelFfbTorque(state, tuning, handRate);
     const FfbOutput output = filters.step(torque, tuning, state, dt, softStart, impact.value() + landing.value(), fresh);
     device_.apply(output);
+    if (FfbObserver* observer = observer_.load(); observer != nullptr) observer->observe(traceOf(secondsSince(started, now), dt, softStart, state, torque, output));   // the diagnostic log
 
     if (debug_ && secondsSince(lastDebug, now) >= 0.5) {   // KAMATA_FFB_DEBUG: what the model is asking for
       lastDebug = now;

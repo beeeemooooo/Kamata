@@ -10,6 +10,7 @@
 // low-passed and rate-limited, so a 60 Hz tick cannot make a direct-drive wheel step. The constant and the
 // two periodic cues share one Nm budget: the constant keeps 85% and the texture/engine take only what is left, so a
 // vibration never clips the torque.
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -18,6 +19,8 @@
 #include "host/wheel_ffb.h"
 
 namespace kamata::host {
+
+class FfbObserver;   // host/wheel_ffb_log.h
 
 // How the sender waits its millisecond: a high-resolution wait from the window (`SDL_DelayPrecise`), or null for the
 // standard library's condition variable (tests, and a platform with no precise wait). The wait's coarse 15 ms would
@@ -45,6 +48,9 @@ class WheelFfbSender {
   void post(const FfbState& state);
   // The constants from now on (the settings page's, or the environment's at the start).
   void setTuning(const FfbTuning& tuning);
+  // Who sees every loop from now on (the diagnostic log), or null for none. `observer` outlives the sender, or is
+  // replaced by null before it goes.
+  void setObserver(FfbObserver* observer);
   // Waits until the newest snapshot has been applied once and no call is in flight (for tests).
   void settle();
   // Applies zero, ends the thread. Called by the destructor; calls after it do nothing.
@@ -65,6 +71,7 @@ class WheelFfbSender {
   bool have_ = false;
   bool applying_ = false;
   bool stopping_ = false;
+  std::atomic<FfbObserver*> observer_{nullptr};
   bool debug_ = false;   // KAMATA_FFB_DEBUG: a line on the components every half second (presentation only)
   std::thread thread_;   // last: it starts when the rest is made
 };

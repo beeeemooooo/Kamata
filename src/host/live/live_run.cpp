@@ -498,7 +498,7 @@ class LiveRun {
     recordings_ = recordings.value;
     if (!clock_.highResolution()) std::printf("clock: this system has no high-resolution timer, so the waits are coarse (up to 15 ms late)\n");
     auto window = Window::create("Kamata", options_.width, options_.height, options_.fullScreen, options_.fullScreenMode, options_.playedByHand(), options_.wheel, options_.ffb,
-                                 options_.ffbTuning);   // the wheel's force is a run played by hand only
+                                 options_.ffbTuning, options_.ffbLogPath);   // the wheel's force is a run played by hand only
     if (!window.ok()) return core::failed(window.error);
     window_ = std::move(window.value);
     if (!window_->fullScreenModeReport().empty()) std::printf("display: %s\n", window_->fullScreenModeReport().c_str());
