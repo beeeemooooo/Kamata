@@ -1,4 +1,9 @@
 #include "host/default_race.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+
 #include "core/race_mode.h"
 #include "sim/record_defaults.h"
 
@@ -51,12 +56,20 @@ RaceStart twoPlayerRaceStart() {
   return start;
 }
 
+void useWheelButtons(sim::PadSetup& setup) {
+  // The record's scheme 3 reads its gears from the d-pad's down and up (inputs 5 and 3) and its look back from L1 and R1 (9 and 10): a wheel's gear
+  // paddles, bound to L1 and R1 as on the DualShock (window.cpp), looked back and the keyboard's up and down shifted. Ours: the DualShock's buttons.
+  constexpr std::array<std::uint8_t, 5> kDualShockButtons = {10, 9, 11, 7, 8};   // R1 up, L1 down, Triangle the view, L2 and R2 the look back
+  std::copy(kDualShockButtons.begin(), kDualShockButtons.end(), setup.schemes[kWheelScheme].begin() + 3);
+}
+
 sim::PadSetups defaultPadSetups(Vibration vibration) {
   // The game's own setup record, as the owner's recorded races hold it for both players (the replay's controls block; the game's menu copies this record at 0x01DBFAF0, 0x2BE838). Each scheme is
   // the row of a controller type: byte 0 what steers (6 the d-pad's left and right, 17 the left stick's x), bytes 1 and 2 the throttle and the brake (13 and 14 the buttons Cross and Square,
   // 34 and 35 their pressures), bytes 3 to 7 the buttons (10 and 9 R1 and L1 are the gears, 11 Triangle the view, 7 and 8 L2 and R2 the look-back): `sim/pad_input.h` numbers them.
   sim::PadSetup setup{};
   setup.schemes = {{{6, 13, 14, 10, 9, 11, 7, 8}, {17, 13, 14, 10, 9, 11, 7, 8}, {17, 34, 35, 10, 9, 11, 7, 8}, {19, 20, 21, 5, 3, 11, 9, 10}, {23, 10, 9, 5, 3, 11, 7, 8}}};
+  useWheelButtons(setup);
   setup.vibrationOff = vibration == Vibration::On ? 0 : 1;
   setup.steeringMode = 1;
   setup.throttleRow = setup.brakeRow = 1;

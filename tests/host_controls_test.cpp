@@ -207,6 +207,18 @@ void aWheelIsTheGamesSchemeThree() {
   centre.wheelSteering = 0x80;
   CHECK((decoded(centre).word & 0xFF) == 0);
 
+  // The wheel's buttons do what the DualShock's do: R1 shifts up, L1 down, Triangle is the view and L2 the look back (the wheel buttons page binds them so).
+  host::ControlState gearUp = centre, gearDown = centre, view = centre, back = centre;
+  gearUp.r1 = gearDown.l1 = view.triangle = back.lookBack = true;
+  CHECK((decoded(gearUp).word & 0x4000u) != 0 && (decoded(gearUp).word & 0x8000u) == 0 && decoded(gearUp).extras[1] == 0);
+  CHECK((decoded(gearDown).word & 0x8000u) != 0 && (decoded(gearDown).word & 0x4000u) == 0 && decoded(gearDown).extras[1] == 0);
+  CHECK(decoded(view).extras[0] != 0);
+  CHECK(decoded(back).extras[1] == 0x7F && (decoded(back).word & 0xC000u) == 0);
+  // The keyboard's up and down (accelerate and brake beside the wheel) shift nothing.
+  host::ControlState upKey = centre;
+  upKey.up = upKey.down = true;
+  CHECK((decoded(upKey).word & 0xC000u) == 0);
+
   // A wheel with no pedals of its own keeps the keyboard's or gamepad's: their pressures are the sample's bytes 1, 2.
   host::ControlState noPedals = wheel;
   noPedals.wheelPedals = false;

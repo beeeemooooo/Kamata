@@ -889,6 +889,15 @@ void Window::applyWheel(ControlState& state) const {
   state.lookBack = state.lookBack || wheelButton(6);
   state.square = state.square || wheelButton(7);
   state.circle = state.circle || wheelButton(8);
+  // The wheel's d-pad is its first hat: the pad's directions, ORed like the buttons. After the steering fallback above, so a hat press is the menus' direction and
+  // never the race's steering (scheme 3 steers by the analog byte alone).
+  if (SDL_GetNumJoystickHats(impl_->wheel) > 0) {
+    const Uint8 hat = SDL_GetJoystickHat(impl_->wheel, 0);
+    state.up = state.up || (hat & SDL_HAT_UP) != 0;
+    state.down = state.down || (hat & SDL_HAT_DOWN) != 0;
+    state.left = state.left || (hat & SDL_HAT_LEFT) != 0;
+    state.right = state.right || (hat & SDL_HAT_RIGHT) != 0;
+  }
 }
 
 // The sender's thread reaches the first player's gamepad only through `motors`; a controller newly in that place is at rest, so what the race wants is sent to it again.

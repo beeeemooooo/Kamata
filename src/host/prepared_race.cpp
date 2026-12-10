@@ -221,7 +221,10 @@ sim::PadSetups playerPadSetups(Vibration vibration, const core::LivePadSetups* l
   // The menus' controller pages edited the game's own set-up: the pads play with it. The vibration is the run's switch, not the set-up's (ours: the menus' set-up starts with the switch off and the keyboard's pad
   // cannot reach the vibration page, D2011).
   sim::PadSetups setups = *sim::padSetupsFromRecords(*live);
-  for (sim::PadSetup& setup : setups) setup.vibrationOff = vibration == Vibration::On ? 0 : 1;
+  for (sim::PadSetup& setup : setups) {
+    setup.vibrationOff = vibration == Vibration::On ? 0 : 1;
+    useWheelButtons(setup);   // the controller pages do not reach the wheel's scheme: its buttons stay the wheel buttons page's
+  }
   return setups;
 }
 

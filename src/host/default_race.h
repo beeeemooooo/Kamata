@@ -1,6 +1,8 @@
 #pragma once
 // The race `kamata --race` runs when it is given no replay (ours, docs/behaviour/host-race.md 3): a one-player race on the first course the menu offers, 13 computer cars, three laps,
 // with the player's car painted in colours designed for it (the game's own paint tables stay on the disc; these four are ours).
+#include <cstddef>
+
 #include "host/race_start.h"
 #include "host/vibration.h"
 #include "sim/pad_setup.h"
@@ -18,5 +20,10 @@ RaceStart defaultRaceStart();
 RaceStart twoPlayerRaceStart();
 
 sim::PadSetups defaultPadSetups(Vibration vibration = Vibration::Off);
+
+// The scheme a wheel drives by (controller_sample.cpp: the pad type 3) and its buttons made the DualShock's (R1 and L1 the gears, Triangle the view, L2 and R2 the look back), as the wheel buttons
+// page binds them: the game's record has the gears on the d-pad and the look back on L1 and R1 there. Both the designed setups and the menus' edited ones get it.
+inline constexpr std::size_t kWheelScheme = 3;
+void useWheelButtons(sim::PadSetup& setup);
 
 }  // namespace kamata::host
