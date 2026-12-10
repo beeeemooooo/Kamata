@@ -36,12 +36,6 @@ void theSpringCentresTheHandWheel() {
   CHECK(torque.spring < 0.0f && torque.total < 0.0f);   // a wheel turned one way is pushed back
   parked.wheelPosition = -1.0f;
   CHECK(host::wheelFfbTorque(parked, host::FfbTuning{}, 0.0f).spring > 0.0f);
-
-  // The car's own steering angle is not the spring's source: steering by keyboard or gamepad leaves the hand wheel free.
-  host::FfbState angleOnly;
-  angleOnly.active = true;
-  angleOnly.steeringAngle = 1.0f;
-  CHECK(host::wheelFfbTorque(angleOnly, host::FfbTuning{}, 0.0f).spring == 0.0f);
 }
 
 void theSpringFadesWithSpeedAndAddsToTheSat() {
@@ -140,7 +134,6 @@ void theMasterClampAndTheGainAreTheLastWord() {
   tuning.gain = 10.0f;
   tuning.maxTorqueNm = 0.2f;
   host::FfbState hard = straight();
-  hard.steeringAngle = 1.5f;
   hard.lateral = 1.0f;
   hard.slipRate = -8.0f;
   const float total = host::wheelFfbTorque(hard, tuning, 8.0f).total;

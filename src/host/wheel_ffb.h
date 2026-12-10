@@ -19,13 +19,11 @@ namespace kamata::host {
 struct FfbState {
   bool active = false;
   bool paused = false;
-  float steeringAngle = 0.0f;    // car.steeringAngle, radians
   float wheelPosition = 0.0f;    // the hand wheel itself, -1..1, 0 centre (ControlState::wheelPosition): the spring's source
   float speed = 0.0f;            // car.speed
   float lateral = 0.0f;          // car.velocityBearing: minus the body's slip angle, radians (-atan2 of the local velocity)
   float load = 0.0f;             // car.load, 0..1
   float revs = 0.0f;             // car.revs
-  float slip = 0.0f;             // car.slip
   float slipRate = 0.0f;         // car.slipRate
   std::array<float, 4> travelRate{};   // each wheel's suspension travelRateChange
   bool edge = false;             // car.againstEdge

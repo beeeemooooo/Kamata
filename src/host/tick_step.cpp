@@ -54,7 +54,6 @@ TickResult stepTickCritical(RaceSession& session, const RaceSource& source, std:
   if (!paused && ref != 0 && sim::poolIndexOfRef(ref) < state.cars.size()) {
     const sim::Car& car = state.cars[sim::poolIndexOfRef(ref)];
     ffb.active = true;
-    ffb.steeringAngle = car.steeringAngle;
     // The hand wheel's own angle (a live wheel only; a replay or a keyboard has none): the spring reads the physical
     // wheel, not the car's rate-limited steering response.
     if (live && live->wheel) ffb.wheelPosition = live->wheelPosition;
@@ -62,7 +61,6 @@ TickResult stepTickCritical(RaceSession& session, const RaceSource& source, std:
     ffb.lateral = car.velocityBearing;
     ffb.load = car.load;
     ffb.revs = car.revs;
-    ffb.slip = car.slip;
     ffb.slipRate = car.slipRate;
     for (std::size_t wheel = 0; wheel < ffb.travelRate.size(); ++wheel) ffb.travelRate[wheel] = car.wheels[wheel].suspension.travelRateChange;
     ffb.edge = car.againstEdge != 0;

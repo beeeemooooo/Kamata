@@ -24,3 +24,7 @@ WORKER_STATUS.md
 /third_party/**/*.dll
 /src/**/*.dll
 /tools/**/*.dll
+
+# The settings tests' scratch folders, made in the working directory when a test is run by hand from the repository root.
+/host_settings_tmp/
+/host_settings_menu_tmp/

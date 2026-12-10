@@ -94,7 +94,6 @@ void theMasterClampAndThePeriodicChannelsStayBounded() {
   tuning.maxTorqueNm = 0.25f;
   host::FfbState hard = rolling();
   hard.lateral = 0.6f;
-  hard.steeringAngle = 1.5f;
   hard.slipRate = -8.0f;
   hard.travelRate = {4.0f, 4.0f, 4.0f, 4.0f};
   hard.edge = true;
