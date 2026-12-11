@@ -73,7 +73,7 @@ int main() {
       rhi::DeviceOptions options;
       options.adapter = std::to_string(a);
       options.debug = true;
-      device = rhi::Device::create(rhi::Backend::D3D12, options);
+      device = rhi::Device::create(rhi::builtBackend(), options);
     } catch (const rhi::Error& e) {
       std::printf("adapter %zu (%s): %s\n", a, adapters[a].c_str(), e.what());
       continue;

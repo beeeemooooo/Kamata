@@ -29,11 +29,12 @@ namespace kamata::host::live {
 class RecorderSceneGpu final : public SceneGpu {
  public:
   // `recorder` is the one the scene is put in; it and `device` outlive this object. `hudArt`: the HUD art whose sheets the recorder was made with, for a recorder whose races swap them too (the player's; read
-  // here, not kept); null: the HUD is never swapped.
-  RecorderSceneGpu(rhi::Device& device, render::FrameRecorder& recorder, const assets::HudArt* hudArt = nullptr)
-      : device_(device), recorder_(recorder), swapsHud_(hudArt != nullptr), hudHash_(hudArt != nullptr ? hashOf(hudArt->sheets) : 0) {}
+  // here, not kept); null: the HUD is never swapped. `textureEncoder`: the run's encoder of the races' textures (host/live/device_support.h; it outlives this object; null: on the processor).
+  RecorderSceneGpu(rhi::Device& device, render::FrameRecorder& recorder, const assets::HudArt* hudArt, render::TextureEncoder* textureEncoder)
+      : device_(device), recorder_(recorder), swapsHud_(hudArt != nullptr), hudHash_(hudArt != nullptr ? hashOf(hudArt->sheets) : 0), textureEncoder_(textureEncoder) {}
 
   bool rayQuery() const override { return device_.caps().rayQuery; }
+  TextureCompressionLoad textureCompression() const override { return {device_.supports(rhi::Format::BC7, rhi::FormatSample), textureEncoder_}; }
 
   // Every call that reaches the device is guarded by `memoryChecked`: the video memory running out is a load given up (`core::OutOfMemoryError`), told apart from the other failures, which keep their own type; a lost device is a
   // `core::DeviceLostError`, which ends the run (never a load's failure text).
@@ -115,6 +116,7 @@ class RecorderSceneGpu final : public SceneGpu {
   render::FrameRecorder& recorder_;
   const bool swapsHud_;      // the player's recorder: the HUD's sheets are swapped with a race whose differ
   std::uint64_t hudHash_;    // of the sheets in place (a recorder that swaps them; the drawing thread's)
+  render::TextureEncoder* const textureEncoder_;   // (any thread: the encoder is safe to call from several)
 };
 
 }  // namespace kamata::host::live

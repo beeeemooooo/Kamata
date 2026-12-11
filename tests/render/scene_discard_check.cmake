@@ -1,0 +1,32 @@
+# K13 performance round 5: the scene pixel shader built with KAMATA_NO_OVERLAY and KAMATA_NO_DISCARD has no discard (its DXIL assembly has no `dx.op.discard` call), the build with no defines being the control (it discards,
+# so the scan must find the call there; no step draws with it since 2026-12-09). The no-discard builds are selected for the steps that take every pixel (`takesEveryPixel`), so a tile-based GPU keeps its hidden-surface removal for them.
+# Run as: cmake -DDXC=<dxc> -DSRC=<repo>/src -DOUT=<dir> -P scene_discard_check.cmake. With no DXC the check is skipped (the test's SKIP_REGULAR_EXPRESSION).
+if(NOT DXC OR NOT EXISTS "${DXC}")
+  message("SKIP: no DXC")
+  return()
+endif()
+file(MAKE_DIRECTORY "${OUT}")
+function(assemble name)
+  execute_process(
+    COMMAND "${DXC}" -nologo -HV 2021 -E main_ps -T ps_6_5 ${ARGN} -I "${SRC}" -I "${SRC}/render/execute/shaders" -Fc "${OUT}/${name}.ll" "${SRC}/render/execute/shaders/scene.hlsl"
+    RESULT_VARIABLE rc ERROR_VARIABLE err)
+  if(NOT rc EQUAL 0)
+    message(FATAL_ERROR "dxc failed for ${name}: ${err}")
+  endif()
+  file(READ "${OUT}/${name}.ll" text)
+  string(FIND "${text}" "@dx.op.discard" at)
+  set(${name}_discards ${at} PARENT_SCOPE)
+endfunction()
+assemble(general)
+assemble(lean_nd -DKAMATA_NO_OVERLAY=1 -DKAMATA_NO_DISCARD=1)
+assemble(world_nd -DKAMATA_NO_OVERLAY=1 -DKAMATA_NO_DISCARD=1 -DKAMATA_WORLD_MODE=1)
+assemble(world_simple_nd -DKAMATA_NO_OVERLAY=1 -DKAMATA_NO_DISCARD=1 -DKAMATA_WORLD_MODE=1 -DKAMATA_SIMPLE_WRAP=1)   # (K13 performance round 6: the build for the materials with two equal simple wraps)
+if(general_discards EQUAL -1)
+  message(FATAL_ERROR "the control (the build with no defines) shows no discard: the scan is broken")
+endif()
+foreach(v lean_nd world_nd world_simple_nd)
+  if(NOT ${v}_discards EQUAL -1)
+    message(FATAL_ERROR "the ${v} build of the scene shader has a discard")
+  endif()
+endforeach()
+message("scene shader discard scan: the control discards, lean_nd, world_nd and world_simple_nd do not")

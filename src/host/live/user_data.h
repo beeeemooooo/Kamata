@@ -8,10 +8,13 @@
 
 namespace kamata::host::live {
 
-// The per-user folder the versions before the portable launch wrote to (SDL's preference path for Kamata/Kamata: %APPDATA%\Kamata\Kamata on Windows); not made here. Empty when the system has none.
+// The per-user folder the versions before the portable launch wrote to (SDL's preference path for Kamata/Kamata: %APPDATA%\Kamata\Kamata on Windows, not made here). On the Mac it is
+// ~/Library/Application Support/Kamata, which SDL_GetPrefPath makes when it is missing: every Mac start makes it, bundled or not. Empty when the system has none.
 std::filesystem::path oldUserFolder();
 
-// This run's data root: the exe's folder (SDL_GetBasePath, which is GetModuleFileNameW's folder on Windows) when it can be written, else `oldUserFolder()` (made then).
+// This run's data root: the exe's folder (SDL_GetBasePath, which is GetModuleFileNameW's folder on Windows) when it can be written, else `oldUserFolder()` (made then). A program inside a Mac
+// application bundle (SDL's base path is then the bundle's `Contents/Resources`) always takes `oldUserFolder()`: host/data_root.h `insideAppBundle`. That test is made on the Mac only; Windows
+// keeps the exe's-folder-or-fallback choice whatever the path.
 DataRoot userDataRoot();
 
 // The path of the run's log: `KAMATA_LOG_FILE` when it is set (a launcher that reads the log itself, as the test `host_console_log_file` does), else `kamata.log` in `root` when `logFile` (kamata.ini

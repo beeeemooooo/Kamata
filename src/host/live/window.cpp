@@ -1,6 +1,9 @@
 #include "host/live/window.h"
 
 #include <SDL3/SDL.h>
+#if defined(__APPLE__)
+#include <SDL3/SDL_metal.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -51,6 +54,14 @@ class FirstGamepadMotors final : public RumbleDevice {
   SDL_Gamepad* pad_ = nullptr;
 };
 
+#if defined(__APPLE__)
+// A window that can carry a Metal view, and is density-scaled: SDL3 sizes a window in points, and without the flag a Retina display would show the pixels of the swap chain at twice their size (a window
+// of the display's points in a full screen of twice the pixels). With it the swap chain has the native pixels (`SDL_GetWindowSizeInPixels`) and `width`/`height`/`resize` here mean pixels, as on Windows.
+constexpr SDL_WindowFlags kPlatformWindowFlags = SDL_WINDOW_METAL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#else
+constexpr SDL_WindowFlags kPlatformWindowFlags = 0;
+#endif
+
 DisplayModeValue valueOf(const SDL_DisplayMode* mode) {
   DisplayModeValue value;
   if (mode != nullptr) value = {mode->w, mode->h, mode->refresh_rate, mode->pixel_density};
@@ -76,6 +87,9 @@ class SdlWheelFfb;   // the haptic device and the torque thread (defined below, 
 
 struct Window::Impl {
   SDL_Window* window = nullptr;
+#if defined(__APPLE__)
+  SDL_MetalView metalView = nullptr;   // the view whose layer is the window's native handle (a CAMetalLayer), made with the window and destroyed before it
+#endif
   std::array<SDL_Gamepad*, 2> pads{};   // the first gamepad plugged in is the first player's, the second the second player's (K6 H1b); a gamepad pulled out gives its place to the next one plugged in
   SDL_Joystick* wheel = nullptr;         // the steering base (host/wheel_device.h), opened as a joystick: a wheel is not a gamepad
   SDL_Joystick* pedals = nullptr;        // a pedal box of its own, when the wheel base does not hold the pedals
@@ -635,8 +649,13 @@ core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::ui
   // is made at the full-screen size, so that the swap chain and the first pictures are made for it (a hidden window takes its full-screen size only when shown), and `width` x `height`, centred, is the size it takes the
   // first time it is switched to a window (`pump`).
   const std::optional<SDL_DisplayMode> switched = mode.desktop() ? std::nullopt : closestFullScreenMode(SDL_GetPrimaryDisplay(), mode, out->impl_->fullScreenModeReport);
-  int madeWidth = static_cast<int>(width), madeHeight = static_cast<int>(height);
   const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+#if defined(__APPLE__)
+  const float density = desktop != nullptr && desktop->pixel_density > 0.0f ? desktop->pixel_density : 1.0f;   // pixels to the point on the primary display (2 on Retina)
+#else
+  const float density = 1.0f;
+#endif
+  int madeWidth = static_cast<int>(static_cast<float>(width) / density + 0.5f), madeHeight = static_cast<int>(static_cast<float>(height) / density + 0.5f);   // SDL's size is in points
   if (fullScreen) {
     if (switched) {
       madeWidth = switched->w;
@@ -645,15 +664,25 @@ core::Outcome<std::unique_ptr<Window>> Window::create(const char* title, std::ui
       madeWidth = desktop->w;
       madeHeight = desktop->h;
     }
-    out->impl_->windowedWidth = static_cast<int>(width);
-    out->impl_->windowedHeight = static_cast<int>(height);
+    out->impl_->windowedWidth = static_cast<int>(static_cast<float>(width) / density + 0.5f);   // points
+    out->impl_->windowedHeight = static_cast<int>(static_cast<float>(height) / density + 0.5f);
   }
-  out->impl_->window = SDL_CreateWindow(title, madeWidth, madeHeight, SDL_WINDOW_HIDDEN | (fullScreen ? SDL_WINDOW_FULLSCREEN : 0));
+  out->impl_->window = SDL_CreateWindow(title, madeWidth, madeHeight, SDL_WINDOW_HIDDEN | kPlatformWindowFlags | (fullScreen ? SDL_WINDOW_FULLSCREEN : 0));
   if (out->impl_->window == nullptr) return Result::failure(std::string("SDL could not make the window: ") + SDL_GetError());
+#if defined(__APPLE__)
+  out->impl_->metalView = SDL_Metal_CreateView(out->impl_->window);   // the swap chain's CAMetalLayer; the window is density-scaled: the layer's drawable is the window's size in pixels
+  if (out->impl_->metalView == nullptr) return Result::failure(std::string("SDL could not make the window's Metal view: ") + SDL_GetError());
+#endif
   if (switched && !SDL_SetWindowFullscreenMode(out->impl_->window, &*switched)) {   // refused: the desktop's mode, at its size
     out->impl_->fullScreenModeReport += std::string(", but SDL refused it (") + SDL_GetError() + "): full screen stays at the desktop's resolution";
     if (fullScreen && desktop != nullptr && desktop->w > 0 && desktop->h > 0) SDL_SetWindowSize(out->impl_->window, desktop->w, desktop->h);
   }
+#if defined(__APPLE__)
+  if (fullScreen) {   // borderless desktop full screen (not Spaces: no animation, no new Space, as on Windows), asked for again once the window exists so that macOS covers the display, the menu bar's included
+    SDL_SetWindowFullscreen(out->impl_->window, true);
+    SDL_SyncWindow(out->impl_->window);
+  }
+#endif
   if (fullScreen) SDL_HideCursor();
   out->impl_->displayReads = std::make_unique<SdlDisplayReads>(out->impl_->window);
   out->impl_->displayFilter = std::make_unique<DisplayEventFilter>(*out->impl_->displayReads);   // seeded with the display as it is at the start: SDL's events at the window's creation that repeat it are not changes
@@ -670,6 +699,9 @@ Window::~Window() {
   if (impl_->pedals != nullptr) SDL_CloseJoystick(impl_->pedals);
   for (SDL_Gamepad* pad : impl_->pads)
     if (pad != nullptr) SDL_CloseGamepad(pad);
+#if defined(__APPLE__)
+  if (impl_->metalView != nullptr) SDL_Metal_DestroyView(impl_->metalView);
+#endif
   if (impl_->window != nullptr) SDL_DestroyWindow(impl_->window);
   if (impl_->videoStarted) SDL_Quit();
 }
@@ -693,11 +725,30 @@ std::uint32_t Window::height() const {
 }
 
 void Window::resize(std::uint32_t width, std::uint32_t height) {
-  SDL_SetWindowSize(impl_->window, static_cast<int>(width), static_cast<int>(height));
+  const float density = SDL_GetWindowPixelDensity(impl_->window);   // 1 where the window is not density-scaled
+  const float per = density > 0.0f ? density : 1.0f;
+  SDL_SetWindowSize(impl_->window, static_cast<int>(static_cast<float>(width) / per + 0.5f), static_cast<int>(static_cast<float>(height) / per + 0.5f));
   SDL_SyncWindow(impl_->window);
 }
 
 bool Window::hasFocus() const { return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+
+std::string Window::geometryReport() const {
+  int pw = 0, ph = 0, w = 0, h = 0;
+  SDL_GetWindowSize(impl_->window, &w, &h);
+  SDL_GetWindowSizeInPixels(impl_->window, &pw, &ph);
+  const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(impl_->window));
+  char text[256];
+  std::snprintf(text, sizeof text, "window %dx%d points, %dx%d pixels, scale %.2f, display %dx%d points at %.2f Hz, %s", w, h, pw, ph, SDL_GetWindowPixelDensity(impl_->window),
+                desktop != nullptr ? desktop->w : 0, desktop != nullptr ? desktop->h : 0, desktop != nullptr ? desktop->refresh_rate : 0.0f, isFullScreen() ? "full screen" : "windowed");
+  return text;
+}
+
+core::Nanoseconds Window::displayModePeriod() const {
+  const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(impl_->window));
+  if (mode == nullptr || mode->refresh_rate_numerator <= 0 || mode->refresh_rate_denominator <= 0) return 0;
+  return static_cast<core::Nanoseconds>(1'000'000'000LL * mode->refresh_rate_denominator / mode->refresh_rate_numerator);
+}
 
 const std::string& Window::fullScreenModeReport() const { return impl_->fullScreenModeReport; }
 
@@ -729,7 +780,13 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> Window::fullScreenSizes() c
   return sizes;
 }
 
-void* Window::nativeHandle() const { return SDL_GetPointerProperty(SDL_GetWindowProperties(impl_->window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr); }
+void* Window::nativeHandle() const {
+#if defined(__APPLE__)
+  return impl_->metalView != nullptr ? SDL_Metal_GetLayer(impl_->metalView) : nullptr;   // the CAMetalLayer
+#else
+  return SDL_GetPointerProperty(SDL_GetWindowProperties(impl_->window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#endif
+}
 
 // Opens the gamepads in the free places: `added` (a device that was just plugged in) first, then the others still plugged in that no place holds. A place is the first or the second player's.
 void Window::fillGamepadPlaces(std::uint32_t added) {

@@ -98,7 +98,7 @@ FfbTuning ffbTuningOf(const PlayerSettings& s) {
 
 }  // namespace
 
-void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const GivenOnCommandLine& given) {
+void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const GivenOnCommandLine& given, bool vendorUpscalers) {
   if (!o.playedByHand()) return;
   if (!given.threads) o.threads = settings.threads == kAutomaticThreads ? automaticThreads(std::thread::hardware_concurrency()) : settings.threads;
   if (!o.fastForward) {   // a fast-forward run paces nothing: the ini's rate and vrr would contradict it
@@ -119,9 +119,11 @@ void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const G
   if (!o.fastForward) {   // a fast-forward run is nobody's to look at: the K9 keys are not the ini's there, as in a run nobody plays
     if (!given.rayShadows) o.rayShadows = settings.rayShadows;
     if (!given.rayReflections) o.rayReflections = settings.rayReflections;
+    if (!given.textureFiltering) o.textureFiltering = settings.textureFiltering;
+    if (!given.textureCompression) o.textureCompression = settings.textureCompression;
     if (!given.lighting) o.lighting = settings.lighting;
     if (!given.antiAliasing && !given.temporal) {   // anti_aliasing names both; a switch for either wins over the whole key
-      o.antiAliasing = settings.antiAliasing;
+      o.antiAliasing = vendorUpscalers || settings.antiAliasing == render::AntiAliasing::Taa ? settings.antiAliasing : render::AntiAliasing::Taa;
       o.temporal = settings.temporal;
     }
     if (!given.frameLatency && settings.frameLatency != FrameLatencySetting::Auto) o.frameLatency = {settings.frameLatency, FrameLatencySource::Ini};   // auto stays the default's
@@ -136,7 +138,19 @@ void applyPlayerSettings(RaceOptions& o, const PlayerSettings& settings, const G
 void carryGraphicsChoices(const RaceOptions& options, render::Settings& settings) {
   settings.rayShadows = options.rayShadows;
   settings.rayReflections = options.rayReflections;
+  settings.textureFiltering = options.textureFiltering;
+  settings.textureCompression = options.textureCompression;
   settings.lighting = options.lighting;
+}
+
+void useGraphicsChoice(RaceOptions& options, GraphicsChoice which, bool on) {
+  switch (which) {
+    case GraphicsChoice::TextureFiltering: options.textureFiltering = on; break;
+    case GraphicsChoice::TextureCompression: options.textureCompression = on; break;
+    case GraphicsChoice::RayShadows: options.rayShadows = on; break;
+    case GraphicsChoice::RayReflections: options.rayReflections = on; break;
+    case GraphicsChoice::Lighting: options.lighting = on ? render::Lighting::Rt : render::Lighting::Game; break;
+  }
 }
 
 render::AntiAliasing carriedAntiAliasing(const RaceOptions& options) {

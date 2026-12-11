@@ -3,6 +3,15 @@
 #include <filesystem>
 #include <iterator>
 
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <spawn.h>
+
+#include <vector>
+
+extern char** environ;
+#endif
+
 #include "host/path_text.h"
 
 #ifdef _WIN32
@@ -57,6 +66,19 @@ bool relaunch(const std::vector<std::string>& args) {
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   return true;
+#elif defined(__APPLE__)
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);   // asks for the size
+  std::string exe(size, '\0');
+  if (_NSGetExecutablePath(exe.data(), &size) != 0) return false;
+  exe.resize(std::char_traits<char>::length(exe.c_str()));
+  std::vector<std::string> words{exe};
+  words.insert(words.end(), args.begin(), args.end());
+  std::vector<char*> argv;
+  for (std::string& word : words) argv.push_back(word.data());
+  argv.push_back(nullptr);
+  pid_t child = 0;
+  return posix_spawn(&child, exe.c_str(), nullptr, nullptr, argv.data(), environ) == 0;
 #else
   (void)args;
   return false;

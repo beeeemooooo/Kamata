@@ -61,6 +61,8 @@ struct SettingsRow {
 struct SuppliedValues {
   std::vector<std::pair<std::uint32_t, std::uint32_t>> fullScreenModes;   // width and height; "Desktop" is always offered first
   std::vector<std::string> adapterNames;                                  // "Automatic" is always offered first
+  bool vendorUpscalers = true;                                            // DLAA and FSR exist in this build (the D3D12 one); false on the Mac: the Anti-aliasing row offers Off and TAA only
+  bool tearing = true;                                                    // the swap chain can tear (D3D12 with a driver that allows it); false on the Mac: the VRR row offers Off, the Refresh row no Uncapped
 };
 
 // The menu's rows, in the order they are shown, page by page.

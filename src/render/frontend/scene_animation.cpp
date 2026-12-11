@@ -124,8 +124,8 @@ struct Reach {
 
 class Animator {
  public:
-  Animator(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats)
-      : scene_(scene), textures_(textures), variants_(variants), translucent_(translucent), stats_(stats), infos_(infoOfTextures(textures, variants)), courseTextures_(textures.size()) {}
+  Animator(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats, CropOptions crop)
+      : scene_(scene), textures_(textures), variants_(variants), translucent_(translucent), stats_(stats), crop_(crop), infos_(infoOfTextures(textures, variants)), courseTextures_(textures.size()) {}
 
   core::Status run() {
     if (const core::Status s = planItems(); !s.ok()) return s;
@@ -258,6 +258,12 @@ class Animator {
     std::uint32_t x = 0, y = 0, w = 0, h = 0;
     cropAxis(reach.box.u0, reach.box.u1, reach.repeatU, width, levels, x, w);
     cropAxis(reach.box.v0, reach.box.v1, reach.repeatV, height, levels, y, h);
+    if (crop_.wholeRepeatAxes && (reach.repeatU || reach.repeatV)) {   // texture filtering: a repeating texture is kept whole, as the planner does (`CropOptions`)
+      x = y = 0;
+      w = width;
+      h = height;
+      ++stats_.keptWhole[static_cast<std::size_t>(KeptWhole::FilteredRepeat)];
+    }
     if (palette == nullptr && (runs == nullptr || !touches(*runs, base, x, y, w, h))) return Result::success(TextureId{static_cast<std::uint32_t>(texture)});
     auto expanded = assets::expandVariantRect(base, runs, palette, x, y, w, h);
     if (!expanded.ok()) return Result::failure("the animated texture " + std::to_string(texture) + ": " + expanded.error);
@@ -334,6 +340,7 @@ class Animator {
   const assets::CourseTextureVariants& variants_;
   const std::vector<bool>& translucent_;
   TextureCropStats& stats_;
+  CropOptions crop_;
   std::vector<TextureInfo> infos_;
   std::size_t courseTextures_;
   std::map<std::pair<std::size_t, int>, Reach> reach_;                   // (texture, patch): the texels its triangles read, and whether one of them repeats on an axis
@@ -344,10 +351,10 @@ class Animator {
 
 }  // namespace
 
-core::Status addAnimatedVariants(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats) {
+core::Status addAnimatedVariants(Scene& scene, const assets::CourseTextures& textures, const assets::CourseTextureVariants& variants, const std::vector<bool>& translucent, TextureCropStats& stats, CropOptions crop) {
   if (variants.pages.empty() && variants.palettes.empty()) return core::done();
   if (scene.textures.size() < textures.size()) return core::failed("the scene has fewer textures than the course");
-  return Animator(scene, textures, variants, translucent, stats).run();
+  return Animator(scene, textures, variants, translucent, stats, crop).run();
 }
 
 }  // namespace kamata::render

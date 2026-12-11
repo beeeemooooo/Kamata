@@ -51,7 +51,7 @@ struct Gate {
 void run(rhi::Device& device, const std::string& disc) {
   render::Settings settings;
   settings.renderWidth = settings.renderHeight = kSize;
-  auto first = host::loadCinematicScene(disc, settings, 4);
+  auto first = host::loadCinematicScene(disc, settings, 4, std::nullopt);
   CHECK(first.ok());
   if (!first.ok()) return;
   const core::CounterClock clock;
@@ -59,7 +59,7 @@ void run(rhi::Device& device, const std::string& disc) {
   pictures.placeFirst(*first.value);
   Gate gate;
   gate.set(true);
-  host::live::CinematicStage stage(device, pictures, std::move(first.value), [&]() { gate.pass(); return host::loadCinematicScene(disc, settings, 4); }, /*holdLateLoad=*/true);
+  host::live::CinematicStage stage(device, pictures, std::move(first.value), [&]() { gate.pass(); return host::loadCinematicScene(disc, settings, 4, std::nullopt); }, /*holdLateLoad=*/true);
   CHECK(stage.inPlace() && pictures.hasScene() && stage.poll(false));
 
   // Released: out of the pictures and the stage (freed on a task), and not ready again until loaded.
@@ -102,7 +102,7 @@ void run(rhi::Device& device, const std::string& disc) {
 void heldWaitsAreShort(rhi::Device& device, const std::string& disc) {
   render::Settings settings;
   settings.renderWidth = 1280, settings.renderHeight = 800;   // the window's size: the copies are what the owner's window moves
-  auto first = host::loadCinematicScene(disc, settings, 4);
+  auto first = host::loadCinematicScene(disc, settings, 4, std::nullopt);
   CHECK(first.ok());
   if (!first.ok()) return;
   const core::CounterClock clock;
@@ -110,7 +110,7 @@ void heldWaitsAreShort(rhi::Device& device, const std::string& disc) {
   pictures.placeFirst(*first.value);
   std::atomic<int> loadsDone{0};
   host::live::CinematicStage stage(device, pictures, std::move(first.value), [&]() {
-    auto scene = host::loadCinematicScene(disc, settings, 4);
+    auto scene = host::loadCinematicScene(disc, settings, 4, std::nullopt);
     ++loadsDone;
     return scene;
   }, /*holdLateLoad=*/true);
@@ -136,12 +136,12 @@ void heldWaitsAreShort(rhi::Device& device, const std::string& disc) {
 void firstSceneComesThroughTheStage(rhi::Device& device, const std::string& disc) {
   render::Settings settings;
   settings.renderWidth = settings.renderHeight = kSize;
-  auto probe = host::loadCinematicScene(disc, settings, 4);   // stands for any HUD art the pictures are made with
+  auto probe = host::loadCinematicScene(disc, settings, 4, std::nullopt);   // stands for any HUD art the pictures are made with
   CHECK(probe.ok());
   if (!probe.ok()) return;
   const core::CounterClock clock;
   host::live::CinematicPictures pictures(device, probe.value->frames().hudArt().sheets, kSize, kSize, clock, host::live::CinematicFraming::Game, host::CharacterSkinPolicy::Auto, render::deterministicAa());
-  host::live::CinematicStage stage(device, pictures, nullptr, [&]() { return host::loadCinematicScene(disc, settings, 4); }, /*holdLateLoad=*/true);
+  host::live::CinematicStage stage(device, pictures, nullptr, [&]() { return host::loadCinematicScene(disc, settings, 4, std::nullopt); }, /*holdLateLoad=*/true);
   CHECK(!stage.inPlace() && !pictures.hasScene() && !stage.poll(false));
 
   view::CinematicFrame card;
@@ -175,12 +175,12 @@ void firstSceneComesThroughTheStage(rhi::Device& device, const std::string& disc
 void handoverIsSpreadOverPolls(rhi::Device& device, const std::string& disc) {
   render::Settings settings;
   settings.renderWidth = settings.renderHeight = kSize;
-  auto probe = host::loadCinematicScene(disc, settings, 4);   // stands for any HUD art the pictures are made with
+  auto probe = host::loadCinematicScene(disc, settings, 4, std::nullopt);   // stands for any HUD art the pictures are made with
   CHECK(probe.ok());
   if (!probe.ok()) return;
   const core::CounterClock clock;
   host::live::CinematicPictures pictures(device, probe.value->frames().hudArt().sheets, kSize, kSize, clock, host::live::CinematicFraming::Game, host::CharacterSkinPolicy::Auto, render::deterministicAa());
-  host::live::CinematicStage stage(device, pictures, nullptr, [&]() { return host::loadCinematicScene(disc, settings, 4); }, /*holdLateLoad=*/true);
+  host::live::CinematicStage stage(device, pictures, nullptr, [&]() { return host::loadCinematicScene(disc, settings, 4, std::nullopt); }, /*holdLateLoad=*/true);
   const auto toHandover = [&](bool held) {   // the polls until the copies are submitted and the steps begin
     for (int polls = 0; !stage.handingOver() && !stage.inPlace() && polls < 20000; ++polls) {
       stage.poll(held);
@@ -266,7 +266,7 @@ int main() {
   deviceOptions.debug = true;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, deviceOptions);
+    device = rhi::Device::create(rhi::builtBackend(), deviceOptions);
   } catch (const rhi::Error& e) {
     std::printf("no device: %s\n", e.what());
     return e.code == rhi::kUnsupportedAdapter ? 77 : 1;

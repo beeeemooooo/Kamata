@@ -19,6 +19,8 @@ constexpr core::Nanoseconds kSpin = 300'000;
 
 PreciseClock::PreciseClock() { timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, SYNCHRONIZE | TIMER_MODIFY_STATE); }
 
+bool PreciseClock::highResolution() const { return timer_ != nullptr; }
+
 PreciseClock::~PreciseClock() {
   if (timer_ != nullptr) CloseHandle(timer_);
 }

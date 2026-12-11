@@ -32,6 +32,9 @@
 #include "render/post/taa_pass.h"
 #include "rhi/error.h"
 
+#include "g_depth_ramp_ps.h"
+#include "g_depth_ramp_vs.h"
+
 using namespace kamata::render;
 namespace rhi = kamata::rhi;
 
@@ -360,10 +363,10 @@ std::array<float, 4> sceneColourAt(rhi::Device& device, const SceneTargets& targ
 
 // The depth of field (docs/behaviour/depth-of-field.md 4; `checkDepthOfField` below) over vertical stripes of period 2 (red 0 and 1) with the depth buffer at 0.5 everywhere: a near band whose test passes the
 // depth (0.25) grades the whole picture by 127/128 and blurs it, twice, to what a CPU reference of the same kernel (a separable 1 2 1 / 4 at the original's field spacing, read bilinearly with the edge
-// clamped, blended back by the mask) gives: at this picture's spacing, below one render pixel, the pass's cell is one pixel and `blur_ps` reads exactly those taps; the mask is the picture's alpha; a band the
+// clamped, blended back by the mask) gives: at this picture's spacing, below one render pixel, the pass's cell is one pixel and its blur reads exactly those taps; the picture's alpha is one minus the mask to the power of the trips; a band the
 // depth does not reach (0.75) and no round trips leave the picture alone; a far band passes where the depth is below its own. (`gridBlurredByReference` below is the larger pictures' path.)
 //
-// The pass's arithmetic on the CPU (dof.hlsl over dof_grid.h's grid): the picture averaged into cells of `g.cellX` x `g.cellY` render pixels (the pixels whose centres fall in a cell; an empty cell holds the
+// The game's round trip on the CPU (depth-of-field.md 4, over dof_grid.h's grid): the picture averaged into cells of `g.cellX` x `g.cellY` render pixels (the pixels whose centres fall in a cell; an empty cell holds the
 // pixel at its start, clamped), that grid blurred by the 1 2 1 / 4 kernel at `g.stepX` x `g.stepY` texels read bilinearly with its edge clamped, then read back at the picture's size bilinearly. On an axis
 // whose cell is one pixel this is the original's three bilinear taps at the spacing (`theGridReferenceIsTheOldKernel` checks it against a direct three-tap sum).
 float bilinearOf(const std::vector<float>& p, int w, int h, float u, float v) {
@@ -861,7 +864,8 @@ void checkDepthOfField(rhi::Device& device) {
   float worst = 0.0f;
   for (std::size_t i = 0; i < expected.size(); ++i) worst = std::max(worst, std::fabs(graded.first[i] - expected[i]));
   CHECK(worst < 4e-3f);
-  CHECK(std::fabs(graded.second[100] - mask) < 1e-3f && std::fabs(graded.second[900] - mask) < 1e-3f);   // the alpha is the mask, everywhere
+  const float kept = (1.0f - mask) * (1.0f - mask);   // the alpha: one minus the mask to the power of the trips (the folded trips, depth-of-field.md 4.1), everywhere
+  CHECK(std::fabs(graded.second[100] - kept) < 1e-3f && std::fabs(graded.second[900] - kept) < 1e-3f);
   float change = 0.0f;
   for (std::size_t i = 0; i < expected.size(); ++i) change = std::max(change, std::fabs(graded.first[i] - original[i]));
   CHECK(change > 0.005f);   // it blurred: a stripe moved by about the kernel's edge weight at the field's spacing
@@ -870,7 +874,7 @@ void checkDepthOfField(rhi::Device& device) {
   dof.nearDepth[0] = 0.75f;   // the depth (0.5) is below the band: not reached
   CHECK(run(dof));
   const auto untouched = read();
-  CHECK(untouched.first == original && untouched.second[100] == 0.0f);   // the picture as it was, and the mask 0
+  CHECK(untouched.first == original && untouched.second[100] == 1.0f);   // the picture as it was, and the mask 0 (its alpha one)
 
   reset();
   dof.nearCount = 0;
@@ -881,9 +885,9 @@ void checkDepthOfField(rhi::Device& device) {
   const auto far = read();
   worst = 0.0f;
   for (std::size_t i = 0; i < expected.size(); ++i) worst = std::max(worst, std::fabs(far.first[i] - expected[i]));
-  CHECK(worst < 4e-3f && std::fabs(far.second[100] - mask) < 1e-3f);
+  CHECK(worst < 4e-3f && std::fabs(far.second[100] - kept) < 1e-3f);
 
-  // The last band that passes wins: a far band of alpha 1/4 and a near band, both passed, give the near one's alpha.
+  // The last band that passes wins: a far band of alpha 15/128 and a near band, both passed, give the near one's mask (one round trip: the alpha is one minus it).
   reset();
   dof.nearCount = 1;
   dof.nearDepth = {0.25f, 0.0f, 0.0f, 0.0f};
@@ -891,7 +895,7 @@ void checkDepthOfField(rhi::Device& device) {
   dof.farAlpha = {15.0f / 128.0f, 0.0f, 0.0f, 0.0f};
   dof.roundTrips = 1;
   CHECK(run(dof));
-  CHECK(std::fabs(read().second[500] - 63.0f / 128.0f) < 1e-3f);
+  CHECK(std::fabs(read().second[500] - 65.0f / 128.0f) < 1e-3f);
 
   // What the pass refuses, recording nothing.
   rhi::CommandList* cl = device.begin();
@@ -907,35 +911,189 @@ void checkDepthOfField(rhi::Device& device) {
   device.submit(cl);
 }
 
-// The depth of field's GPU time at 3840 x 2160 (playtest 4, 4: the owner's question of its cost), only with KAMATA_DOF_TIMING set: a measurement printed, not a check (test economy: it is run on purpose, once).
-// The pass is recorded between two timestamps, after one warm-up, for 2 and 3 round trips (the flyover's 2, the cinematics' up to 3) at the screen fill's zoom 1 and 1.33, best of five.
-void measureDepthOfFieldAt4k(rhi::Device& device) {
-  if (std::getenv("KAMATA_DOF_TIMING") == nullptr) return;
-  const SceneTargets targets = makeSceneTargets(device, 3840, 2160);
-  DofPass pass(device, targets);
-  const auto stamps = device.createTimestamps(2);
-  const double frequency = static_cast<double>(device.caps().timestampFrequency);
-  for (const float scale : {1.0f, 1.33f}) {
-    for (const std::uint32_t trips : {2u, 3u}) {
-      DepthOfField dof;
-      dof.roundTrips = trips;
-      dof.nearCount = 1;
-      dof.nearDepth = {0.25f, 0.0f, 0.0f, 0.0f};
-      dof.nearAlpha = {1.0f, 0.0f, 0.0f, 0.0f};
-      dof.scale = scale;
-      double best = 1e9;
-      for (int run = 0; run < 6; ++run) {
-        rhi::CommandList* cl = device.begin();
-        cl->timestamp(stamps.get(), 0);
-        CHECK(pass.record(*cl, dof).ok());
-        cl->timestamp(stamps.get(), 1);
-        cl->resolveTimestamps(stamps.get(), 0, 2);
-        device.wait(device.submit(cl));
-        std::uint64_t t[2] = {};
-        device.readTimestamps(*stamps, 0, 2, t);
-        if (run > 0) best = std::min(best, static_cast<double>(t[1] - t[0]) * 1000.0 / frequency);
+// The scene depth of `targets` written as the ramp `a x + b y + c` at the pixel centres (tests/render/shaders/depth_ramp.hlsl).
+void depthRamp(rhi::Device& device, const SceneTargets& targets, float a, float b, float c) {
+  static constexpr rhi::Layout kRampLayout = rhi::makeLayout("depth-ramp", /*graphics*/ true, {rhi::constantsParam(0, 4)});
+  rhi::GraphicsDesc d;
+  d.layout = &kRampLayout;
+  d.vs = {"depth-ramp-vs", rhi::ShaderStage::Vertex, g_depth_ramp_vs, sizeof g_depth_ramp_vs};
+  d.ps = {"depth-ramp-ps", rhi::ShaderStage::Pixel, g_depth_ramp_ps, sizeof g_depth_ramp_ps};
+  d.colorFormats[0] = rhi::Format::Unknown;   // a pass with the depth alone
+  d.depthFormat = kSceneDepthFormat;
+  d.depthStencil.depthTest = true;
+  d.depthStencil.depthWrite = true;
+  d.depthStencil.depthFunc = rhi::Compare::Always;
+  d.raster.cull = rhi::CullMode::None;
+  const auto pipeline = device.graphicsPipeline(d);
+  rhi::CommandList* cl = device.begin();
+  cl->use(targets.depth.get(), rhi::UseDepthStencil);
+  rhi::PassDesc pass;
+  pass.depth = targets.depth.get();
+  pass.depthLoad = rhi::PassDesc::Clear;
+  pass.clearDepth = 0.0f;   // (the target's creation value: every texel is written)
+  pass.clearStencil = kMarkStencilBit;
+  cl->beginPass(pass);
+  cl->bindLayout(kRampLayout);
+  cl->setPipeline(pipeline.get());
+  cl->setViewport({0.0f, 0.0f, static_cast<float>(targets.width), static_cast<float>(targets.height)});
+  cl->setScissor({0, 0, static_cast<std::int32_t>(targets.width), static_cast<std::int32_t>(targets.height)});
+  const float root[4] = {a, b, c, 0.0f};
+  cl->setConstants(0, root, 4);
+  cl->draw(3, 0);
+  cl->endPass();
+  device.wait(device.submit(cl));
+}
+
+// The round trips folded onto the grid (dof_fold.hlsl, docs/behaviour/depth-of-field.md 4.1) against the CPU reference of the game's round trips (`blurredByReference` a trip, blended back by each pixel's mask and held
+// to the 16-bit float the picture keeps between trips), over a picture whose cells are more than one pixel (1024 x 672: a column 1.4 pixels, a field row 3), 1 to 4 trips, every colour channel of every pixel:
+//   * the depth cleared (every cell of one mask), a near band of one half and of one, at the zoom 1;
+//   * a depth ramp (`depthRamp`) that crosses two far bands' edges and two near bands' edges inside the cells, with the band-0 gap between the sides, at the zoom 1 and 4/3 (a screen fill's): the cells that hold
+//     an edge are worked out at their pixels (fold_ps's second branch, `edgeBetween`), the far bands and band 0 take their own masks.
+// (Until the fold became the only path, 2026-12-09, the reference was the GPU's own round trips, within two 16-bit steps; the CPU's grid is not held to 16 bits, hence the wider tolerance.)
+void checkFoldedDepthOfField(rhi::Device& device) {
+  constexpr std::uint32_t kW = 1024, kH = 672;
+  constexpr float kA = 0.9f / static_cast<float>(kW), kB = 0.04f / static_cast<float>(kH), kC = 0.05f;   // the ramp: 0.05 at the left to 0.95 at the right, and a little down the picture, so that an edge's column moves from row to row
+  const auto held = [](float v) { return halfToFloat(floatToHalf(v)); };
+  const auto colourOf = [](std::uint32_t x, std::uint32_t y, int channel) {
+    return channel == 0 ? static_cast<float>((x * 7 + y * 13) % 17) / 16.0f : channel == 1 ? static_cast<float>(x % 2) : static_cast<float>((y / 3) % 2) * 0.75f;
+  };
+  const auto depthOf = [&](bool ramp, std::uint32_t x, std::uint32_t y) {   // at the pixel's centre, as depth_ramp.hlsl writes it (in double: `edgesAreClear` keeps every pixel away from a band's edge)
+    return ramp ? static_cast<double>(kA) * (x + 0.5) + static_cast<double>(kB) * (y + 0.5) + static_cast<double>(kC) : 0.5;
+  };
+  const auto maskOf = [&](const DepthOfField& dof, double d) {   // the last far band the depth is below, then the last near band it reaches (dof_fold.hlsl's `bandOf`), held to 16 bits
+    float mask = 0.0f;
+    for (std::uint32_t i = 0; i < dof.farCount; ++i) mask = d < dof.farDepth[i] ? dof.farAlpha[i] : mask;
+    for (std::uint32_t i = 0; i < dof.nearCount; ++i) mask = d >= dof.nearDepth[i] ? dof.nearAlpha[i] : mask;
+    return held(mask);
+  };
+  const auto edgesAreClear = [&](const DepthOfField& dof) {   // no pixel's depth within 2e-7 of an edge (three float steps at 0.8; the nearest is 4.3e-7 off), so that the GPU's float arithmetic cannot put it in another band than the reference's
+    for (std::uint32_t y = 0; y < kH; ++y)
+      for (std::uint32_t x = 0; x < kW; ++x) {
+        const double d = depthOf(true, x, y);
+        for (std::uint32_t i = 0; i < dof.farCount; ++i)
+          if (std::fabs(d - dof.farDepth[i]) < 2e-7) return false;
+        for (std::uint32_t i = 0; i < dof.nearCount; ++i)
+          if (std::fabs(d - dof.nearDepth[i]) < 2e-7) return false;
       }
-      std::printf("    depth of field at 3840x2160, %u round trips, zoom %.2f: %.3f ms (best of 5)\n", trips, static_cast<double>(scale), best);
+    return true;
+  };
+  const auto picture = [&](const DepthOfField& dof, bool ramp) {
+    const SceneTargets targets = makeSceneTargets(device, kW, kH);
+    if (ramp) {
+      depthRamp(device, targets, kA, kB, kC);
+    } else {
+      rhi::CommandList* cl = device.begin();
+      cl->use(targets.depth.get(), rhi::UseDepthStencil);
+      cl->clearDepthStencil(targets.depth.get(), 0.5f, 0);
+      device.wait(device.submit(cl));
+    }
+    upload(device, *targets.colour, 8, [&](std::uint32_t x, std::uint32_t y, std::uint8_t* texel) {
+      const std::uint16_t rgba[4] = {floatToHalf(colourOf(x, y, 0)), floatToHalf(colourOf(x, y, 1)), floatToHalf(colourOf(x, y, 2)), floatToHalf(1.0f)};
+      std::memcpy(texel, rgba, 8);
+    });
+    DofPass pass(device, targets);
+    rhi::CommandList* cl = device.begin();
+    CHECK(pass.record(*cl, dof).ok());
+    device.wait(device.submit(cl));
+    const std::vector<std::uint8_t> raw = readTexture(device, *targets.colour);
+    std::vector<float> rgb(std::size_t{kW} * kH * 3);
+    for (std::size_t i = 0; i < rgb.size(); ++i) {
+      std::uint16_t half;
+      std::memcpy(&half, raw.data() + 8 * (i / 3) + 2 * (i % 3), 2);
+      rgb[i] = halfToFloat(half);
+    }
+    return rgb;
+  };
+  const auto reference = [&](const DepthOfField& dof, bool ramp) {
+    std::vector<float> masks(std::size_t{kW} * kH);
+    for (std::uint32_t y = 0; y < kH; ++y)
+      for (std::uint32_t x = 0; x < kW; ++x) masks[std::size_t{y} * kW + x] = maskOf(dof, depthOf(ramp, x, y));
+    std::vector<float> rgb(std::size_t{kW} * kH * 3);
+    for (int channel = 0; channel < 3; ++channel) {
+      std::vector<float> p(masks.size());
+      for (std::uint32_t y = 0; y < kH; ++y)
+        for (std::uint32_t x = 0; x < kW; ++x) p[std::size_t{y} * kW + x] = held(colourOf(x, y, channel));
+      for (std::uint32_t trip = 0; trip < dof.roundTrips; ++trip) {
+        const std::vector<float> blurred = blurredByReference(p, static_cast<int>(kW), static_cast<int>(kH), dof.scale);
+        for (std::size_t i = 0; i < p.size(); ++i) p[i] = held(blurred[i] * masks[i] + p[i] * (1.0f - masks[i]));
+      }
+      for (std::size_t i = 0; i < p.size(); ++i) rgb[3 * i + static_cast<std::size_t>(channel)] = p[i];
+    }
+    return rgb;
+  };
+  const auto compare = [&](DepthOfField dof, bool ramp, const char* what) {
+    if (ramp) CHECK(edgesAreClear(dof));
+    float worstOfAll = 0.0f;
+    for (std::uint32_t trips = 1; trips <= 4; ++trips) {
+      dof.roundTrips = trips;
+      const std::vector<float> want = reference(dof, ramp), got = picture(dof, ramp);
+      float worst = 0.0f, moved = 0.0f;
+      for (std::size_t i = 0; i < want.size(); ++i) {
+        worst = std::max(worst, std::fabs(got[i] - want[i]));
+        moved = std::max(moved, std::fabs(want[i] - held(colourOf(static_cast<std::uint32_t>((i / 3) % kW), static_cast<std::uint32_t>((i / 3) / kW), static_cast<int>(i % 3)))));
+      }
+      CHECK(worst < 4e-3f);   // as the round trips' own check against the reference (`checkDepthOfField`)
+      CHECK(moved > 0.05f);   // (and the trips did blur)
+      worstOfAll = std::max(worstOfAll, worst);
+    }
+    std::printf("    folded depth of field, %s, 1 to 4 trips: worst %.5f against the CPU's round trips\n", what, static_cast<double>(worstOfAll));
+  };
+  for (const float alpha : {64.0f / 128.0f, 1.0f}) {
+    DepthOfField dof;
+    dof.nearCount = 1;
+    dof.nearDepth = {0.25f, 0.0f, 0.0f, 0.0f};
+    dof.nearAlpha = {alpha, 0.0f, 0.0f, 0.0f};
+    compare(dof, false, alpha == 1.0f ? "one mask of one" : "one mask of a half");
+  }
+  DepthOfField bands;   // far: below 0.3 the first band, below 0.15 the second; near: from 0.6 the first, from 0.8 the second; 0.3 to 0.6 band 0 (left alone)
+  bands.farCount = 2;
+  bands.farDepth = {0.3f, 0.15f, 0.0f, 0.0f};
+  bands.farAlpha = {40.0f / 128.0f, 96.0f / 128.0f, 0.0f, 0.0f};
+  bands.nearCount = 2;
+  bands.nearDepth = {0.6f, 0.8f, 0.0f, 0.0f};
+  bands.nearAlpha = {64.0f / 128.0f, 1.0f, 0.0f, 0.0f};
+  // The zoom 4/3, not 1.33: at 1.33 a field row is 3.99 pixels and a cell's edge falls exactly between two rows (150 x 3.99 - 0.5 = 598), which the GPU's float rounding puts on either side (the RTX and Metal's
+  // shader validation one way, the M3 Pro the other: 1/16 off on rows 590 to 602 against the CPU); at 4/3 a field row is 4 pixels and a column 1.87, with no edge within 1/30 of a pixel's centre.
+  for (const float scale : {1.0f, 4.0f / 3.0f}) {
+    bands.scale = scale;
+    compare(bands, true, scale == 1.0f ? "ramp, zoom 1" : "ramp, zoom 4/3");
+  }
+}
+
+// The depth of field's GPU time at 3840 x 2160 (playtest 4, 4: the owner's question of its cost), only with KAMATA_DOF_TIMING set: a measurement printed, not a check (test economy: it is run on purpose, once).
+// Every size, zoom and trip count is measured twice, the first round unprinted: the first configurations measured otherwise ran while the GPU's clock was still rising (round 9's 4K figures: 3 trips
+// 1.08 ms against 4 trips' 1.04, 2 trips 1.2 against a warm 0.8). The pass is recorded between two timestamps, after one warm-up, for 2 and 3 round trips (the flyover's 2, the cinematics' up to 3) at the screen fill's zoom 1 and 1.33, best of five.
+void measureDepthOfFieldAt4k(rhi::Device& device, const char* label) {
+  if (std::getenv("KAMATA_DOF_TIMING") == nullptr) return;
+  for (int round = 0; round < 2; ++round) {
+    for (const auto& [width, height] : {std::pair{3840u, 2160u}, std::pair{3024u, 1964u}}) {
+      const SceneTargets targets = makeSceneTargets(device, width, height);
+      DofPass pass(device, targets);
+      const auto stamps = device.createTimestamps(2);
+      const double frequency = static_cast<double>(device.caps().timestampFrequency);
+      for (const float scale : {1.0f, 1.33f}) {
+        for (const std::uint32_t trips : {2u, 3u, 4u}) {
+          DepthOfField dof;
+          dof.roundTrips = trips;
+          dof.nearCount = 1;
+          dof.nearDepth = {0.25f, 0.0f, 0.0f, 0.0f};
+          dof.nearAlpha = {1.0f, 0.0f, 0.0f, 0.0f};
+          dof.scale = scale;
+          double best = 1e9;
+          for (int run = 0; run < 6; ++run) {
+            rhi::CommandList* cl = device.begin();
+            cl->timestamp(stamps.get(), 0);
+            CHECK(pass.record(*cl, dof).ok());
+            cl->timestamp(stamps.get(), 1);
+            cl->resolveTimestamps(stamps.get(), 0, 2);
+            device.wait(device.submit(cl));
+            std::uint64_t t[2] = {};
+            device.readTimestamps(*stamps, 0, 2, t);
+            if (run > 0) best = std::min(best, static_cast<double>(t[1] - t[0]) * 1000.0 / frequency);
+          }
+          if (round == 1) std::printf("    depth of field%s at %ux%u, %u round trips, zoom %.2f: %.3f ms (best of 5)\n", label, width, height, trips, static_cast<double>(scale), best);
+        }
+      }
     }
   }
 }
@@ -1071,7 +1229,7 @@ int runOn(std::size_t adapter) {
   if (const char* dlss = std::getenv("KAMATA_DLSS_FOLDER")) options.vendorFilesDirectory = dlss;   // a developer's own copy of NVIDIA's files: DLAA is checked where it is set
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     const bool unsupported = e.code == rhi::kUnsupportedAdapter;
     std::printf("  %s: %s\n", unsupported ? "SKIP" : "ERROR", e.what());
@@ -1102,7 +1260,8 @@ int runOn(std::size_t adapter) {
     checkDissolve(*device);
     checkDepthOfField(*device);
     checkDepthOfFieldAtHighResolution(*device);
-    measureDepthOfFieldAt4k(*device);
+    measureDepthOfFieldAt4k(*device, "");
+    checkFoldedDepthOfField(*device);
     checkRefusals(*device);
     device->flush();
   } catch (const rhi::Error& e) {

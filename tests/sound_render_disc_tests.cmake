@@ -29,4 +29,4 @@ function(check_example script expected)
 endfunction()
 
 check_example(sound_render_example.txt bdb90416df2988a5)
-check_example(sound_render_stream_example.txt d398071e1bdc489e)
+check_example(sound_render_stream_example.txt 249d6bbb53eaf53a)   # moved 2026-12-09 by the console's reverb (BASELINES "The console's reverb"); was d398071e1bdc489e

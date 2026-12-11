@@ -16,42 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace kamata::rhi {
-
-const char *backendName(Backend b)
-{
-    return b == Backend::D3D12 ? "Direct3D 12" : "?";
-}
-
-#if defined(_WIN32)
-namespace d3d12 {
-std::unique_ptr<Device> create(const DeviceOptions &o);
-std::vector<std::string> listAdapters();
-}
-#endif
-
-std::vector<std::string> Device::adapters()
-{
-#if defined(_WIN32)
-    return d3d12::listAdapters();
-#else
-    return {};
-#endif
-}
-
-std::unique_ptr<Device> Device::create(Backend b, const DeviceOptions &o)
-{
-#if defined(_WIN32)
-    if (b == Backend::D3D12)
-        return d3d12::create(o);
-#endif
-    (void)o;
-    char message[100];
-    std::snprintf(message, sizeof message, "Device::create: the %s backend is not built into this program", backendName(b));
-    fail(kLimitExceeded, message, __FILE__, __LINE__);
-}
-
-} // namespace kamata::rhi
+// Device::create, Device::adapters and backendName are rhi/device_factory.cpp's: the one file that picks a backend by platform.
 
 namespace kamata::rhi::d3d12 {
 namespace {
@@ -210,7 +175,7 @@ std::vector<std::string> listAdapters()
 DeviceImpl::DeviceImpl(const DeviceOptions &o)
     : options_(o), device_(createDevice(o)), device5_(raytracingInterface(device_.Get())), debug_(o.debug ? DebugSink(device_.Get(), !o.debugCollect) : DebugSink()), queue_(device_.Get()),
       profiler_(device_.Get(), queue_.queue()), pools_(device_.Get()), rootSigs_(device_.Get(), o.anisotropy),
-      caps_(probeCaps(device_.Get(), device5_.Get(), queue_.queue(), o.shaderStencilRef)), scopeTimer_(device_.Get(), queue_.queue(), caps_.timestampFrequency), retire_(o.parkedMs)
+      caps_(probeCaps(device_.Get(), device5_.Get(), queue_.queue(), o)), scopeTimer_(device_.Get(), queue_.queue(), caps_.timestampFrequency), retire_(o.parkedMs)
 {
     trackDevice(device_.Get()); // after every member is made: a constructor that throws leaves no pointer to a device that is gone
 }

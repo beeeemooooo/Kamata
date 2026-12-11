@@ -43,6 +43,7 @@ namespace {
 
 class FakeGpu final : public host::SceneGpu {
  public:
+  host::TextureCompressionLoad textureCompression() const override { return {}; }   // (no device)
   std::unique_ptr<host::PreparedScene> prepare(const host::FrameBuilder&) override { return std::make_unique<host::PreparedScene>(); }
   bool upload(host::PreparedScene&, std::uint32_t) override { return true; }
   void retire() override {}

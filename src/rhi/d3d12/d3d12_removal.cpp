@@ -205,4 +205,10 @@ void checkAllocationHook(const char *what, uint64_t bytes, const char *file, int
 
 void setAllocationFailure(long afterAllocations) { g_failAfter.store(afterAllocations < 0 ? -1 : afterAllocations); }
 
+namespace {
+std::atomic<bool> g_copyLayoutRefused{false};
+}
+void setCopyLayoutRefusal(bool on) { g_copyLayoutRefused.store(on, std::memory_order_relaxed); }
+bool copyLayoutRefused() { return g_copyLayoutRefused.load(std::memory_order_relaxed); }
+
 } // namespace kamata::rhi::d3d12

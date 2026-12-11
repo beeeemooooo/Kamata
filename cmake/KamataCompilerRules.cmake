@@ -24,12 +24,36 @@ function(kamata_sim_target target)
   set_property(GLOBAL APPEND PROPERTY KAMATA_SIM_TARGET_LIST ${target})
 endfunction()
 
+# The flags that give a test-only copy of a library a fused multiply-add to contract into, so a missing contraction rule fails its test (unit_avx2_fma and
+# the other *_avx2 copies; the names are x64's). x64: AVX2, which the default target lacks. arm64 (the Mac, K13): none, every arm64 core has FMA. The target's
+# architecture decides, not the host's: CMAKE_OSX_ARCHITECTURES first, and one architecture per build (a universal build would leave one half unprobed).
+if(CMAKE_OSX_ARCHITECTURES MATCHES ";")
+  message(FATAL_ERROR "CMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}: build one architecture at a time (the contraction probes are per architecture)")
+endif()
+if(CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$"))
+  set(KAMATA_FMA_PROBE_FLAGS "")
+elseif(MSVC)
+  set(KAMATA_FMA_PROBE_FLAGS /arch:AVX2)
+else()
+  set(KAMATA_FMA_PROBE_FLAGS -mavx2 -mfma)
+endif()
+
 function(kamata_warnings target)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
   else()
     target_compile_options(${target} PRIVATE -Wall -Wextra)
   endif()
+endfunction()
+
+# A target with Objective-C++ sources (macOS: src/rhi/metal, later the Mac shell): ARC on its .mm files, and the frameworks it names. kamata_warnings reaches .mm files
+# too (its options are not gated by language); any language-gated option added later must name OBJCXX as well as CXX.
+function(kamata_objcxx target)
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "FRAMEWORKS")
+  target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+  foreach(framework IN LISTS ARG_FRAMEWORKS)
+    target_link_libraries(${target} PRIVATE "-framework ${framework}")
+  endforeach()
 endfunction()
 
 function(kamata_sanitize target)
@@ -51,6 +75,8 @@ endfunction()
 function(kamata_large_stack target)
   if(MSVC)
     target_link_options(${target} PRIVATE /STACK:16777216)
+  elseif(APPLE)
+    target_link_options(${target} PRIVATE -Wl,-stack_size,0x1000000)   # the same 16 MB (macOS's default main-thread stack is 8 MB)
   endif()
 endfunction()
 

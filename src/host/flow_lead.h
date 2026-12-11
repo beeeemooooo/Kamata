@@ -25,6 +25,7 @@
 #include "host/demo_flow_screen.h"
 #include "host/demo_plan.h"
 #include "host/control_script.h"
+#include "host/flow_track.h"
 #include "host/lead_in.h"
 #include "host/loading_constants.h"
 #include "host/loading_flow_screen.h"
@@ -75,6 +76,8 @@ struct FlowParts {
   PlayerRaces* races = nullptr;
   MusicWord* music = nullptr;   // the game's one music word (music_word.h), made at the composition root and shared by the player's races (`races`: a load puts its track in it, a restart starts from it) and the pause; required with `races`
   std::span<const ScriptedPress> script = {};
+  const FlowTrack* play = nullptr;       // --play-flow (ours): the recorded controls of a run played by hand, fed to the flow instead of `script`; the run fails where it drifts from the recording (lead_in.h)
+  FlowTrackWriter* record = nullptr;     // --record-flow (ours): the controls of every tick and the changes of mode are noted here
   // The game's menus (K8 H0): the title's Start leads to them, through the menus' entry (`MenuEntryFlowScreen`, the game's `0x24D1D8`), and the race's exits back to them; with races they bring the game's results,
   // pause and replay overlay (K8 H3, H4). The entry asks `menuArrival` for them when it needs them (the windowed run builds them on a worker: fast boot C); null: a flow with no
   // menus (the tests of the screens before them, the tools). `holdLateMenus`: a run played by hand holds the entry while they are not there yet, any other waits for them there.
@@ -194,7 +197,7 @@ struct FlowLead {
                .ending = ending.get(),
                .musicPlayer = musicPlayer.get()},
               parts.libraryRandom),
-        lead(modes, parts.startAtTick, picturesOf(*this), racesOf(*this), parts.script, &failure, soundsOf(*this)) {
+        lead(modes, parts.startAtTick, picturesOf(*this), racesOf(*this), parts.script, &failure, soundsOf(*this), parts.play, parts.record) {
     assert(checkFlowParts(parts).ok());
     controls.follow(lead.controls());
     if (attract) title.useAttract(&*attract);

@@ -3,6 +3,8 @@
 #include <optional>
 #include <utility>
 
+#include "render/present/swapchain_presenter.h"
+
 namespace kamata::host {
 
 namespace {
@@ -53,6 +55,14 @@ std::optional<PacingChoice> variableRefreshFor(const CompositorTiming& composito
   return choice;
 }
 
+// Whether the display mode's refresh wins over the compositor's period at the choice: Windows proper, the display's own rate asked for on the display's timing, a compositor that reports a period more than
+// `render::RefreshFallback::kExpectedRatePercent` from the mode's.
+bool modeOverrides(const PacingRequest& request, const CompositorTiming& compositor) {
+  if (request.underWine || request.variableRefresh || !request.rate.isDisplay() || !compositor.valid || compositor.modePeriod <= 0) return false;
+  const core::Nanoseconds apart = compositor.period > compositor.modePeriod ? compositor.period - compositor.modePeriod : compositor.modePeriod - compositor.period;
+  return apart * 100 > compositor.modePeriod * render::RefreshFallback::kExpectedRatePercent;
+}
+
 }  // namespace
 
 std::vector<render::Pacing> lowerRates(const render::Pacing& top) {
@@ -93,6 +103,20 @@ PacingChoice fallbackPacing() {
   return choice;
 }
 
+core::Outcome<PacingChoice> pacingForMode(core::Nanoseconds modePeriod) {
+  using Result = core::Outcome<PacingChoice>;
+  render::DisplayDescription display;
+  display.refreshPeriod = modePeriod;
+  const auto pacing = render::choosePacing(display);
+  if (!pacing.ok()) return Result::failure("pacing: " + pacing.error);
+  PacingChoice choice;
+  choice.pacing = pacing.value;
+  choice.presentation = Presentation::OwnClock;
+  choice.pacing.catchUp = true;   // no refresh check and no ladder on this path: a machine that cannot hold the mode still gets 60 ticks a second
+  choice.description = "the display mode's refresh, a period of " + std::to_string(modePeriod) + " ns, on the program's own clock";
+  return Result::success(std::move(choice));
+}
+
 core::Outcome<PacingChoice> choosePacingFor(const PacingRequest& request, const CompositorTiming& compositor) {
   using Result = core::Outcome<PacingChoice>;
   if (request.fastForward) {
@@ -117,6 +141,14 @@ core::Outcome<PacingChoice> choosePacingFor(const PacingRequest& request, const 
     period = render::kNanosecondsPerSecond / request.rate.hertz;
     source = "the rate asked for, " + std::to_string(request.rate.hertz) + " a second, on the program's own clock";
   } else if (compositor.valid) {
+    // Windows proper: a compositor period that is not the display mode's (DWM's drifts in full screen, 2026-12-09) is not what the pictures show; the mode is.
+    if (modeOverrides(request, compositor)) {
+      auto mode = pacingForMode(compositor.modePeriod);
+      if (mode.ok()) {
+        mode.value.description += " (the compositor reports " + std::to_string(compositor.period) + " ns)";
+        return mode;
+      }
+    }
     period = compositor.period;
     ownClock = request.variableRefresh;
     source = "the display's refresh, a period of " + std::to_string(compositor.period) + " ns";

@@ -85,13 +85,6 @@ inline bool rtIncludesCarPart(const SceneCarPart& part) {
 // The mask bit of an instance's kind (what a ray's mask selects: the course, the cars, the props, the scenery): the shadow rule "the first hit decides" and the reflection rays choose by it.
 constexpr std::uint8_t rtMaskOf(RtKind kind) { return static_cast<std::uint8_t>(1u << static_cast<unsigned>(kind)); }
 
-// ---- reflections' texture levels (RT3) -----------------------------------------------------------------------------------------------
-
-// Gives every texture of the scene that has one level (the course's pictures are mostly not mipmapped: the game samples them point-filtered at their finest) the rest of its chain down to one texel, a box filter of the
-// level above (colour weighted by alpha), so that a mirror ray's hit reads the level its footprint asks for instead of a speckle of fine texels. The draws are not affected: a material that is not mipmapped reads level 0
-// whatever the texture holds. Called once, when the load has chosen ray-traced reflections, before the scene is uploaded (the texels are still in the scene). Returns the bytes added.
-std::uint64_t addReflectionMips(Scene& scene);
-
 // ---- the frame's instances ----------------------------------------------------------------------------------------------------------
 
 // ---- the one decision per scene load ------------------------------------------------------------------------------------------------
@@ -102,7 +95,7 @@ struct RtChoice {
   RtOptions options;
   std::shared_ptr<const RtGeometryTable> table;   // the scene's ray-tracing geometry table (one level of cars), for the GPU side to use instead of making it again
   RtSceneState state;   // the frames' (RT2): the occluder (when shadows are on) and whether the course is lit; the sun is chosen by the first frames
-  std::uint64_t reflectionMipBytes = 0;   // what the decision added to the scene's pictures (0: none; reflections on makes them here, `addReflectionMips`, so every path that decides has them before it uploads the scene)
+  std::uint64_t mipBytes = 0;   // what the decision added to the scene's pictures for the ray-traced reflections (0: none; `extendTextureMips`, texture_filtering.h, which adds nothing to a chain that is already full); texture filtering's own pass is the frame builder's
   const char* downgrade = nullptr;
 };
 // Decides, and with reflections on makes the scene's mip levels (so the scene is not const; call it before the scene is uploaded).

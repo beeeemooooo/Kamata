@@ -9,7 +9,7 @@
 
 namespace kamata::render {
 
-core::Outcome<PreparedScene> prepareSceneAndCrops(const assets::RenderAssets& assets, MipRule rule, bool menuFloor, const assets::CinematicCharacter* character) {
+core::Outcome<PreparedScene> prepareSceneAndCrops(const assets::RenderAssets& assets, MipRule rule, bool menuFloor, const assets::CinematicCharacter* character, CropOptions crop) {
   using Result = core::Outcome<PreparedScene>;
   detail::SceneBuilder builder;
   detail::TextureTable textures = detail::buildTextures(assets.courseTextures);
@@ -29,15 +29,15 @@ core::Outcome<PreparedScene> prepareSceneAndCrops(const assets::RenderAssets& as
   std::vector<IndexedTexture> indexed;
   indexed.reserve(assets.courseTextures.size());
   for (std::size_t i = 0; i < assets.courseTextures.size(); ++i) indexed.push_back({TextureId{static_cast<std::uint32_t>(i)}, &assets.courseTextures.textures()[i]});
-  auto crops = applyTextureCrops(prepared.scene, indexed);
+  auto crops = applyTextureCrops(prepared.scene, indexed, crop);
   if (!crops.ok()) return Result::failure("the textures' crop: " + crops.error);
   prepared.crops = crops.value;
-  if (auto s = addAnimatedVariants(prepared.scene, assets.courseTextures, assets.courseVariants, translucent, prepared.crops); !s.ok()) return Result::failure("the animated textures: " + s.error);   // after the crops: each variant is cut with the crop's own rule
+  if (auto s = addAnimatedVariants(prepared.scene, assets.courseTextures, assets.courseVariants, translucent, prepared.crops, crop); !s.ok()) return Result::failure("the animated textures: " + s.error);   // after the crops: each variant is cut with the crop's own rule
   return Result::success(std::move(prepared));
 }
 
-core::Outcome<Scene> prepareScene(const assets::RenderAssets& assets, MipRule rule, bool menuFloor, const assets::CinematicCharacter* character) {
-  auto prepared = prepareSceneAndCrops(assets, rule, menuFloor, character);
+core::Outcome<Scene> prepareScene(const assets::RenderAssets& assets, MipRule rule, bool menuFloor, const assets::CinematicCharacter* character, CropOptions crop) {
+  auto prepared = prepareSceneAndCrops(assets, rule, menuFloor, character, crop);
   if (!prepared.ok()) return core::Outcome<Scene>::failure(prepared.error);
   return core::Outcome<Scene>::success(std::move(prepared.value.scene));
 }

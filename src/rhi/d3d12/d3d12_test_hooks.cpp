@@ -8,6 +8,8 @@ namespace kamata::rhi {
 
 void failAllocationsForTest(long afterAllocations) { d3d12::setAllocationFailure(afterAllocations); }
 
+void answerCopyLayoutsAsInvalidForTest(bool on) { d3d12::setCopyLayoutRefusal(on); }
+
 void removeDeviceForTest(Device &device)
 {
     auto &impl = static_cast<d3d12::DeviceImpl &>(device);

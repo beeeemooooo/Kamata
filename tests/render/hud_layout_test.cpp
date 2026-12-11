@@ -617,6 +617,28 @@ void theCountdownFollowsItsClock() {
   CHECK(anchored.ok() && anchored.value.anchors.front() == Anchor::Centre && anchored.value.anchors[22] == Anchor::Centre);
 }
 
+// The lap sign's arrow from the ghost to Pac-Man (sprite 0x102): the original writes its width into the sprite table before drawing it (`0x254F84` to `0x254FC0`), the place less 0x25 while the
+// ghost slides out (none at all below that), 0xB4 from the hold on, so its tail stays at x 0xD4 + 0x42 - 0x25 and never reaches Pac-Man (0xFA). The PS2 frame of a paused lap sign shows it so.
+void theLapSignsArrowEndsShortOfPacMan() {
+  const auto arrows = [](const view::HudFacts& hud) {
+    std::vector<std::vector<std::int32_t>> out;
+    const auto draws = layoutHud(hud, 14, kLayoutArt);
+    if (draws.ok())
+      for (const draw::Sprite& s : sprites(draws.value))
+        if (s.index == 0x102) out.push_back({s.x, s.width});
+    return out;
+  };
+  view::HudFacts hud = raceFacts();
+  hud.banner = {0, 59765, 0x80};   // place (0x80 - 0x78) * 5 / 2 = 20: less than 0x25, no arrow
+  CHECK(arrows(hud).empty());
+  hud.banner = {0, 59765, 0xB8};   // place 160: the arrow is 160 - 0x25 wide, its tail at 0xD4 - 160 + 160 - 0x25
+  CHECK((arrows(hud) == std::vector<std::vector<std::int32_t>>{{0xD4 - 160, 160 - 0x25}}));
+  hud.banner = {0, 59765, 0xD0};   // the hold (place 0xD9): 0xB4 wide
+  CHECK((arrows(hud) == std::vector<std::vector<std::int32_t>>{{0xD4 - 0xD9, 0xB4}}));
+  hud.banner = {0, 59765, 0xF0};   // leaving: the same place and width while Pac-Man moves over it
+  CHECK((arrows(hud) == std::vector<std::vector<std::int32_t>>{{0xD4 - 0xD9, 0xB4}}));
+}
+
 // One suite of a merged test executable: its runner's main calls it (tests/suite_runner.h).
 int runHudLayoutUnit() {
   theCountdownFollowsItsClock();
@@ -626,6 +648,7 @@ int runHudLayoutUnit() {
   theFirstLapSignShowsItsTextRuleAndRank();
   theMessageLineFollowsItsClock();
   theSignsAndTheirFallbacks();
+  theLapSignsArrowEndsShortOfPacMan();
   thePlaceAndTheCarCount();
   theTimeRowsAreGlyphsOfMilliseconds();
   theSectionRaceShowsTheLapInPlaceOfThePlace();

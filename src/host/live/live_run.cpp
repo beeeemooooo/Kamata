@@ -2,12 +2,16 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <deque>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/hash.h"
@@ -17,11 +21,14 @@
 #include "host/control_swallow.h"
 #include "host/demo_stage.h"
 #include "host/display_change.h"
+#include "host/race_load_hooks.h"
 #include "host/hold_script.h"
 #include "host/live/overlay_pictures.h"
 #include "host/menu_script.h"
 #include "host/settings_overlay.h"
 #include "host/file_bytes.h"
+#include "host/flow_track_session.h"
+#include "host/kamata_version.h"
 #include "host/live/cinematic_pictures.h"
 #include "host/live/cinematic_stage.h"
 #include "host/live/menu_scene_painter.h"
@@ -71,13 +78,19 @@ double seconds(core::Nanoseconds ns) { return static_cast<double>(ns) / 1e9; }
 
 // A picture timed on the display is paced by the display's flips; one timed on the program's clock must not also wait for a flip.
 // What the options ask of the pacing, with what the swap chain said of tearing (false before it exists); `pacing_choice.h` decides what that means.
-PacingRequest pacingRequestOf(const RaceOptions& options, bool tearingAvailable) { return {options.rate, options.vrr, options.fastForward, tearingAvailable, runningUnderWine()}; }
+PacingRequest pacingRequestOf(const RaceOptions& options, bool tearingAvailable) {
+  return {options.rate, options.vrr, options.fastForward, tearingAvailable, runningUnderWine(), ladderProbesFor(rhi::builtBackend())};
+}
 
 // The frame log's rows as the run produces them: the collector holds them until the GPU has finished their frames, the sink writes what it hands out.
 class Log final : public FrameLogger {
  public:
   // `finished` (empty: none) is told each row the GPU has finished, in order: the presenter reads the machine's time for a picture from it (`SwapchainPresenter::noteGpuCost`).
-  Log(rhi::Device& device, std::unique_ptr<FrameLogSink> sink, std::function<void(const render::FrameLogRecord&)> finished = {}) : device_(device), sink_(std::move(sink)), finished_(std::move(finished)) {
+  // `shownAt` (empty: none) says when the system showed a picture (`rhi::Swapchain::shownAt`): the rows that go to the file carry it in `actual_display_ns` (and the interval to the last shown picture in
+  // `display_interval_ns`), the file's writing waiting for it up to `kHoldRows` pictures (the system says it a refresh or two after the GPU has finished the picture). A swap chain that cannot say
+  // (`PictureShown::State::Unsupported`) leaves the column 0 and holds nothing back.
+  Log(rhi::Device& device, std::unique_ptr<FrameLogSink> sink, std::function<void(const render::FrameLogRecord&)> finished = {}, std::function<rhi::PictureShown(std::uint64_t)> shownAt = {})
+      : device_(device), sink_(std::move(sink)), finished_(std::move(finished)), shownAt_(std::move(shownAt)) {
     if (sink_ != nullptr) sampleVram();   // the first query makes the DXGI factory and adapter: done at the start, not inside the first frame
   }
 
@@ -117,7 +130,31 @@ class Log final : public FrameLogger {
       for (const render::FrameLogRecord& row : rows) finished_(row);
     }
     if (sink_ == nullptr) return;
-    for (const render::FrameLogRecord& row : rows) {
+    awaiting_.insert(awaiting_.end(), rows.begin(), rows.end());
+    write(all);
+  }
+
+  // Writes the rows whose shown time is known (or told not to exist), oldest first; a row waits for it while fewer than kHoldRows are waiting. At the end of the run the last present may still be on its way: waited for, briefly.
+  void write(bool all) {
+    constexpr std::size_t kHoldRows = 8;
+    constexpr auto kLastWait = std::chrono::milliseconds(200);
+    const auto giveUp = std::chrono::steady_clock::now() + kLastWait;
+    while (!awaiting_.empty()) {
+      render::FrameLogRecord row = awaiting_.front();
+      const rhi::PictureShown said = shownAt_ ? shownAt_(row.frame) : rhi::PictureShown{};
+      if (said.state == rhi::PictureShown::State::Pending) {
+        if (!all && awaiting_.size() <= kHoldRows) return;
+        if (all && std::chrono::steady_clock::now() < giveUp) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          continue;
+        }
+      }
+      awaiting_.pop_front();
+      if (said.state == rhi::PictureShown::State::Shown && said.ns > 0) {
+        row.actualDisplayNs = said.ns;
+        row.displayIntervalNs = lastShown_ > 0 && said.ns > lastShown_ ? said.ns - lastShown_ : 0;
+        lastShown_ = said.ns;
+      }
       const core::Status written = sink_->append(row);
       if (!written.ok() && error_.empty()) error_ = written.error;
     }
@@ -126,6 +163,9 @@ class Log final : public FrameLogger {
   rhi::Device& device_;
   std::unique_ptr<FrameLogSink> sink_;
   std::function<void(const render::FrameLogRecord&)> finished_;
+  std::function<rhi::PictureShown(std::uint64_t)> shownAt_;
+  std::deque<render::FrameLogRecord> awaiting_;   // finished rows not yet written: their shown time is not in
+  std::int64_t lastShown_ = 0;
   render::FrameLogCollector collector_;
   std::vector<rhi::ScopeTime> scopes_;
   unsigned framesSinceVram_ = 0;
@@ -193,7 +233,7 @@ class WindowHost final : public LoopHost, public RumbleSink, public FfbSink, pub
     const rhi::DisplayTiming timing = chain_.displayTiming();
     PacingRequest request = request_;
     request.tearingAvailable = chain_.tearingAvailable();
-    const DisplayRearm change = settleDisplayChange(display_, pictures_, request, {timing.valid, timing.refreshPeriodNs}, displayLatency_);
+    const DisplayRearm change = settleDisplayChange(display_, pictures_, request, {timing.valid, timing.refreshPeriodNs, window_.displayModePeriod()}, displayLatency_);
     if (change.kind == DisplayRearm::Kind::None) return core::done();
     std::printf("%s\n", change.report.c_str());
     if (change.kind == DisplayRearm::Kind::Apply) {
@@ -232,13 +272,13 @@ class WindowHost final : public LoopHost, public RumbleSink, public FfbSink, pub
   core::Status setPacing(RateChoice rate, bool variableRefresh) override {
     PacingRequest wanted = request_;
     wanted.rate = rate;
-    wanted.variableRefresh = variableRefresh;
+    wanted.variableRefresh = variableRefresh && tearingRowsOffered(rhi::builtBackend(), chain_.tearingAvailable());   // the Mac: VRR without tearing is the display's pacing, as at the start
     if (wantsTearing(wanted) && !chain_.tearingAvailable()) return core::failed("this pacing needs tearing presents, and the swap chain was made without them (they are asked for when it is made): it takes a restart");
     // The same choice the later settle makes (`rearmForDisplay`), made now: a request the settle would refuse is refused here, with its reason, and stored nowhere.
     PacingRequest checked = wanted;
     checked.tearingAvailable = chain_.tearingAvailable();
     const rhi::DisplayTiming timing = chain_.displayTiming();
-    if (const auto setup = presenterSetupFor(checked, {timing.valid, timing.refreshPeriodNs}, displayLatency_); !setup.ok()) return core::failed(setup.error);
+    if (const auto setup = presenterSetupFor(checked, {timing.valid, timing.refreshPeriodNs, window_.displayModePeriod()}, displayLatency_); !setup.ok()) return core::failed(setup.error);
     request_ = wanted;
     display_.note(DisplayEvent::PacingChanged, pictures_);   // settles and is applied by `follow`, as a change of the display is
     return core::done();
@@ -270,6 +310,11 @@ class WindowHost final : public LoopHost, public RumbleSink, public FfbSink, pub
     if (!extraChaseCamera_ || !extraChaseCamera_(on)) return core::failed("this run loads no races of the player's: it takes a restart");
     return core::done();
   }
+  core::Status setGraphicsChoice(GraphicsChoice which, bool on) override {
+    if (!graphicsChoice_ || !graphicsChoice_(which, on)) return core::failed("this run loads no races of the player's: it takes a restart");
+    return core::done();
+  }
+  void onGraphicsChoice(std::function<bool(GraphicsChoice, bool)> use) { graphicsChoice_ = std::move(use); }   // (as `onExtraChaseCamera`)
   // Where `setExtraChaseCamera` goes: the player's races, once the run has them (`LiveRun::makeStages`; the callback reaches the run's `RunRaces`, which the
   // `LiveRun` that owns this host keeps for as long as the host pumps). It answers false when there are no player's races.
   void onExtraChaseCamera(std::function<bool(bool)> use) { extraChaseCamera_ = std::move(use); }
@@ -314,6 +359,7 @@ class WindowHost final : public LoopHost, public RumbleSink, public FfbSink, pub
   bool rumbleOn_ = true;   // the player's switch: off holds the motors quiet whatever the race asks
   std::function<void(std::uint64_t)> perPicture_;   // called with the picture count at every pump (empty: nothing): the developer's `--remove-device-at`, made by the run
   std::function<void()> holders_;                   // called at the end of every pump (`setHolders`)
+  std::function<bool(GraphicsChoice, bool)> graphicsChoice_;   // the player's races' graphics choices (`onGraphicsChoice`; empty: the run has none)
   std::function<bool(bool)> extraChaseCamera_;      // the player's races' extra chase camera (`onExtraChaseCamera`; empty: the run has none)
   DisplayChangeWatch display_;
   std::uint64_t pictures_ = 0;   // the picture the last `pump` was for
@@ -456,6 +502,7 @@ class LiveRun {
   }
 
   int run() {
+    if (const core::Status settled = settleFlowTrack(); !settled.ok()) return reportError(settled.error);
     if (options_.playedByHand()) splash_ = LaunchSplash::open();   // something on the screen while the races, the demo and the device load (closed when the window is shown)
     const core::Nanoseconds begin = clock_.now();
     if (const core::Status prepared = prepare(); !prepared.ok()) {
@@ -468,6 +515,34 @@ class LiveRun {
   }
 
  private:
+  // `--record-flow`: what a replay needs of the start, taken before anything can change it (the career file the menus load, which the run then saves to; the extra chase camera, which the races are made with). `--play-flow`:
+  // the recording read and refused if it says it cannot be reproduced; its career put in a scratch folder as the career file the menus load and save (the player's own is never touched), and its extra chase camera applied.
+  // Without either, the career is the options'.
+  core::Status settleFlowTrack() {
+    auto opened = FlowTrackSession::open(options_);
+    if (!opened.ok()) return core::failed(opened.error);
+    flowTrack_ = std::move(opened.value);
+    if (const FlowTrack* played = flowTrack_->played(); played != nullptr && played->version != KAMATA_VERSION_STRING) {
+      std::printf("--play-flow: recorded by version %s, this is %s (the checkpoints say whether the flow still goes the same)\n", played->version.c_str(), KAMATA_VERSION_STRING);
+    }
+    sized_.extraChaseCamera = flowTrack_->extraChaseCamera();
+    return core::done();
+  }
+
+  // The recording's end (a replay's too: it must have met every checkpoint). A run that cannot be reproduced still writes its file, which says why.
+  std::string endFlowTrack() {
+    if (!lead_ || !flowTrack_) return {};
+    if (flowTrack_->playing()) {
+      if (lead_->lead.ticks() >= flowTrack_->played()->endTick) return lead_->lead.replayUnfinished();   // (a replay stopped at its last picture has not run to the end)
+      return {};
+    }
+    if (!flowTrack_->recording()) return {};
+    if (problems_.told() > 0) flowTrack_->refuse("a race was given up for want of memory and the flow went back to the menus");
+    if (const core::Status written = flowTrack_->write(lead_->lead.ticks()); !written.ok()) return written.error;
+    std::printf("%s\n", flowTrack_->summary().c_str());
+    return {};
+  }
+
   // The launch window's bar over the set-up, by the steps' times on the owner's PC: the screens' data about 1 s, the device 1.3 s, the rest some tenths (the cinematic's city loads behind the logo now, not in the set-up).
   static constexpr float kRacesFrom = 0.01f, kRacesTo = 0.40f, kAfterDevice = 0.97f, kAfterScreens = 0.99f;
   LoadProgress launchProgress(float from, float to) {
@@ -504,8 +579,8 @@ class LiveRun {
     if (!window_->fullScreenModeReport().empty()) std::printf("display: %s\n", window_->fullScreenModeReport().c_str());
     window_->setPadLayout(options_.padLayout);
     window_->setBrowserOwnsF1(options_.browse);   // the screen browser's F1 stays its own; the menu is opened by the pad's Select there
-    if (options_.rayShadows || options_.rayReflections || options_.lighting == render::Lighting::Rt || options_.antiAliasing != render::AntiAliasing::Taa) {
-      std::printf("graphics: ray_shadows %s, ray_reflections %s, lighting %s, anti_aliasing %s\n", options_.rayShadows ? "on" : "off", options_.rayReflections ? "on" : "off", lightingName(options_.lighting), antiAliasingName(options_.antiAliasing));
+    if (options_.textureFiltering || options_.textureCompression || options_.rayShadows || options_.rayReflections || options_.lighting == render::Lighting::Rt || options_.antiAliasing != render::AntiAliasing::Taa) {
+      std::printf("graphics: texture_filtering %s, texture_compression %s, ray_shadows %s, ray_reflections %s, lighting %s, anti_aliasing %s\n", options_.textureFiltering ? "on" : "off", options_.textureCompression ? "on" : "off", options_.rayShadows ? "on" : "off", options_.rayReflections ? "on" : "off", lightingName(options_.lighting), antiAliasingName(options_.antiAliasing));
     }
     if (window_->nativeHandle() == nullptr) return core::failed("the window has no native handle to make a swap chain on");
     sized_.width = window_->width();   // the picture is the window's size in pixels
@@ -524,7 +599,7 @@ class LiveRun {
     screenSound_ = std::move(sound.value);
     std::printf("menus' sound: the banks and the music from the disc in %.3f s\n", seconds(clock_.now() - begin));
     if (!screenSound_->playerRefused().empty()) std::printf("menus' sound: without the music player's sounds (%s)\n", screenSound_->playerRefused().c_str());
-    menuLoader_ = std::make_unique<MenuLoader>(options_, discPath(options_), options_.careerFile, screenSound_.get(), [this](MenuSetup& setup) { return makeMenuGpuParts(setup); });
+    menuLoader_ = std::make_unique<MenuLoader>(options_, discPath(options_), flowTrack_->careerPath(), screenSound_.get(), [this](MenuSetup& setup) { return makeMenuGpuParts(setup); });
     return core::done();
   }
 
@@ -538,11 +613,14 @@ class LiveRun {
     if (screens_ == nullptr) return Result::success(nullptr);
     menuArtRecorder_.emplace(*device_, setup.data->art.sheets, 1);
     screens_->useMenuArt(*menuArtRecorder_, setup.data->band.get(), setup.data->endingPictures.get());
-    const bool byHand = options_.playedByHand();
+    const bool byHand = options_.holdsLateLoads();   // (a recorded run has no gate either: its ticks are the replay's)
     auto painter = MenuScenePainter::make(*device_, *setup.data, *menuArtRecorder_, clock_, std::max(1u, options_.threads / 2), chosenAntiAliasing(), /*waitForSets=*/!byHand, chain_->width(), chain_->height());
     if (!painter.ok()) return Result::failure(painter.error);
     menuPainter_ = std::move(painter.value);
-    menuPainter_->setSceneParts(options_.sceneParts.value_or(render::kDefaultSceneParts), options_.sceneMinWeight);   // the menus' 3D scenes in parts as the race's (K10 deck pacing)
+    menuPainter_->setTextureFiltering(options_.textureFiltering);   // (the player's ini by hand, off in a run nobody plays unless the switch says on)
+    menuPainter_->setTextureCompression(options_.textureCompression, textureEncoder_.get());   // (the same rule)
+    menuPainter_->setSceneParts(sceneParts(), options_.sceneMinWeight);   // the menus' 3D scenes in the race's parts (K10 deck pacing; one list on the Mac)
+    menuPainter_->shareTargets(targetPool_);
     screens_->useMenuScenes(*menuPainter_);
     return Result::success(byHand ? menuPainter_.get() : nullptr);
   }
@@ -581,6 +659,9 @@ class LiveRun {
     return core::done();
   }
 
+  // How many command lists a picture's scene pass is cut into: --scene-parts, else the backend's default (the Deck's 3 on Direct3D 12, one list on Metal).
+  unsigned sceneParts() const { return options_.sceneParts.value_or(defaultSceneParts(rhi::builtBackend(), render::kDefaultSceneParts)); }
+
   // The device, the swap chain and the recorders of the race's scene and the demo's.
   core::Status openDevice() {
     const core::Nanoseconds deviceBegin = clock_.now();
@@ -591,37 +672,42 @@ class LiveRun {
     desc.nativeWindow = window_->nativeHandle();
     desc.width = sized_.width;
     desc.height = sized_.height;
-    const FrameLatencyChoice latency = frameLatencyFor(options_.frameLatency, runningUnderWine());   // 2 under Wine or Proton, 1 on Windows, unless kamata.ini or --frame-latency says
+    const FrameLatencyChoice latency = frameLatencyFor(options_.frameLatency, runningUnderWine(), rhi::builtBackend());   // 2 under Wine or Proton and on the Mac, 1 on Windows, unless kamata.ini or --frame-latency says
     desc.maxLatency = latency.pictures;
     std::printf("%s\n", latency.description.c_str());
     desc.allowTearing = wantsTearing(pacingRequestOf(options_, false));
     chain_ = rhi::Swapchain::create(*device_, desc);
+    std::printf("%s; swap chain %ux%u\n", window_->geometryReport().c_str(), chain_->width(), chain_->height());
     if (chain_->width() != sized_.width || chain_->height() != sized_.height) {
       return core::failed("the swap chain is " + std::to_string(chain_->width()) + "x" + std::to_string(chain_->height()) + " and the frames are built for " + std::to_string(sized_.width) + "x" +
                           std::to_string(sized_.height));
     }
-    if (const std::string refused = tearingRefusal(pacingRequestOf(options_, chain_->tearingAvailable())); !refused.empty()) return core::failed(refused);
+    if (options_.vrr && !chain_->tearingAvailable() && !options_.fastForward && vrrDegradesWithoutTearing()) {   // the Mac has no tearing presents: --vrr and the ini's vrr are the display's own pacing, not a refusal
+      std::printf("--vrr: this system allows no tearing presents (variable refresh is not available on macOS), so the display's own pacing is used\n");
+      vrrOff_ = true;
+    }
+    if (const std::string refused = tearingRefusal(requestOf(chain_->tearingAvailable())); !refused.empty()) return core::failed(refused);
     render::setAntiAliasingFallbackSink([](const std::string& note) { std::printf("anti-aliasing: a recorder fell back to the own TAA during the run (%s)\n", note.c_str()); std::fflush(stdout); });
     if (flowRun_) {   // no race yet: a scene of nothing until the first race's is put in place, and the default race's HUD sheets (a first race whose differ swaps them in, playtest 2 A)
-      recorder_.emplace(*device_, render::sceneOfNothing(), flowRun_->hudArt.sheets, chain_->width(), chain_->height(), clock_, chosenAntiAliasing());
-      recorder_->setSceneParts(options_.sceneParts.value_or(render::kDefaultSceneParts), options_.sceneMinWeight);   // the race's recorder (K10 deck pacing); the menus' and the cinematic's recorders draw in parts too
+      recorder_.emplace(*device_, render::sceneOfNothing(), flowRun_->hudArt.sheets, chain_->width(), chain_->height(), clock_, chosenAntiAliasing(), 2u, targetPool_);   // (a flow's recorders share their output-sized parts: D)
+      recorder_->setSceneParts(sceneParts(), options_.sceneMinWeight);   // the race's recorder (K10 deck pacing); the menus' and the cinematic's recorders draw in parts too
     } else {
       FrameBuilder& frames = races_->inPlace()->frames();
-      const auto decided = chooseRayTracingFor(frames, device_->caps().rayQuery, options_.refusesRayTracingDowngrade());   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
+      const auto decided = decideSceneLoadFor(frames, device_->caps().rayQuery, options_.refusesRayTracingDowngrade(), textureCompressionOn(*device_, textureEncoder_.get()));   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
       if (!decided.ok()) return core::failed(decided.error);
       const render::RtOptions rayTracing = decided.value;
       recorder_.emplace(*device_, frames.scene(), frames.hudArt().sheets, chain_->width(), chain_->height(), clock_, chosenAntiAliasing());
       if (rayTracing.enabled) recorder_->enableRayTracing(frames.scene(), rayTracing, frames.rayTracingTable());   // K9: only with --ray-shadows or --ray-reflections
-      recorder_->setSceneParts(options_.sceneParts.value_or(render::kDefaultSceneParts), options_.sceneMinWeight);
+      recorder_->setSceneParts(sceneParts(), options_.sceneMinWeight);
       std::array<render::PictureRect, view::kMaxViews> views{};   // a split race's pictures and the vendor contexts' warm-up, before the first picture (the flow's races get the same from `RaceSwap::finish`)
       const std::size_t viewCount = splitViewRects(sim::raceModeOf(races_->inPlace()->session().state().race), chain_->width(), chain_->height(), views);
       recorder_->prepareViews(std::span<const render::PictureRect>(views.data(), viewCount));   // (none for one view: only the vendor context of the whole picture is made now)
-      checkReflectionMipsUploaded(*recorder_, frames, rayTracing);
+      checkSceneMipsUploaded(*recorder_, frames, rayTracing);
       frames.releaseTexels();   // the recorder has uploaded them (docs/status/k8/memory.md)
     }
     if (flowRun_) {   // the demos' recorder: a scene of nothing until the first demo's is put in place (P3); no demo draws the HUD (mode 8), its sheets are the default race's
-      demoRecorder_ = std::make_unique<render::FrameRecorder>(*device_, render::sceneOfNothing(), flowRun_->hudArt.sheets, chain_->width(), chain_->height(), clock_, chosenAntiAliasing());
-      demoRecorder_->setSceneParts(options_.sceneParts.value_or(render::kDefaultSceneParts), options_.sceneMinWeight);   // the demos' scene in parts as the race's (K10 demo race: it drew in one list)
+      demoRecorder_ = std::make_unique<render::FrameRecorder>(*device_, render::sceneOfNothing(), flowRun_->hudArt.sheets, chain_->width(), chain_->height(), clock_, chosenAntiAliasing(), 2u, targetPool_);
+      demoRecorder_->setSceneParts(sceneParts(), options_.sceneMinWeight);   // the demos' scene in the race's parts (K10 demo race: it drew in one list)
     }
     std::printf("device: %s, %ux%u, %zu pipelines; device, swap chain and scene on the GPU %.3f s\n", device_->adapterName().c_str(), chain_->width(), chain_->height(), recorder_->pipelineCount(),
                 seconds(clock_.now() - deviceBegin));
@@ -643,10 +729,11 @@ class LiveRun {
     flush_.emplace(*device_, options_.debugReport);   // after the recorders: the GPU is idle before they and the chain are released, on every way out
     if (flowRun_) {   // after the guard: released with the GPU idle
       // The cinematic's plan and its first city's load, which runs during the logo and is put in place at its end (`LogoFlowScreen`: the game's background load runs there; docs/status/k8/memory.md 8.9).
-      auto made = startCinematic(*device_, discPath(options_), flowRun_->hudArt.sheets, cinematicSettings_, sized_.threads, chain_->width(), chain_->height(), clock_, options_.playedByHand(), options_.characterSkin, chosenAntiAliasing());
+      auto made = startCinematic(*device_, discPath(options_), flowRun_->hudArt.sheets, cinematicSettings_, sized_.threads, chain_->width(), chain_->height(), clock_, options_.holdsLateLoads(), options_.characterSkin, chosenAntiAliasing(), textureEncoder_.get());
       if (!made.ok()) return core::failed(made.error);
       cinematic_.emplace(std::move(made.value));
-      cinematic_->pictures->setSceneParts(options_.sceneParts.value_or(render::kDefaultSceneParts), options_.sceneMinWeight);   // the cinematic's scene in parts as the race's and the menus' (K10 cinematic parts)
+      cinematic_->pictures->setSceneParts(sceneParts(), options_.sceneMinWeight);   // the cinematic's scene in the race's and the menus' parts (K10 cinematic parts)
+      cinematic_->pictures->recorder().shareTargets(targetPool_);
       screens_->useCinematic(cinematic_->pictures.get());
     }
     return core::done();
@@ -655,8 +742,8 @@ class LiveRun {
   // The pacing and the presenter, the sound output, the window shown, the frame log, the sink the loop draws through and the window as the loop's host.
   core::Status openPresentation() {
     const rhi::DisplayTiming timing = chain_->displayTiming();
-    const PacingRequest request = pacingRequestOf(options_, chain_->tearingAvailable());
-    const auto setup = presenterSetupFor(request, {timing.valid, timing.refreshPeriodNs}, options_.displayLatency);
+    const PacingRequest request = requestOf(chain_->tearingAvailable());
+    const auto setup = presenterSetupFor(request, {timing.valid, timing.refreshPeriodNs, window_->displayModePeriod()}, options_.displayLatency);
     if (!setup.ok()) return core::failed(setup.error);
     const PacingChoice& choice = setup.value.choice;
     std::printf("pacing: %s, %s, a period of %lld ns\n", choice.description.c_str(), describePictures(choice.pacing).c_str(), static_cast<long long>(choice.pacing.framePeriod));
@@ -673,7 +760,7 @@ class LiveRun {
     }
     log_.emplace(*device_, std::move(frameLog), [presenter = &*presenter_](const render::FrameLogRecord& row) {
       if (row.gpuEndFromStartNs > 0) presenter->noteGpuCost(row.gpuEndFromStartNs);   // the machine's time for the picture, for the refresh check and the rate ladder
-    });
+    }, [chain = chain_.get()](std::uint64_t picture) { return chain->shownAt(picture); });   // (a swap chain that cannot say, the Direct3D 12 one, answers Unsupported: the log is written as before)
     pictures_.emplace(*recorder_, *presenter_, rhi::UsePresent, screens_.get(), demoRecorder_.get());
     std::vector<render::FrameRecorder*> recorders{&*recorder_};
     if (demoRecorder_) recorders.push_back(demoRecorder_.get());
@@ -690,8 +777,18 @@ class LiveRun {
       perPicture = [this, at = *options_.liveRateAt, done = false](std::uint64_t pictures) mutable {
         if (done || pictures < at.pictures) return;
         done = true;
-        const core::Status changed = host_->setPacing(at.rate, options_.vrr);
+        const core::Status changed = host_->setPacing(at.rate, options_.vrr && !vrrOff_);
         std::printf("live rate: %s\n", changed.ok() ? "asked for" : changed.error.c_str());
+      };
+    }
+    if (flowTrack_->recording()) {   // a long drive survives a crash: the recording is written again every couple of minutes (atomically: the old file or the new one, whole)
+      perPicture = [this, inner = std::move(perPicture), warned = false](std::uint64_t pictures) mutable {
+        if (inner) inner(pictures);
+        if (!lead_) return;
+        if (const core::Status written = flowTrack_->writeIfDue(clock_.now(), lead_->lead.ticks()); !written.ok() && !warned) {
+          warned = true;
+          std::fprintf(stderr, "warning: %s\n", written.error.c_str());
+        }
       };
     }
     host_.emplace(*window_, *chain_, std::move(recorders), clock_, options_.resizeAt, options_.watchFocus(), sound_.device.get(), *presenter_, request, options_.displayLatency,
@@ -708,13 +805,13 @@ class LiveRun {
     if (!setup.enabled && !options_.settingsMenuAt) return;
     SettingsOverlayInit init;
     init.menu.rayQueries = device_->caps().rayQuery;
-    init.menu.supplied = {window_->fullScreenSizes(), rhi::Device::adapters()};   // the Resolution and graphics card rows' values (without them each offered only Desktop / Automatic)
+    init.menu.supplied = {window_->fullScreenSizes(), rhi::Device::adapters(), vendorUpscalersBuilt(), tearingRowsOffered(rhi::builtBackend(), chain_->tearingAvailable())};   // the Resolution and graphics card rows' values (without them each offered only Desktop / Automatic). The last: the tearing rows (VRR On, Uncapped) are offered where the backend can tear; D3D12 makes the chain with the flag only for --vrr or uncapped, so tearingAvailable() alone would hide them in a default Windows run
     init.menu.written = setup.written.empty() ? defaultWrittenValues() : setup.written;
     init.menu.byCommandLine = setup.byCommandLine;
     init.hold = &hold_;
     init.live = &host_->liveSettings();
     init.iniFile = setup.iniFile;
-    init.pacing = {options_.rate, options_.vrr};
+    init.pacing = {options_.rate, options_.vrr && !vrrOff_};
     init.firstStart = setup.firstStart && options_.playedByHand();
     settingsOverlay_ = std::make_unique<SettingsOverlay>(std::move(init));
     overlayPictures_ = std::make_unique<OverlayPictures>(discPath(options_), settingsOverlay_->firstStartPending() ? 1u : std::max(1u, options_.threads / 2), *settingsOverlay_);   // the art is the same for any thread count: at boot (the first start's menu) one thread, so the logo's fade keeps the cores the background loads leave it (`sizeBackgroundLoads`); read at a press, half of them
@@ -743,8 +840,8 @@ class LiveRun {
   core::Status makeStages() {
     AudioRing* const ring = sound_.ring ? &*sound_.ring : nullptr;
     if (flowRun_) {
-      demoGpu_.emplace(*device_, *demoRecorder_);
-      stage_.emplace(flowRun_->firstPlan, *flowRun_->planner, sized_, discPath(options_), ring, clock_, *demoGpu_, options_.playedByHand());   // played by hand: a late load holds the wait
+      demoGpu_.emplace(*device_, *demoRecorder_, nullptr, textureEncoder_.get());
+      stage_.emplace(flowRun_->firstPlan, *flowRun_->planner, sized_, discPath(options_), ring, clock_, *demoGpu_, options_.holdsLateLoads());   // played by hand: a late load holds the wait
     }
     if (!flowRun_) {
       races_->stepOwn(ring);
@@ -753,12 +850,27 @@ class LiveRun {
     }
     const std::uint32_t libraryRandom = flowRun_->libraryRandom;
     // The menus' choice and the pause menu's retire load a race on another thread, and its scene is put in the race recorder's place at the wait's end.
-    playerGpu_.emplace(*device_, *recorder_, &flowRun_->hudArt);   // the HUD art the recorder was made with (`openDevice`): a race with other sheets swaps them in (playtest 2 A)
+    playerGpu_.emplace(*device_, *recorder_, &flowRun_->hudArt, textureEncoder_.get());   // the HUD art the recorder was made with (`openDevice`): a race with other sheets swaps them in (playtest 2 A)
     RaceOptions loadOptions = sized_;
     loadOptions.threads = options_.threads;   // the cinematic's load is long done by the time a race is asked for: the races take every thread
-    PlayerRaces& races = races_->handToPlayers(loadOptions, discPath(options_), options_.vibration(), rumbleSink(), ring, clock_, *playerGpu_, options_.playedByHand());   // played by hand: a late load holds the wait
+    PlayerRaces& players = races_->handToPlayers(loadOptions, discPath(options_), options_.vibration(), rumbleSink(), ring, clock_, *playerGpu_, options_.holdsLateLoads());   // played by hand: a late load holds the wait
+    // The game's race loader loads over the menus' data: the menus' car sets go at the first tick of each race's wait (memory audit 2026-12-10, A); the menus build them again when they next name cars.
+    // A race draws none of the screens' pictures (the logo's, the title's, the loading screen's and the menus' layers, trail and silhouette): they go when it begins (C); the screens make them again
+    // (the pause menu's overlay, drawn through the menus' recorder, makes its HUD target and layer again while it is open).
+    PlayerRaces& races = raceHooks_.emplace(players, RaceLoadMoments{.waitBegins = [this]() { return menuPainter_ ? menuPainter_->dropSets() : core::done(); },
+                                                                       .raceBegins = [this]() {
+                                                                         if (screens_) screens_->releasePictures();
+                                                                       }});
     races_->useFfbSink(ffbSink());   // the wheel, for the race in place and every race the player stage loads from now on
-    if (host_) host_->onExtraChaseCamera([this](bool on) { return races_->useExtraChaseCamera(on); });   // the settings menu's change: the races loaded from now on
+    if (host_) host_->onGraphicsChoice([this](GraphicsChoice which, bool on) {
+      if (which == GraphicsChoice::TextureFiltering && menuPainter_) menuPainter_->setTextureFiltering(on);   // the menus' 3D scenes too, from their next build
+      if (which == GraphicsChoice::TextureCompression && menuPainter_) menuPainter_->setTextureCompression(on, textureEncoder_.get());
+      return races_->useGraphicsChoice(which, on);
+    });   // the settings menu's texture filtering, ray tracing and lighting: the races loaded from now on
+    if (host_) host_->onExtraChaseCamera([this](bool on) {
+      if (flowTrack_) flowTrack_->refuse("the settings menu changed the extra chase camera at flow tick " + std::to_string(lead_ ? lead_->lead.ticks() : 0) + ": the races it loads are not those of the recording's start");
+      return races_->useExtraChaseCamera(on);
+    });   // the settings menu's change: the races loaded from now on
     const FlowParts parts{.logoData = flowRun_->screens.logo,
                           .titleWords = flowRun_->screens.title.words,
                           .libraryRandom = libraryRandom,
@@ -771,8 +883,10 @@ class LiveRun {
                           .races = &races,
                           .music = &races_->musicWord(),
                           .script = options_.script,
+                          .play = flowTrack_->played(),
+                          .record = flowTrack_->writer(),
                           .menuArrival = menuLoader_.get(),   // the menus' entry asks for them (fast boot C)
-                          .holdLateMenus = options_.playedByHand(),   // played by hand: late menus hold the entry; otherwise it waits for them, so the ticks never depend on the load
+                          .holdLateMenus = options_.holdsLateLoads(),  // played by hand: late menus hold the entry; otherwise it waits for them, so the ticks never depend on the load
                           .screenSound = screenSound_.get(),
                           .problems = &problems_};
     auto lead = FlowLead::make(parts);
@@ -783,6 +897,9 @@ class LiveRun {
 
   // A race alone ends at its source's ticks; a flow run has no end of its own (its races are the player's: one ends in a finish, another is left) and stops after `--ticks` race ticks, all its races together, or when the window is closed.
   std::uint64_t limit() { return options_.flow ? options_.maxTicks : std::min(races_->inPlace()->source().ticks(), options_.maxTicks); }
+
+  // A replayed flow ends at the last tick the recording has controls for, or at the last picture asked for if that is sooner.
+  std::optional<std::uint64_t> flowLimit() const { return flowTrack_->limit(options_.flowShots); }
 
   int play() {
     if (options_.settingsHold) holdScript_.emplace(hold_, *options_.settingsHold);   // the developer's hold: advanced from the host's pump, by the ticks as `--press` counts them (the flow's, else the loop's own race's)
@@ -804,7 +921,8 @@ class LiveRun {
                         .lead = lead_ ? &lead_->lead : nullptr,
                         .flowMusic = sound_.music,
                         .hold = &hold_,
-                        .overlay = overlayPictures_.get()};
+                        .overlay = overlayPictures_.get(),
+                        .flowLimit = flowLimit()};
     auto totals = runRaceLoop(loop);
     if (settingsOverlay_) settingsOverlay_->closeIfOpen();   // a window closed with the menu up: what the player changed is written all the same
     device_->flush();   // the GPU is done: the last frames' times are in
@@ -819,7 +937,9 @@ class LiveRun {
   // The end of a run: the races are closed (the controller stops vibrating) and recorded, what the run did is said, and the exit code is made. A failure of the loop, of the explicit recording or of the frame log is an error.
   int finish(const core::Outcome<LoopTotals>& totals, const std::string& logProblem) {
     const RacesEnd ended = races_->finish();
+    const std::string flowProblem = endFlowTrack();   // (written however the run ended: a file that says it cannot be played is an answer too)
     if (!totals.ok()) return reportError(totals.error);
+    if (!flowProblem.empty()) return reportError(flowProblem);
     if (const std::string problem = reportRecordings(ended.recorded, lead_ ? 0 : ended.ticks); !problem.empty()) return reportError(problem);
     if (sound_.music != nullptr) std::printf("%s\n", sound_.music->summary().c_str());
     if (lead_) {
@@ -845,8 +965,13 @@ class LiveRun {
   FfbSink* ffbSink() { return options_.playedByHand() ? &ffb_ : nullptr; }
 
   const RaceOptions& options_;
+  std::unique_ptr<FlowTrackSession> flowTrack_;   // `--record-flow` and `--play-flow` (flow_track_session.h): declared first so that a replay's scratch career goes last
+  bool vrrOff_ = false;   // --vrr or the ini's vrr on a system without tearing presents (the Mac): the display's own pacing (`vrrDegradesWithoutTearing`)
+  PacingRequest requestOf(bool tearingAvailable) const { PacingRequest r = pacingRequestOf(options_, tearingAvailable); r.variableRefresh = r.variableRefresh && !vrrOff_; return r; }
   DialogProblemSink problems_{options_.playedByHand()};   // a race given up for want of memory is told here (a dialog in a run someone plays), and the flow goes back to the menus
   RaceOptions sized_;   // the options with the picture's size and the threads the races take
+  // The run's store of compressed textures (null: none), before every load that uses it; a run played by hand has it even with compression off, since the settings menu can turn it on.
+  std::unique_ptr<render::DeviceTextureEncoder> textureEncoder_ = textureEncoderFor(options_.textureCompression || options_.playedByHand(), options_.adapter);
   RaceRecordings recordings_;
   PreciseClock clock_;
   std::unique_ptr<LaunchSplash> splash_;   // the launch window, from the start of `run` until the window is shown
@@ -857,6 +982,8 @@ class LiveRun {
   FfbRelay ffb_;   // ours: the wheel's torque, after the relay on which the stages before the host depend
   std::unique_ptr<rhi::Device> device_;
   std::unique_ptr<rhi::Swapchain> chain_;
+  // The output-sized parts the window's recorders share (the race's, the demos', the menus' scenes' and the cinematic's; memory audit 2026-12-10, D): one draws at a time. The pool holds no part itself.
+  std::shared_ptr<render::FrameTargetPool> targetPool_ = render::makeFrameTargetPool();
   std::optional<render::FrameRecorder> recorder_;
   std::unique_ptr<render::FrameRecorder> demoRecorder_;
   std::unique_ptr<MenuLoader> menuLoader_;   // the game's menus, from the worker: their data, career and parts; before the recorder that draws their pictures (which only reads the sheets the setup holds)
@@ -882,6 +1009,7 @@ class LiveRun {
   std::optional<HoldScript> holdScript_;   // `--settings-hold`
   std::optional<MenuScript> menuScript_;   // `--settings-menu-at`
   std::optional<RunRaces> races_;   // last: released first (see the comment of the class)
+  std::optional<RaceLoadHooks> raceHooks_;   // the player's races of `races_` with the menus' sets dropped at each wait and the screens' pictures at each race's start (after it: released before them)
 };
 
 int run(const RaceOptions& options) { return LiveRun(options).run(); }

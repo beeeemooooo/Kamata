@@ -53,12 +53,21 @@ struct PictureInputs {
 // material. Nothing may be drawn with it.
 Scene sceneOfNothing();
 
+// The output-sized parts (the scene targets, the temporal resolve and its history pictures, the grade, the depth of field, the HUD target and the composition) that the recorders given the same pool
+// share (memory audit 2026-12-10, D: the window's race, demo, menus' and cinematic recorders each held a set; one draws at a time). A part is shared by every recorder of the same size and resolve, and lives
+// while one of them holds it. A recorder whose part was last drawn by another drops its resolve history: its next picture is a cut. The split screen's views and the second picture keep parts of their own.
+// Submit thread (a recorder released on another thread only lets its part go). Made by `makeFrameTargetPool`.
+class FrameTargetPool;
+std::shared_ptr<FrameTargetPool> makeFrameTargetPool();
+
 class FrameRecorder {
  public:
   // Uploads the scene and the HUD's pictures (`hudSheets`: `HudArt::sheets`), builds the pipelines and makes the targets and passes for a `width` x `height` picture; `frameSlots`
   // frames may be in flight. Throws rhi::Error for a
-  // device failure. `device`, `scene` and `clock` must outlive the recorder.
-  FrameRecorder(rhi::Device& device, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t width, std::uint32_t height, const core::Clock& clock, AntiAliasing aaMode, unsigned frameSlots = 2);
+  // device failure. `device`, `scene` and `clock` must outlive the recorder. `targets` (none: a part of its own): the one-picture part is the pool's from the start (`shareTargets`), so a recorder
+  // made where its size's part is already held makes none.
+  FrameRecorder(rhi::Device& device, const Scene& scene, std::span<const assets::HudSheet> hudSheets, std::uint32_t width, std::uint32_t height, const core::Clock& clock, AntiAliasing aaMode, unsigned frameSlots = 2,
+                std::shared_ptr<FrameTargetPool> targets = nullptr);
   ~FrameRecorder();
   FrameRecorder(const FrameRecorder&) = delete;
   FrameRecorder& operator=(const FrameRecorder&) = delete;
@@ -73,6 +82,10 @@ class FrameRecorder {
   // drops the history, so that the next picture is a cut. The scene on the GPU and the pipelines stay. Does nothing for the size it has. Throws rhi::Error for a device failure, and the recorder is then as it was (the new part is made before the old is released).
   // The streams after it must be built for the new size.
   void resize(std::uint32_t width, std::uint32_t height);
+
+  // Takes the recorder's one-picture part from `pool` from now on (`FrameTargetPool`; now and at every resize): the pool's part of its size and resolve in place of its own (after the GPU has finished with
+  // its own when the recorder has submitted a list; then the history is dropped), or, when the pool has none, its own given to the pool. Makes nothing. Submit thread.
+  void shareTargets(std::shared_ptr<FrameTargetPool> pool);
 
   // Puts a scene made away from the frames (`StagedScene`, on any thread) in place of the one the recorder was made with (the attract's next demo has another course and cars): its copies are submitted and the
   // next frame draws it, with no wait for the GPU; the HUD's pass, the sized part, the slots and the clock are kept (the HUD's sheets too: a race whose HUD pictures differ also calls `useHudSheets`), and the
@@ -122,13 +135,13 @@ class FrameRecorder {
   // `uploadSlice`, `replaceScene` and `useHudSheets` throw std::logic_error. Fails, latched all the same, when the wait finds the device lost (nothing is left to wait for).
   core::Status noteGpuDone();
 
-  // Draws `stream` (built for this size) into `output` and gives `output` the usage `finalUse`. Returns the fence value the GPU reaches after the frame. Fails, with the history as it was,
+  // Draws `stream` (built for this size) into `output` and gives `output` the usage `finalUse`. Returns the fence value the GPU reaches after the frame (a part of a pool last drawn by another recorder drops the history first: `FrameTargetPool`). Fails, with the history as it was before the frame,
   // for a stream or an output the passes refuse; the list begun for it is submitted as far as it was recorded (the executor has already used the slot's buffers), so no list is left open.
   core::Outcome<std::uint64_t> record(const CommandStream& stream, rhi::Texture& output, std::uint32_t finalUse);
 
   // How many command lists a one-view picture's scene pass is recorded in at most (K10 deck pacing, `planSceneParts`): each part is submitted as soon as it is recorded, so the GPU starts on the first draws while the CPU records
   // the rest; the picture is the same whatever the number (the same draws in the same order). A picture with few draws takes fewer parts, down to one list (today's path), and 0 or 1 asks for the one list always. Default
-  // Not for the split screen's views (one list). **A recorder is made with one list**: only the host's windowed run asks for more (`kDefaultSceneParts` unless `--scene-parts` says) for the race's, the menus', (K10 cinematic parts) the cinematic's and (K10 demo race) the demos' recorder; the
+  // Not for the split screen's views (one list). **A recorder is made with one list**: only the host's windowed run asks for more (`kDefaultSceneParts` on Direct3D 12, one list on Metal, unless `--scene-parts` says: `host::live::defaultSceneParts`) for the race's, the menus', (K10 cinematic parts) the cinematic's and (K10 demo race) the demos' recorder; the
   // tools' and the deterministic run's draw in one list unless asked. A picture with a pre-grade layer (the cinematic's) draws that layer in a list of its own first, whatever the number (`RecordTimes::firstFence` is that list's). `minWeight` is the least weight of a part (`kMinWeightPerPart`; a test makes it small to cut a small stream). Submit thread; takes effect from the next picture.
   void setSceneParts(unsigned parts, std::uint32_t minWeight = kMinWeightPerPart);
 

@@ -89,7 +89,8 @@ int runCharacterSkinCheck(std::span<const std::string_view> args) {
       rhi::DeviceOptions options;
       options.adapter = adapter;
       options.debug = debug;
-      const auto device = rhi::Device::create(rhi::Backend::D3D12, options);
+      options.passTimings = true;   // the timings below are read from the scopes
+      const auto device = rhi::Device::create(rhi::builtBackend(), options);
       render::CharacterSkinData data = *source.data;   // the pass takes its data: each adapter gets a copy
       render::CharacterSkinPass pass(*device, std::move(data), 1);
       host::live::CharacterSkinComparison comparison;

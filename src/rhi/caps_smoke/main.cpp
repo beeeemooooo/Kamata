@@ -94,7 +94,7 @@ int runOn(size_t adapter, const Options &opt)
     std::unique_ptr<Device> dev;
     try
     {
-        dev = Device::create(Backend::D3D12, dopt);
+        dev = Device::create(builtBackend(), dopt);
     }
     catch (const Error &e)
     {

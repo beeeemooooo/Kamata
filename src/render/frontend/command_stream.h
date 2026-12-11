@@ -72,6 +72,23 @@ enum class PassShading : std::uint8_t { World, Sky, Car, Reflection, Shadow, Hal
 // The two shadings that draw with the scene's depth sampled instead of attached (the executor ends the scene's pass before them and begins it again after): a halo and a glare test their own depth against it in the shader.
 constexpr bool readsDepthAsTexture(PassShading shading) { return shading == PassShading::Halo || shading == PassShading::Glare; }
 
+// The shadings whose pixel shader is the world's (no car light, no environment map, no shadow): what the scene shader's world-mode build draws.
+constexpr bool worldShading(PassShading shading) {
+  return shading == PassShading::World || shading == PassShading::Sky || shading == PassShading::Sweep || shading == PassShading::Character || shading == PassShading::MenuFloor;
+}
+
+// `worldShading` is true for exactly the shadings whose scene-shader mode is not the car's, the environment map's, the shadow's, the halo's or the glare's (checked over every enumerator, the last being `MenuFloor`: a new
+// shading must be placed in one of the two groups here, or this fails).
+constexpr bool worldShadingMatchesModes() {
+  for (int i = 0; i <= static_cast<int>(PassShading::MenuFloor); ++i) {
+    const auto s = static_cast<PassShading>(i);
+    const bool other = s == PassShading::Car || s == PassShading::Reflection || s == PassShading::Shadow || s == PassShading::Halo || s == PassShading::Glare;
+    if (worldShading(s) == other) return false;
+  }
+  return static_cast<int>(PassShading::MenuFloor) == 9;
+}
+static_assert(worldShadingMatchesModes());
+
 struct PassInfo {
   const char* name;                // for the tools and the tests that list the passes
   PassShading shading;

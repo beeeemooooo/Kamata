@@ -199,7 +199,7 @@ int runMenuTraceDraw(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     std::vector<assets::RgbaSheet> sheets = art.value.sheets;
     for (assets::RgbaSheet& sheet : extraSheets) sheets.push_back(std::move(sheet));   // the oval picture, under the id the lattice's triangles name, then the mode picture
     render::MenuRecorder recorder(*gpu, sheets, 1);

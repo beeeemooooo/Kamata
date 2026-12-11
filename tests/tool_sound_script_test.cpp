@@ -27,7 +27,7 @@ void readsAScript() {
       "tick 4 change voice=3 note=0x3c40 centre=0x3c00 left=7\n"
       "tick 5 release voice=3\n"
       "tick 6 stop voice=3\n"
-      "tick 6 reverb preset=2 left=1 right=2\n");
+      "tick 6 reverb mode=2 left=1 right=2\n");
   CHECK(script.ok());
   if (!script.ok()) return;
   CHECK(script.value.ticks == 10 && script.value.banks.size() == 1 && script.value.banks.count(909) == 1);
@@ -71,7 +71,8 @@ void refusesWhatItDoesNotUnderstand() {
 
 void readsTheReverbAndStreamCommands() {
   const auto script = parseSoundScript(
-      "tick 0 reverb preset=3 left=0x1000 right=0x800 half=1\n"
+      "tick 0 reverb mode=3 left=0x1000 right=0x800 half=1\n"
+      "tick 7 reverb left=0x7fff right=-0x8000\n"
       "tick 0 voicereverb voice=4 on=1\n"
       "tick 1 stream slot=2 entry=5 channels=4 pair=1 pitch=0x1000 left=100 right=-100 reverb=1\n"
       "tick 2 stream slot=0 entry=9\n"
@@ -81,6 +82,7 @@ void readsTheReverbAndStreamCommands() {
   if (!script.ok()) return;
   const auto& zero = script.value.commandsByTick.at(0);
   CHECK((std::get<audio::SetReverb>(zero[0]) == audio::SetReverb{3, 0x1000, 0x800, 1}));
+  CHECK((std::get<audio::SetReverb>(script.value.commandsByTick.at(7)[0]) == audio::SetReverb{std::nullopt, 0x7FFF, -0x8000, 0}));   // depths only: no mode, the full range of a depth
   CHECK((std::get<audio::SetVoiceReverb>(zero[1]) == audio::SetVoiceReverb{4, true}));
   CHECK((std::get<audio::StartStream>(script.value.commandsByTick.at(1)[0]) == audio::StartStream{2, 5, 4, 1, audio::PitchRatio{0x1000}, 100, -100, true}));
   // A stream with only its slot and entry takes the game's pitch, full levels and two channels.

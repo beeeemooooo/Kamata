@@ -5,13 +5,18 @@
 #include <vector>
 
 #include "core/memory_failure.h"
+#ifdef _WIN32
 #include "host/live/dll_search.h"
 #include "host/live/dlss_launch.h"
+#endif
 #include "host/live/failure_report.h"
 #include "host/race_command.h"
 #include "rhi/error.h"
 
 namespace kamata::host::live {
+
+bool vrrDegradesWithoutTearing() { return vrrDegradesWithoutTearing(rhi::builtBackend()); }   // Windows keeps its refusal
+bool vendorUpscalersBuilt() { return rhi::builtBackend() == rhi::Backend::D3D12; }
 
 core::Outcome<std::unique_ptr<rhi::Device>> makeDevice(const RaceOptions& options) {
   using Result = core::Outcome<std::unique_ptr<rhi::Device>>;
@@ -21,13 +26,19 @@ core::Outcome<std::unique_ptr<rhi::Device>> makeDevice(const RaceOptions& option
   deviceOptions.gpuValidation = options.gpuValidation;
   deviceOptions.gpuCrashReport = options.gpuCrashReport;
   deviceOptions.debugCollect = options.debugReport;
+  deviceOptions.passTimings = !options.frameLog.empty();   // the passes' GPU times are the frame log's columns: the other runs read each list's end only (Metal; Direct3D 12 times scopes whatever this says)
+  deviceOptions.anisotropy = 16;   // the anisotropic samplers' limit (the world's texture filtering, `Material::aniso`); nothing else reads those samplers, so it changes no picture with the option off
+  deviceOptions.carSplit = options.devCarSplit;
   deviceOptions.shaderStencilRef = options.devStencilRef == StencilRefChoice::Off ? rhi::ShaderStencilRef::Off : options.devStencilRef == StencilRefChoice::On ? rhi::ShaderStencilRef::On : rhi::ShaderStencilRef::Auto;
+#ifdef _WIN32   // DLSS is NVIDIA's and Windows': the Mac has no vendor files, and DLAA there is the own TAA (the device has no upscaler to make)
   std::string dlssNote;
   deviceOptions.vendorFilesDirectory = dlssDirectoryFor(options, dlssNote);   // empty unless the run's anti-aliasing is DLAA and the files are there
   allowDllFolder(deviceOptions.vendorFilesDirectory);   // Streamline's own files load each other by name from there
   if (!dlssNote.empty()) std::printf("%s\n", dlssNote.c_str());
+#endif
   try {
-    return Result::success(rhi::Device::create(rhi::Backend::D3D12, deviceOptions));
+    std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::builtBackend(), deviceOptions);
+    return Result::success(std::move(device));
   } catch (const rhi::Error& e) {
     return Result::failure(std::string("no graphics device: ") + e.what());
   }

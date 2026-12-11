@@ -149,9 +149,10 @@ int runOn(std::size_t adapter) {
   DeviceOptions options;
   options.adapter = std::to_string(adapter);
   options.debug = true;
+  options.passTimings = true;
   std::unique_ptr<Device> device;
   try {
-    device = Device::create(Backend::D3D12, options);
+    device = Device::create(builtBackend(), options);   // Metal times its scopes since K13 slice 12 (rhi/metal/metal_scopes.mm)
   } catch (const Error &e) {
     const bool unsupported = e.code == kUnsupportedAdapter;
     std::printf("  %s: %s\n", unsupported ? "SKIP" : "ERROR", e.what());

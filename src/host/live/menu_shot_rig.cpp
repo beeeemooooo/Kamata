@@ -30,6 +30,9 @@ core::Outcome<std::unique_ptr<MenuShotRig>> MenuShotRig::make(const RaceOptions&
   auto painter = MenuScenePainter::make(*rig->device, data, *rig->recorder, rig->clock, options.threads, carriedAntiAliasing(options), waitForSets, warm ? options.width : 0, warm ? options.height : 0);
   if (!painter.ok()) return Result::failure(painter.error);
   rig->painter = std::move(painter.value);
+  rig->painter->setTextureFiltering(options.textureFiltering);   // (off unless --texture-filtering on: the pins and shots are of the game's look)
+  rig->textureEncoder = textureEncoderFor(options.textureCompression, options.adapter);
+  rig->painter->setTextureCompression(options.textureCompression, rig->textureEncoder.get());   // (off unless --texture-compression on, the same way)
   if (options.sceneParts) rig->painter->setSceneParts(*options.sceneParts, options.sceneMinWeight);   // (a shot is one list unless asked: the check that parts draw the same menus)
   return Result::success(std::move(rig));
 }

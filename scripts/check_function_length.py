@@ -22,7 +22,7 @@ LIMIT = 100   # lines. The longest function a reader can hold in one screen of t
               # and every function over it today is in the allow-list, to be split at the K8 gate.
 ALLOWLIST = 'scripts/function_length_allowlist.tsv'
 SCANNED = ('src', 'tools')
-EXTENSIONS = ('.cpp', '.h', '.hpp', '.inl')
+EXTENSIONS = ('.cpp', '.h', '.hpp', '.inl', '.mm')
 
 
 def blank(text):

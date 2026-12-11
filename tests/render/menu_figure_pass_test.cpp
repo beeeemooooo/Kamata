@@ -207,7 +207,7 @@ int runOn(std::size_t adapter) {
   options.debug = true;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     const bool unsupported = e.code == rhi::kUnsupportedAdapter;
     std::printf("  %s: %s\n", unsupported ? "SKIP" : "ERROR", e.what());

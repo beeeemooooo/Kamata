@@ -9,14 +9,45 @@ namespace kamata::host {
 
 namespace fs = std::filesystem;
 
+namespace {
+
+#ifdef _WIN32
+constexpr const char* kExeName = "kamata.exe";
+#else
+constexpr const char* kExeName = "kamata";
+#endif
+
+// Makes the fallback; the reason it cannot be made, else empty.
+std::string makeFallback(const fs::path& fallback) {
+  if (fallback.empty()) return "the system gives no such folder";
+  std::error_code ec;
+  fs::create_directories(fallback, ec);
+  return ec ? ec.message() : std::string();
+}
+
+}  // namespace
+
 DataRoot chooseDataRoot(const fs::path& exeFolder, const fs::path& fallback, const std::function<bool(const fs::path&)>& writable) {
   const bool canWrite = !exeFolder.empty() && (writable ? writable(exeFolder) : folderWritable(exeFolder));
   if (canWrite) return {exeFolder, true, {}};
-  DataRoot root{fallback, false, "the folder of kamata.exe (" + utf8Of(exeFolder) + ") cannot be written: the player's files are in " + utf8Of(fallback)};
-  std::error_code ec;
-  fs::create_directories(fallback, ec);
-  if (ec || fallback.empty()) root.note += ", which cannot be made either (" + (fallback.empty() ? std::string("the system gives no such folder") : ec.message()) + "): nothing will be kept";
+  DataRoot root{fallback, false, "the folder of " + std::string(kExeName) + " (" + utf8Of(exeFolder) + ") cannot be written: the player's files are in " + utf8Of(fallback)};
+  if (const std::string why = makeFallback(fallback); !why.empty()) root.note += ", which cannot be made either (" + why + "): nothing will be kept";
   return root;
+}
+
+DataRoot bundledDataRoot(const fs::path& fallback) {
+  DataRoot root{fallback, false, {}};
+  if (const std::string why = makeFallback(fallback); !why.empty()) root.note = "the player's files go in " + utf8Of(fallback) + ", which cannot be made (" + why + "): nothing will be kept";
+  return root;
+}
+
+bool insideAppBundle(const fs::path& folder) {
+  // The names are matched as written, case and all: `Kamata.APP/Contents` or `Kamata.app/contents` is not a bundle (the packager writes `Kamata.app/Contents`; a hand-renamed bundle on a
+  // case-insensitive volume takes the portable root). Any folder below `Contents` counts, so a build tree made inside a bundle (`foo.app/Contents/build/src/host`) is treated as bundled too.
+  for (fs::path at = folder; at.has_relative_path(); at = at.parent_path()) {   // each step is shorter, down to the root
+    if (at.filename() == "Contents" && at.parent_path().extension() == ".app") return true;
+  }
+  return false;
 }
 
 std::string adoptOldFile(const DataRoot& root, const fs::path& oldFolder, const fs::path& fileName) {

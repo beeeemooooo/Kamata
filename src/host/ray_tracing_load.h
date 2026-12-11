@@ -12,23 +12,29 @@
 
 namespace kamata::host {
 
-inline core::Outcome<render::RtOptions> chooseRayTracingFor(FrameBuilder& frames, bool deviceHasRayQuery, bool refuseDowngrade) {
+// Its last step compresses the scene's textures (`FrameBuilder::compressTextures`, when the settings ask): the decision has made the mip levels and read the texels the RT lighting averages.
+inline core::Outcome<render::RtOptions> decideSceneLoadFor(FrameBuilder& frames, bool deviceHasRayQuery, bool refuseDowngrade, const TextureCompressionLoad& compression) {
   const char* downgrade = nullptr;
-  const render::RtOptions options = frames.chooseRayTracing(deviceHasRayQuery, &downgrade);
+  const render::RtOptions options = frames.decideSceneLoad(deviceHasRayQuery, &downgrade);
   if (downgrade != nullptr && refuseDowngrade) return core::Outcome<render::RtOptions>::failure(std::string(downgrade) + ": --ray-shadows, --ray-reflections and --rt-lighting are not dropped in a run that must be reproducible");
   if (downgrade != nullptr) std::printf("%s\n", downgrade);
+  frames.compressTextures(compression);
   return core::Outcome<render::RtOptions>::success(options);
 }
 
-// With ray-traced reflections on, the scene's pictures on the GPU hold the mip levels the decision made (K9 RT3): the recorder uploads the scene when it is made, so the decision must come first. Said on the output (a test reads
-// the line) and a contract violation when the GPU holds fewer levels than the builder's scene. Call after the recorder is made and before `releaseTexels` (the levels stay after it).
-inline void checkReflectionMipsUploaded(const render::FrameRecorder& recorder, const FrameBuilder& frames, const render::RtOptions& options) {
-  if (!options.enabled || !options.reflections) return;
+// With ray-traced reflections or texture filtering on, the scene's pictures on the GPU hold the mip levels the decision made (K9 RT3): the recorder uploads the scene when it is made, so the decision must come first. Said on the
+// output (a test reads the line) and a contract violation when the GPU holds fewer levels than the builder's scene. Call after the recorder is made and before `releaseTexels` (the levels stay after it).
+inline void checkSceneMipsUploaded(const render::FrameRecorder& recorder, const FrameBuilder& frames, const render::RtOptions& options) {
+  const bool reflections = options.enabled && options.reflections;
+  const bool filtering = frames.textureFilteringStats().has_value();
+  if (!reflections && !filtering) return;
   std::uint64_t expected = 0;
   for (const render::SceneTexture& texture : frames.scene().textures) expected += texture.levels.size();
   const std::uint64_t held = recorder.sceneTextureLevels();
-  std::printf("ray-traced reflections: the scene's pictures hold %llu mip levels on the GPU, %llu in the scene\n", static_cast<unsigned long long>(held), static_cast<unsigned long long>(expected));
-  if (held != expected) core::contractViolation("the scene was uploaded before its ray-traced reflections' mip levels were made");
+  for (const char* cause : {reflections ? "ray-traced reflections" : "", filtering ? "texture filtering" : ""}) {   // (one line for each cause that asked for the levels: a test reads them)
+    if (*cause != 0) std::printf("%s: the scene's pictures hold %llu mip levels on the GPU, %llu in the scene\n", cause, static_cast<unsigned long long>(held), static_cast<unsigned long long>(expected));
+  }
+  if (held != expected) core::contractViolation("the scene was uploaded before its mip levels (ray-traced reflections, texture filtering) were made");
 }
 
 }  // namespace kamata::host

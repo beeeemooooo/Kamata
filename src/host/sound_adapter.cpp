@@ -1,11 +1,13 @@
 #include "host/sound_adapter.h"
 
 #include <array>
+#include <optional>
 #include <type_traits>
 #include <variant>
 #include <vector>
 
 #include "host/sound_streams.h"
+#include "sim/sound_master.h"
 #include "sim/sound_voice.h"
 
 namespace kamata::host {
@@ -27,7 +29,6 @@ struct VoiceMemory {
 };
 
 struct ReverbMemory {
-  std::uint32_t preset = 0;
   std::int16_t depthLeft = 0, depthRight = 0;
 };
 
@@ -146,9 +147,10 @@ class Translator {
       ++state_.counts.badHalf;
       return;
     }
-    ReverbMemory& memory = state_.reverbs[static_cast<std::size_t>(mode.half)];
-    memory.preset = static_cast<std::uint32_t>(mode.mode);   // the game's preset number; the delay and the feedback are the console's reverb's, not ours (audio-host.md 1.5)
-    pushReverb(memory, mode.half);
+    // The driver's mode number: the game passes it with the clear bit (0x100) set, which the mixer's mode set always does; a negative mode is none (0x295C58's -1: depths only). The event's
+    // delay and feedback are not used: the mode's table has the driver's own (audio-host.md 1.5).
+    const std::optional<std::uint32_t> number = mode.mode < 0 ? std::nullopt : std::optional<std::uint32_t>(static_cast<std::uint32_t>(mode.mode) & ~sim::kReverbModeBits);   // any other stray bit makes an unknown mode, counted
+    pushReverb(state_.reverbs[static_cast<std::size_t>(mode.half)], number, mode.half);
   }
 
   void apply(const sim::ReverbDepth& depth) {
@@ -159,7 +161,7 @@ class Translator {
     ReverbMemory& memory = state_.reverbs[static_cast<std::size_t>(depth.half)];
     memory.depthLeft = depth.left;
     memory.depthRight = depth.right;
-    pushReverb(memory, depth.half);
+    pushReverb(memory, std::nullopt, depth.half);   // depths only: the half keeps its mode and its tail
   }
 
   void apply(const sim::MasterVolume& master) {
@@ -174,11 +176,11 @@ class Translator {
   void apply(const sim::StreamStop& stop) { state_.streams.apply(stop, out_); }
   void apply(const sim::StreamDiscStart& start) { state_.streams.apply(start, out_); }
   void apply(const sim::StreamDiscRun& run) { state_.streams.apply(run, out_); }
-  void apply(const sim::StreamDiscPair& pair) { state_.streams.apply(pair); }
+  void apply(const sim::StreamDiscPair& pair) { state_.streams.apply(pair, out_); }
   void apply(const sim::StreamDiscStop& stop) { state_.streams.apply(stop, out_); }
 
-  void pushReverb(const ReverbMemory& memory, std::int32_t half) {
-    out_.push_back(audio::SetReverb{memory.preset, memory.depthLeft, memory.depthRight, static_cast<std::uint32_t>(half)});
+  void pushReverb(const ReverbMemory& memory, std::optional<std::uint32_t> mode, std::int32_t half) {
+    out_.push_back(audio::SetReverb{mode, memory.depthLeft, memory.depthRight, static_cast<std::uint32_t>(half)});
   }
 
   State& state_;
@@ -258,7 +260,6 @@ SoundAdapterCounts SoundAdapter::counts() const {
   SoundAdapterCounts all = impl_->state.counts;
   const StreamCounts& streams = impl_->state.streams.counts();
   all.memoryClips = streams.memoryClips;
-  all.pairWhilePlaying = streams.pairWhilePlaying;
   all.badStream = streams.badStream;
   all += impl_->carried;
   return all;

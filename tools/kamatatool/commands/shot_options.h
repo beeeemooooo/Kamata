@@ -1,6 +1,7 @@
 #pragma once
 // What the commands that draw one field of a screen on the GPU and write it as a PNG share (logo-draw, title-draw): their options, the output they draw into and the writing of the picture.
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,11 @@ enum class SceneOptionRead { NotOne, Taken, Refused };
 SceneOptionRead readSceneOption(std::span<const std::string_view> args, std::size_t& i, SceneChoice& choice);
 inline constexpr const char* kSceneOptionsUsage =
     "  --scene-parts N records the scene pass in at most N command lists (the window's default is 3; here one list unless asked), --scene-part-weight N is the least weight of a part; the picture is the same\n";
+
+// Reads `args[i]` when it is `--dev-car-split` with `on` or `off` (then `i` is left on the value), the window's developer's switch (`rhi::DeviceOptions::carSplit`): Taken, or Refused for a missing or other value;
+// NotOne for any other argument. Not given, the backend's default.
+SceneOptionRead readCarSplit(std::span<const std::string_view> args, std::size_t& i, std::optional<bool>& carSplit);
+inline constexpr const char* kCarSplitUsage = "  --dev-car-split on|off: the car bodies' solid runs drawn split by triangle (by default on for Metal, off for Direct3D 12)\n";
 
 // The RGBA8 texture of the options' size a shot is drawn into.
 rhi::TextureDesc shotOutputDesc(const ShotOptions& options, const char* name);

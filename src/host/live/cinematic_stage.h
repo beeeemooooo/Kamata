@@ -79,8 +79,9 @@ struct CinematicLive {
 };
 
 // Makes the plan (0.01 s, from the disc at `disc`), the pictures of a `width` x `height` window over `sheets` (any HUD art: the first scene brings its own) and the stage, and starts the first city's load on `threads`
-// threads, to be polled by the logo (`LogoFlowScreen`) and put in place at its end. Fails, saying why, when the plan cannot be made. `device`, `sheets` and `clock` must outlive the result.
+// threads, to be polled by the logo (`LogoFlowScreen`) and put in place at its end. Fails, saying why, when the plan cannot be made. `device`, `sheets`, `clock` and `textureEncoder` (the run's encoder of the city's
+// textures, for `settings.textureCompression`) must outlive the result.
 core::Outcome<CinematicLive> startCinematic(rhi::Device& device, const std::string& disc, std::span<const assets::HudSheet> sheets, const render::Settings& settings, unsigned threads, std::uint32_t width, std::uint32_t height,
-                                            const core::Clock& clock, bool holdLateLoad, CharacterSkinPolicy characterSkinPolicy, render::AntiAliasing antiAliasing);
+                                            const core::Clock& clock, bool holdLateLoad, CharacterSkinPolicy characterSkinPolicy, render::AntiAliasing antiAliasing, render::TextureEncoder* textureEncoder);
 
 }  // namespace kamata::host::live

@@ -12,6 +12,7 @@
 #include "host/kamata_version.h"
 #include "host/launch_policy.h"
 #include "host/live/console.h"
+#include "host/live/device_support.h"
 #include "host/live/dll_search.h"
 #include "host/live/deterministic_run.h"
 #include "host/live/failure_report.h"
@@ -23,6 +24,7 @@
 #include "host/live/update_launch.h"
 #include "host/live/user_data.h"
 #include "host/options.h"
+#include "host/path_text.h"
 #include "host/prepared_race.h"
 #include "host/race_command.h"
 #include "host/settings_file.h"
@@ -34,8 +36,8 @@ struct RunEnd {
   int code = 0;
   bool playerTold = false;   // the player saw why the run ends in a dialog already: no second box with the log
   bool showDialogs = false;  // the run is played by hand: a failure the program can name (a lost device, the memory run out) is told in a dialog, with an offer to start again where that helps
-  std::optional<kamata::host::live::FailureReport> failure;   // what a run that ended in a failure left in its slot
-  std::vector<std::string> arguments;   // the command line without the program's name and a dropped CHD: what a restart is given
+  std::optional<kamata::host::live::FailureReport> failure = std::nullopt;   // what a run that ended in a failure left in its slot
+  std::vector<std::string> arguments = {};   // the command line without the program's name and a dropped CHD: what a restart is given
 };
 
 // --version and --help (alone as the first argument): the banner main() already printed is the answer to --version, --help adds the usage text. The run then ends with 0.
@@ -76,7 +78,7 @@ RunEnd run(int argc, char** argv, kamata::host::live::LaunchFiles& files) {
   }
   live::UpdateCheck updateCheck;   // asks GitHub for the latest release on its own thread while the disc is set up; answered just before the run starts (host/live/update_launch.h)
   updateCheck.start(run, policy, files.settings);
-  applyPlayerSettings(run, files.settings, line.value.given);   // kamata.ini where the command line said nothing, in a run played by hand (host/apply_settings.h)
+  applyPlayerSettings(run, files.settings, line.value.given, live::vendorUpscalersBuilt());   // kamata.ini where the command line said nothing, in a run played by hand (host/apply_settings.h)
   run.ffbLogPath = live::ffbLogFilePath(files.root, run.playedByHand() && files.settings.ffbLog);   // the force feedback's diagnostic log ([ffb] log, KAMATA_FFB_LOG)
   if (const auto disc = live::setUpRunDisc(files, run, policy, droppedChd); !disc.ok()) {
     std::fprintf(stderr, "kamata: %s\n", disc.error.c_str());
@@ -111,7 +113,7 @@ int main(int argc, char** argv) {
   const ConsoleKind console = openConsole([&files] { return logFilePath(files.root, files.settings.logFile); }, log);
   std::printf("Kamata %s\n", KAMATA_VERSION_STRING);   // the log's first line (and what --version answers)
   const std::string logPath = log.empty() ? logFilePath(files.root, files.settings.logFile) : log;   // a terminal's run has no log: the dump and the dialog name the log's place all the same
-  if (!logFileNamedByLauncher()) reportCrashes(console, logPath);
+  if (!logFileNamedByLauncher()) reportCrashes(console, logPath, true, kamata::host::narrowPathOf(files.root.folder).value_or(std::string()));   // never a throw before the crash report is set up (user_data.cpp)
   RunEnd end = run(argc, argv, files);
   bool restart = false;
   if (end.code != 0) {   // a failure the program can name (the device lost, the memory out) is told in its own dialog; the log's tail is the box for the rest

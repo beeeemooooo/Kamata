@@ -132,14 +132,15 @@ core::Status CinematicStage::finish() {
 }
 
 core::Outcome<CinematicLive> startCinematic(rhi::Device& device, const std::string& disc, std::span<const assets::HudSheet> sheets, const render::Settings& settings, unsigned threads, std::uint32_t width, std::uint32_t height,
-                                            const core::Clock& clock, bool holdLateLoad, CharacterSkinPolicy characterSkinPolicy, render::AntiAliasing antiAliasing) {
+                                            const core::Clock& clock, bool holdLateLoad, CharacterSkinPolicy characterSkinPolicy, render::AntiAliasing antiAliasing, render::TextureEncoder* textureEncoder) {
   using Result = core::Outcome<CinematicLive>;
   auto plan = loadCinematicPlan(disc);
   if (!plan.ok()) return Result::failure(plan.error);
   CinematicLive live;
   live.plan = std::move(plan.value);
   live.pictures = std::make_unique<CinematicPictures>(device, sheets, width, height, clock, CinematicFraming::FillOutput, characterSkinPolicy, antiAliasing);   // the band fills a wide window (playtest 1.2)
-  CinematicStage::Loader loader = [disc, settings, threads]() { return loadCinematicScene(disc, settings, threads); };
+  const TextureCompressionLoad compression{device.supports(rhi::Format::BC7, rhi::FormatSample), textureEncoder};
+  CinematicStage::Loader loader = [disc, settings, threads, compression]() { return loadCinematicScene(disc, settings, threads, compression); };
   live.stage = std::make_unique<CinematicStage>(device, *live.pictures, nullptr, std::move(loader), holdLateLoad);
   live.stage->load();
   return Result::success(std::move(live));

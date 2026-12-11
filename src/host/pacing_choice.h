@@ -39,6 +39,9 @@ struct PacingRequest {
   // The program runs under Wine or Proton (`host::live::runningUnderWine`). Its compositor timing is then a synthetic grid with no relation to the real flips, and (measured at a frame latency of 1; the Wine default is now 2, host/frame_latency_choice.h, with the same pacing)
   // the display-timed path misses flips once the CPU and the GPU time of a picture sum to nearly a period (docs/status/k10/deck-pacing.md 3): a display whose rate is not a multiple of 60 is paced on the program's own clock.
   bool underWine = false;
+  // The rate ladder's way up is a probe (`render::RatePolicy::probing`): the Mac (Metal), whose GPU clock governor lowers the clock at the lower level so the costs measured there never predict the level
+  // above (render-present.md 5g, "the Mac's policy"). False: Windows' rule, unchanged. Set from the backend that was built (`live::ladderProbesFor`).
+  bool probeLadder = false;
 };
 
 // The tearing rule, in one place: whether the swap chain must be made with the tearing flag for this request (a variable-refresh panel, fast-forward, uncapped), and what is refused when the system
@@ -54,7 +57,18 @@ constexpr std::int64_t kVrrCapPercent = 97;
 struct CompositorTiming {
   bool valid = false;
   core::Nanoseconds period = 0;
+  // The refresh of the window's display mode as the system lists it (SDL's current mode, exact), 0 when unknown. The compositor's period can drift from it (DWM's in full screen, an independent flip); on Windows proper
+  // the mode is then what the pictures show (`choosePacingFor`, render-present.md 5b).
+  core::Nanoseconds modePeriod = 0;
 };
+
+// (How far the compositor's period may be from the mode's before the mode wins, and how far a rejected window's measure may be from it for the presenter to take the mode's pacing, is one tolerance:
+// `render::RefreshFallback::kExpectedRatePercent`. The owner's case, 2026-12-09, was 0.03 % between the mode and the pictures, and 19 % between the mode and a drifted DWM report.)
+
+// The pacing for a display mode's own refresh: the program's own clock at exactly `modePeriod` (`render::choosePacing` on it, as `--rate N` makes it; Fixed pictures to a tick for a multiple of 60, Accumulated
+// otherwise), presented as `Presentation::OwnClock`, always with catch-up: this path has no refresh check and no rate ladder, so a GPU that cannot hold the mode must not slow the game, and the ticks of the pictures
+// it misses are still stepped (60 a second, as the ladder's lower levels and the 60 fallback do). Fails for a period the pacer cannot pace (below 60 Hz, or 0).
+core::Outcome<PacingChoice> pacingForMode(core::Nanoseconds modePeriod);
 
 // How a pacing's pictures meet the 60 ticks a second, for the run's report: "N pictures to a tick" (Fixed), or "0 or 1 tick a picture, each picture interpolated" (Accumulated; uncapped says so). The line
 // that read "1 pictures to a tick" for a 90 Hz display was `framesPerTick`'s default, which Accumulated pacing does not use.

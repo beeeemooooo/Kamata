@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -24,21 +25,29 @@ bool hasCamera(const view::ViewFacts& facts) { return view::isPosed(facts.camera
 
 core::Outcome<std::unique_ptr<FrameBuilder>> FrameBuilder::make(const assets::RenderAssets& assets, assets::HudArt hudArt, const render::Settings& settings, render::MipRule rule, bool menuFloor, const assets::CinematicCharacter* character) {
   using Result = core::Outcome<std::unique_ptr<FrameBuilder>>;
-  auto prepared = render::prepareSceneAndCrops(assets, rule, menuFloor, character);
+  auto prepared = render::prepareSceneAndCrops(assets, rule, menuFloor, character, render::CropOptions{settings.textureFiltering});   // (texture filtering keeps the repeating axes whole: texture_crop_stats.h)
   if (!prepared.ok()) return Result::failure("the scene: " + prepared.error);
   return Result::success(std::unique_ptr<FrameBuilder>(new FrameBuilder(std::move(prepared.value.scene), prepared.value.crops, std::move(hudArt), settings)));
 }
 
 void FrameBuilder::releaseTexels() {
   for (render::SceneTexture& texture : scene_.textures) {
-    for (render::SceneTextureLevel& level : texture.levels) std::vector<std::uint32_t>().swap(level.texels);   // (`clear` would keep the capacity)
+    for (render::SceneTextureLevel& level : texture.levels) {   // (`clear` would keep the capacity)
+      std::vector<std::uint32_t>().swap(level.texels);
+      std::vector<std::uint8_t>().swap(level.blocks);
+      std::vector<std::uint8_t>().swap(level.alpha);
+    }
   }
 }
 
 FrameBuilder::Texels FrameBuilder::takeTexels() {
   Texels taken;
   for (render::SceneTexture& texture : scene_.textures) {
-    for (render::SceneTextureLevel& level : texture.levels) taken.push_back(std::move(level.texels));   // (a moved-from vector is empty: the level keeps its size)
+    for (render::SceneTextureLevel& level : texture.levels) {   // (a moved-from vector is empty: the level keeps its size)
+      taken.texels.push_back(std::move(level.texels));
+      taken.bytes.push_back(std::move(level.blocks));
+      taken.bytes.push_back(std::move(level.alpha));
+    }
   }
   return taken;
 }
@@ -163,14 +172,41 @@ core::Outcome<const render::CommandStream*> FrameBuilder::build(const view::View
   return Result::success(&stream_);
 }
 
-render::RtOptions FrameBuilder::chooseRayTracing(bool deviceHasRayQuery, const char** downgrade) {
+void FrameBuilder::prepareTextureFiltering() {
+  if (!settings_.textureFiltering) return;   // the player's texture filtering: the mip levels and the materials' flags, before the scene is uploaded (they need no ray queries and no course)
+  const auto start = std::chrono::steady_clock::now();
+  filtering_ = render::prepareTextureFiltering(scene_);
+  mipBytes_ = filtering_->mipBytes;
+  std::printf("texture filtering: %zu of %zu textured materials read anisotropically at 16x (%zu point-filtered by the game, %zu mipmapped by the game, %zu alpha-tested; %zu left out for region wraps); %.1f MiB of mip levels added to the scene's pictures in %.0f ms\n",
+              filtering_->anisotropic, filtering_->textured, filtering_->pointFiltered, filtering_->mipmapped, filtering_->alphaTested, filtering_->regionWraps, static_cast<double>(mipBytes_) / 1048576.0,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+void FrameBuilder::compressTextures(const TextureCompressionLoad& load) {
+  if (!settings_.textureCompression) return;
+  if (!load.deviceSamplesBc7) {
+    std::printf("texture compression: the device cannot sample BC7 textures; the scene's pictures stay uncompressed\n");
+    return;
+  }
+  const auto start = std::chrono::steady_clock::now();
+  const unsigned workers = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));   // (as texture filtering's mip levels: the loader's other work goes on beside it)
+  compression_ = render::compressSceneTextures(scene_, render::TextureCodecOptions{}, workers, load.encoder);
+  const render::SceneCompressionStats& s = *compression_;
+  if (!s.encoderFailure.empty()) std::printf("texture compression: the GPU encoder failed (%s); the textures it had not made were encoded on the processor\n", s.encoderFailure.c_str());
+  std::printf("texture compression: %zu of %zu textures held as BC7 with an exact alpha (%zu on the GPU; %zu left uncompressed); %.1f MiB of pictures, %.1f MiB before, in %.0f ms\n",
+              s.compressed, s.compressed + s.kept, s.onEncoder, s.kept, static_cast<double>(s.bytesAfter) / 1048576.0, static_cast<double>(s.bytesBefore) / 1048576.0,
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+render::RtOptions FrameBuilder::decideSceneLoad(bool deviceHasRayQuery, const char** downgrade) {
+  prepareTextureFiltering();
   const auto start = std::chrono::steady_clock::now();
   const render::RtChoice choice = render::chooseRayTracing(settings_, scene_, deviceHasRayQuery, startLight_ ? &*startLight_ : nullptr, textureClasses_.empty() ? nullptr : &textureClasses_, tunnelNodes_.empty() ? nullptr : &tunnelNodes_);   // (it also makes the reflections' mip levels, and with RT lighting the bake's input)
   if (downgrade != nullptr) *downgrade = choice.downgrade;
   rtState_ = choice.state;
-  reflectionMipBytes_ = choice.reflectionMipBytes;
+  mipBytes_ += choice.mipBytes;
   if (choice.options.reflections) {
-    std::printf("ray-traced reflections: %.1f MiB of mip levels added to the scene's pictures in %.0f ms\n", static_cast<double>(reflectionMipBytes_) / 1048576.0,
+    std::printf("ray-traced reflections: %.1f MiB of mip levels added to the scene's pictures in %.0f ms\n", static_cast<double>(choice.mipBytes) / 1048576.0,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
   }
   if (const render::RtLightingBake* bake = choice.options.bake.get()) {

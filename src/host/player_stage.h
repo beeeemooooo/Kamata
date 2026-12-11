@@ -18,6 +18,7 @@
 
 #include "core/clock.h"
 #include "core/status.h"
+#include "host/apply_settings.h"
 #include "host/audio_ring.h"
 #include "host/music_word.h"
 #include "host/options.h"
@@ -53,6 +54,9 @@ class PlayerStage final : public PlayerRaces {
     ffb_ = sink;
     if (current_) current_->useFfbSink(sink);
   }
+
+  // The settings menu's graphics choices (texture filtering, ray tracing, lighting): the races loaded from now on are prepared with them (`carryGraphicsChoices` reads `options_` at each load).
+  void useGraphicsChoice(GraphicsChoice which, bool on) { kamata::host::useGraphicsChoice(options_, which, on); }
   void load(const RaceStart& start) override;
   core::Status reload() override;
   bool poll() override;

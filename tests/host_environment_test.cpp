@@ -17,7 +17,15 @@ namespace {
 
 using namespace kamata;
 
-void setVariable(const char* name, const char* value) { _putenv_s(name, value == nullptr ? "" : value); }   // (an empty value is the variable unset, for the reader)
+// Null unsets the variable. (On Windows an empty value unsets it too; the reader treats an empty variable as unset, so both platforms read the same.)
+#if defined(_WIN32)
+void setVariable(const char* name, const char* value) { _putenv_s(name, value == nullptr ? "" : value); }
+#else
+void setVariable(const char* name, const char* value) {
+  if (value == nullptr) unsetenv(name);
+  else setenv(name, value, 1);
+}
+#endif
 
 void thePolicyIsParsed() {
   CHECK(host::characterSkinPolicyOf(nullptr).ok() && host::characterSkinPolicyOf(nullptr).value == host::CharacterSkinPolicy::Auto);

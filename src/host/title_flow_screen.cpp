@@ -17,6 +17,7 @@ flow::ScreenStatus TitleFlowScreen::step(const flow::ScreenInput& input, flow::S
     if (!entered_) {
       sound_->restart();
       sound_->bankIn(kBank);   // 0x29A018 (title-screen.md 2.1)
+      setScreenReverbDepth(*sound_, kTitleReverbDepth);   // 0x29A018 again, once its bank is in
     }
     sound_->beginTick();
   }

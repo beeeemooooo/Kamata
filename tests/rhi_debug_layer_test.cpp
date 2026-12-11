@@ -51,6 +51,7 @@ int runOn(std::size_t adapter) {
   options.debug = true;
   std::unique_ptr<Device> device;
   try {
+    // D3D12 by name: the D3D12 debug layer is what this test exercises (Metal validation is MTL_DEBUG_LAYER, and debugLayerActive() is false there).
     device = Device::create(Backend::D3D12, options);
   } catch (const Error& e) {
     const bool unsupported = e.code == kUnsupportedAdapter;
@@ -97,6 +98,7 @@ int checkNoDebugDevice(std::size_t adapter) {
   options.debug = false;
   const int failuresBefore = g_failures;
   try {
+    // D3D12 by name, as above: the test is of the D3D12 debug layer being off when asked (on Metal `debugLayerActive()` is always false, so nothing would be checked).
     const std::unique_ptr<Device> device = Device::create(Backend::D3D12, options);
     CHECK(!device->debugLayerActive());
     const std::shared_ptr<Texture> target = makeTarget(*device);

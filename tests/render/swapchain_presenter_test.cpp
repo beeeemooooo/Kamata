@@ -62,7 +62,8 @@ class FakeSwapchain final : public rhi::Swapchain {
     return true;
   }
   rhi::Texture* backBuffer() override { return &buffer_; }
-  rhi::PresentStatus present(rhi::PresentMode mode) override {
+  rhi::PresentStatus present(rhi::PresentMode mode, const rhi::PresentPlan* plan) override {
+    plans.push_back(plan != nullptr ? *plan : rhi::PresentPlan{UINT64_MAX, -1});
     modes.push_back(mode);
     return occludedNext ? rhi::PresentStatus::Occluded : rhi::PresentStatus::Shown;
   }
@@ -99,6 +100,7 @@ class FakeSwapchain final : public rhi::Swapchain {
   core::Nanoseconds fixedWait = 0;   // set: the wait takes this long whatever the grid (a display that flips when a late picture is done), before anything else
   int waits = 0;
   std::vector<rhi::PresentMode> modes;
+  std::vector<rhi::PresentPlan> plans;   // what each present was told (picture UINT64_MAX: no plan was given)
 
  private:
   FakeClock& clock_;
@@ -116,6 +118,22 @@ SwapchainPresenterConfig displayConfig(core::Nanoseconds period) {
 
 // At 240 Hz the compositor's grid gives the display times: the tick before every fourth picture, alpha 0, 1/4, 2/4, 3/4, each picture predicted one period after the last, none
 // dropped, and every present asked for in the mode the config says. A presenter that took the clock for the display time, or stepped a tick for each picture, fails here.
+// `--latency` is the prediction only (K13 re-review item 1): with two compositor periods the picture's display time moves two periods past the next refresh, and the plan the swap chain is told does not move at all.
+void latencyDoesNotHoldPictures() {
+  for (const std::uint32_t latency : {0u, 2u, 8u}) {
+    FakeClock clock;
+    FakeSwapchain chain(clock, 4'166'667);
+    SwapchainPresenterConfig config = displayConfig(4'166'667);
+    config.latencyPeriods = latency;
+    SwapchainPresenter presenter(chain, clock, config);
+    for (std::uint32_t picture = 0; picture < 8; ++picture) {
+      const FrameTiming timing = presenter.beginFrame();
+      presenter.endFrame();
+      CHECK(chain.plans.back().displayNs == timing.display - static_cast<core::Nanoseconds>(latency) * 4'166'667 + 4'166'667);
+    }
+  }
+}
+
 void aFixedDisplayGivesTheTable() {
   FakeClock clock;
   FakeSwapchain chain(clock, 4'166'667);
@@ -132,6 +150,7 @@ void aFixedDisplayGivesTheTable() {
     last = timing.display;
     CHECK(&presenter.target() == chain.backBuffer());
     presenter.endFrame();
+    CHECK(chain.plans.size() == picture + 1u && chain.plans.back().picture == picture && chain.plans.back().displayNs == timing.display + 4'166'667);   // the plan the swap chain is told: this picture, planned a refresh after the next one (kPresentLeadPeriods)
   }
   CHECK(chain.waits == 16 && chain.modes.size() == 16 && chain.modes[0] == rhi::PresentMode::Sync);
   CHECK(presenter.pictures() == 16 && presenter.syntheticPictures() == 0 && presenter.latencyTimeouts() == 0);
@@ -430,6 +449,47 @@ void aCompositorThatReportsTheWrongPeriodIsNotBelieved() {
   CHECK(after.events.empty() && presenter.syntheticPictures() == 1 + after.pictures);   // on the own clock for good, and said once
 }
 
+// A fallback with the host's expected rate (the display mode's, render-present.md 5b, owner 2026-12-09: a 240 Hz mode in full screen, DWM reporting 4'961'600 ns): taken instead of the 60 when the rejected
+// window's measured interval is the expected period's. Here the pictures really come every 4'166'667 ns: the pacing after the reject is the alternative's (four pictures to a tick, 240 a second, 60 ticks), the
+// event says so. With a measurement that agrees with neither (16.67 ms against an expected 4.17), the 60 fallback as before, and the event says that.
+void aRejectedCompositorFallsBackToTheExpectedRateWhenThePicturesShowIt() {
+  const core::Nanoseconds mode = 4'166'667;
+  using Shown = std::pair<core::Nanoseconds, core::Nanoseconds>;
+  // (reported, real): DWM's drifted report over the mode's flips; over a 60 Hz panel's; and a report far from a measure of about 5 ms, which is not the mode's either (only within 2 % is taken).
+  for (const Shown shown : {Shown{4'961'600, mode}, Shown{4'961'600, 16'666'667}, Shown{8'333'333, 5'000'000}}) {
+    const core::Nanoseconds reported = shown.first, real = shown.second;
+    FakeClock clock;
+    FakeSwapchain chain(clock, reported);
+    chain.realPeriod = real;
+    SwapchainPresenterConfig config = displayConfig(reported);
+    config.refreshFallback = aFallback();
+    const auto expected = choosePacing({mode, false, 0});
+    CHECK(expected.ok());
+    config.refreshFallback->ifMeasured = RefreshFallback::ExpectedRate{mode, expected.value};
+    SwapchainPresenter presenter(chain, clock, config);
+    FrameTiming timing;
+    for (std::uint64_t picture = 0; picture < 800; ++picture) {
+      timing = presenter.beginFrame();
+      if (timing.event.kind != PacingEventKind::None) break;
+      clock.set(clock.now() + 1'000'000);
+      presenter.endFrame();
+    }
+    CHECK(timing.event.kind == PacingEventKind::RefreshRejected && timing.event.reported == reported && presenter.rejectedPeriod() == reported);
+    presenter.endFrame();
+    CHECK(chain.modes.back() == rhi::PresentMode::NoSync);
+    if (real == mode) {
+      CHECK(timing.event.tookExpectedRate && timing.event.fallbackPeriod == mode && timing.event.measured >= mode - 1000 && timing.event.measured <= mode + 1000);
+      CHECK(presenter.picturesPerTick() == 4);
+      const RunTotals after = runFor(presenter, clock, 2 * kSecond, 1'000'000);
+      CHECK(after.events.empty() && after.pictures >= 470 && after.pictures <= 490 && after.ticks >= 118 && after.ticks <= 122);   // about 240 pictures a second, 60 ticks
+    } else {
+      CHECK(!timing.event.tookExpectedRate && timing.event.fallbackPeriod == 16'666'667 && presenter.picturesPerTick() == 1);
+      const RunTotals after = runFor(presenter, clock, 2 * kSecond);
+      CHECK(after.events.empty() && after.pictures >= 118 && after.pictures <= 122);
+    }
+  }
+}
+
 // A compositor that is right is never doubted over a thousand pictures; a timed-out wait or an occluded present is no sample (a presenter that counted them would reject the period below: every second
 // picture has a wait that timed out, or is occluded, over a display whose reported period is wrong); heavy frames (12 ms against 11.1) give none either.
 void aRightCompositorIsNotDoubtedAndBadPicturesAreNoSample() {
@@ -598,6 +658,66 @@ void theGpuHavingRoomStepsBackUpToTheDisplaysRate() {
   CHECK(light.alphaBeforeEvent == 0.5f && light.alphaAtEvent == 0.0f && light.ticksAtEvent == 1);   // the last picture of a tick of two, then a tick's own picture of four
   const LadderRun held = runWithCost(presenter, clock, 3 * kSecond, 600'000, 1'500'000);
   CHECK(held.events.empty() && held.ticks >= 179 && held.ticks <= 181);
+}
+
+// The Mac's ladder (`RatePolicy::mac`, render-present.md 5g "the Mac's policy") on its 120 Hz display. A heavy shot (pictures 10.3 ms apart, 9.8 ms of cost) steps down after three windows; at 60 the
+// costs are the lower clock's (9.1 ms: the old rule never finds room); the presenter probes 120 again (said as ProbedUp), keeps it, and is back on the display's timing and sync. A display change in
+// between (`rearm` with the same configuration) keeps the policy. Each picture's `picturePeriod` is the level's. The same run with the PC's policy stays at 60. Ten minutes of the heavy shot probe and
+// fall back again and again, and the compositor is never rejected for it.
+void theMacsLadderProbesItsWayBackUp() {
+  const auto macConfig = [](bool probing) {
+    SwapchainPresenterConfig config = aLadderConfig(8'333'333);
+    config.rateLadder->policy = probing ? RatePolicy::mac() : RatePolicy{};
+    return config;
+  };
+  struct Phase {
+    std::vector<PacingEventKind> events;
+    core::Nanoseconds lastPeriod = 0;
+  };
+  const auto phase = [](SwapchainPresenter& presenter, FakeClock& clock, FakeSwapchain& chain, core::Nanoseconds duration, bool heavy) {
+    Phase out;
+    chain.fixedWait = heavy ? 10'000'000 : 0;
+    const core::Nanoseconds start = clock.now();
+    while (clock.now() - start < duration) {
+      const bool top = presenter.picturesPerTick() == 2;
+      presenter.noteGpuCost(heavy ? (top ? 9'800'000 : 12'000'000) : (top ? 6'600'000 : 9'100'000));
+      const FrameTiming timing = presenter.beginFrame();
+      if (timing.event.kind != PacingEventKind::None) out.events.push_back(timing.event.kind);
+      out.lastPeriod = timing.picturePeriod;
+      clock.set(clock.now() + 300'000);
+      presenter.endFrame();
+    }
+    return out;
+  };
+  for (const bool probing : {true, false}) {
+    FakeClock clock;
+    FakeSwapchain chain(clock, 8'333'333);
+    const SwapchainPresenterConfig config = macConfig(probing);
+    SwapchainPresenter presenter(chain, clock, config);
+    const Phase light = phase(presenter, clock, chain, 10 * kSecond, false);
+    CHECK(light.events.empty() && light.lastPeriod == 8'333'333);
+    presenter.rearm(config);   // a display change: the policy is the configuration's, not lost
+    const Phase shot = phase(presenter, clock, chain, 4 * kSecond, true);
+    CHECK(shot.events.size() == 1 && shot.events[0] == PacingEventKind::SteppedDown && presenter.picturesPerTick() == 1 && shot.lastPeriod == 2 * 8'333'333);
+    const Phase after = phase(presenter, clock, chain, 10 * kSecond, false);
+    if (probing) {
+      CHECK(after.events.size() == 1 && after.events[0] == PacingEventKind::ProbedUp);
+      CHECK(presenter.picturesPerTick() == 2 && after.lastPeriod == 8'333'333 && chain.modes.back() == rhi::PresentMode::Sync && presenter.rejectedPeriod() == 0);
+    } else {
+      CHECK(after.events.empty() && presenter.picturesPerTick() == 1);   // the PC's rule: the costs at 60 have no room
+    }
+  }
+  FakeClock clock;
+  FakeSwapchain chain(clock, 8'333'333);
+  SwapchainPresenter presenter(chain, clock, macConfig(true));
+  const Phase overload = phase(presenter, clock, chain, 600 * kSecond, true);
+  std::size_t probes = 0, downs = 0;
+  for (const PacingEventKind kind : overload.events) {
+    CHECK(kind == PacingEventKind::ProbedUp || kind == PacingEventKind::SteppedDown);
+    probes += kind == PacingEventKind::ProbedUp;
+    downs += kind == PacingEventKind::SteppedDown;
+  }
+  CHECK(probes >= 8 && probes <= 12 && downs == probes + 1 && presenter.picturesPerTick() == 1 && presenter.rejectedPeriod() == 0);
 }
 
 // A compositor that lies is still rejected with the ladder set, and the ladder then stays off for good (the refresh fallback's 60 own clock, one picture to a tick, has nothing below): a 240 Hz
@@ -1112,6 +1232,7 @@ int runSwapchainPresenterUnit() {
   theCadenceIsForgottenWhereTheTimelineRestarts();
   theLatencyIsAddedAfterTheSnap();
   aFixedDisplayGivesTheTable();
+  latencyDoesNotHoldPictures();
   anUnevenDisplayAccumulates();
   noDisplayTimingFallsBackToTheClock();
   aRateAskedForRunsOnTheTimelineAndAStallDropsPictures();
@@ -1124,6 +1245,7 @@ int runSwapchainPresenterUnit() {
   aNewDisplayRearmsTheRefreshCheck();
   aRearmInATickKeepsThePicturesOwed();
   aRearmWithNoPacingIsRefusedAndChangesNothing();
+  aRejectedCompositorFallsBackToTheExpectedRateWhenThePicturesShowIt();
   aRightCompositorIsNotDoubtedAndBadPicturesAreNoSample();
   aGpuBoundRunOnARightDisplayIsBelievedAndSaidOnce();
   aGpuBoundDisplayStepsDownToAnEvenRateAtATick();
@@ -1131,6 +1253,7 @@ int runSwapchainPresenterUnit() {
   aDisplayThatHoldsItsRateIsNeverStepped();
   theGpuHavingRoomStepsBackUpToTheDisplaysRate();
   aRefreshRejectionTurnsTheLadderOffForGood();
+  theMacsLadderProbesItsWayBackUp();
   aGpuBoundRunWithNoLadderIsStillRejected();
   aMachineBelowSixtyPicturesASecondStillStepsDown();
   theWaitForTheWayUpDoublesAcrossTheTop();

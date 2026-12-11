@@ -18,6 +18,15 @@ class ScreenSound {
   virtual void cue(std::int32_t sound, std::int32_t volume, std::int32_t ramp) = 0;                                                    // 0x2A0440
   virtual void startPair(std::int32_t first, std::int32_t second, std::int32_t volume, std::int32_t secondVolume, std::int32_t ramp) = 0;   // 0x2A0460
   virtual void stopPair() = 0;                                                                                                           // 0x2A0558
+  virtual void reverbDepth(std::int32_t half, std::int32_t first, std::int32_t second, std::int32_t mode) = 0;                            // 0x295C58 (mode -1: the depths alone)
 };
+
+// The reverb depth the game sets on both halves of the sound (`0x295C58(half, depth, depth, -1)`) where a screen's sound is set up: the title's bank load `0x29A018` gives 0x3FFF, the menus' loader's sound
+// set-up `0x29A580` (`0x24C838`) 0x1FFF (Kamata#23: without it the depth stays 0 and every voice that sends to the reverb, the announcer's among them, is heard dry).
+inline constexpr std::int32_t kTitleReverbDepth = 0x3FFF, kMenusReverbDepth = 0x1FFF;
+inline void setScreenReverbDepth(ScreenSound& sound, std::int32_t depth) {
+  constexpr std::int32_t kDepthsOnly = -1;
+  for (std::int32_t half = 0; half < 2; ++half) sound.reverbDepth(half, depth, depth, kDepthsOnly);
+}
 
 }  // namespace kamata::host

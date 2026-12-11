@@ -40,12 +40,13 @@ void requireBindlessHeap(ID3D12Device *device)
     fail(kUnsupportedAdapter, message, __FILE__, __LINE__);
 }
 
-Caps probeCaps(ID3D12Device *device, ID3D12Device5 *device5, ID3D12CommandQueue *queue, ShaderStencilRef stencilRef)
+Caps probeCaps(ID3D12Device *device, ID3D12Device5 *device5, ID3D12CommandQueue *queue, const DeviceOptions &o)
 {
     Caps caps;
     D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
     const bool reported = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options)) && options.PSSpecifiedStencilRefSupported;
-    caps.shaderStencilRef = stencilRef == ShaderStencilRef::Auto ? reported : stencilRef == ShaderStencilRef::On;
+    caps.shaderStencilRef = o.shaderStencilRef == ShaderStencilRef::Auto ? reported : o.shaderStencilRef == ShaderStencilRef::On;
+    caps.splitCarItems = resolveCarSplit(o.carSplit, Backend::D3D12); // off unless asked (gpu.h)
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 options5{};
     // Compared as the raw value: the SDK's enum stops at 1.1 and the RTX reports 1.2 (raw 12).
     caps.rayQuery = device5 && SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &options5, sizeof options5)) &&

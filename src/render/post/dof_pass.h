@@ -19,7 +19,7 @@ class DofPass {
   DofPass(const DofPass&) = delete;
   DofPass& operator=(const DofPass&) = delete;
 
-  // Appends the passes to `cl` (open, the caller's); nothing is recorded for no round trips. The scene colour is left a render target and its alpha is the mask. Fails, touching nothing, for a record
+  // Appends the passes to `cl` (open, the caller's); nothing is recorded for no round trips. The scene colour is left a render target and its alpha is one minus the mask to the power of the trips (the round trips are folded onto the grid: depth-of-field.md 4.1). Fails, touching nothing, for a record
   // with more than 7 round trips or more than 4 bands, or a depth or an alpha that is not a number.
   core::Status record(rhi::CommandList& cl, const DepthOfField& dof);
 

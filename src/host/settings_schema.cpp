@@ -307,6 +307,20 @@ std::vector<Key> tailKeys() {
   };
 }
 
+// The two [graphics] keys of the textures, apart so that `keys()` stays short.
+Key textureFilteringKey() {
+  return {"graphics", "texture_filtering", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "texture_filtering is off or on"; return readBool(v, s.textureFiltering); },
+          "; on: the world's textures (the course, the sky and the cars) are read with 16x anisotropic filtering over full mipmaps, so that they stay sharp at a distance and along the road (changes at the next race; the HUD and the menus are not touched).\n"
+          "; Off: the game's own texture filtering. (--texture-filtering on and --texture-filtering off win over it.)", "on"};
+}
+
+Key textureCompressionKey() {
+  return {"graphics", "texture_compression", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "texture_compression is off or on"; return readBool(v, s.textureCompression); },
+          "; on: the textures of the races, the menus' 3D scenes and the opening are held compressed on the graphics card (BC7, with their transparency kept exact), about half the video memory;\n"
+          "; they are compressed on the graphics card at each load, which makes it up to a second longer (changes at the next race). Off: as the game's files have them.\n"
+          "; (--texture-compression on and --texture-compression off win over it.)", "on"};
+}
+
 const std::vector<Key>& keys() {
   static const std::vector<Key> table = [] {
     std::vector<Key> out = {
@@ -361,6 +375,7 @@ const std::vector<Key>& keys() {
       {"display", "extra_chase_camera", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "extra_chase_camera is true or false"; return readBool(v, s.extraChaseCamera); },
        "; true: the race's view button has a third camera, the chase camera from farther back: view from the car, chase camera, far chase camera, view from the car. false: the game's two (changes at the next race;\n"
        "; --extra-chase-camera and --no-extra-chase-camera win over it).", "false"},
+      textureFilteringKey(), textureCompressionKey(),
       {"graphics", "ray_shadows", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "ray_shadows is off or on"; return readBool(v, s.rayShadows); },
        "; on: ray-traced sun shadows (needs a graphics card with ray queries; changes at the next race). Off: the game's own shadows alone. (--ray-shadows and --no-ray-shadows win over it.)", "off"},
       {"graphics", "ray_reflections", [](const std::string& v, PlayerSettings& s, std::string& why) { why = "ray_reflections is off or on"; return readBool(v, s.rayReflections); },

@@ -56,11 +56,26 @@ class MenuScenePainter final : public MenuCarGate {
   // K10 deck pacing: the scenes' recorders draw in at most `parts` command lists (`FrameRecorder::setSceneParts`, the race's `--scene-parts`), those already made and every one made after. The weight of a part
   // (`minWeight`) is the race's. A painter is made with one list.
   void setSceneParts(unsigned parts, std::uint32_t minWeight = render::kMinWeightPerPart);
+  // The scenes' recorders take their one-picture part from `pool` (`FrameRecorder::shareTargets`, memory audit 2026-12-10 D), those already made and every one made after.
+  void shareTargets(std::shared_ptr<render::FrameTargetPool> pool);
+  // The player's texture filtering (off at first: a shot or a test run asks for it): the sets built from now on (the next menu scene build, no restart) make their cars and models anisotropic over full mip chains (`MenuCarSet::make`); a set in place keeps what it was built with.
+  void setTextureFiltering(bool on) { textureFiltering_ = on; }
+  // The player's texture compression, the same way (off at first): the sets built from now on hold their textures as BC7 with an exact alpha, by the run's `encoder` (which outlives the painter; null: on the processor).
+  void setTextureCompression(bool on, render::TextureEncoder* encoder) {
+    textureCompression_ = on;
+    textureEncoder_ = encoder;
+  }
   // The times of the 3D scene the last `draw` recorded (a copy: the frame log's row of the picture reads them, `RecorderSink`); null when that picture drew no scene. `firstFence` is the scene's first list's fence.
   const render::RecordTimes* lastSceneTimes() const { return drewScene_ ? &lastScene_ : nullptr; }
   // The draws and the weight of the last scene's stream, for the tests and the study of what the menus' scenes weigh (0 before a scene is drawn).
   std::uint64_t lastSceneDraws() const { return lastDraws_; }
   std::uint64_t lastSceneWeight() const { return lastWeight_; }
+
+  // The race loader's point (`0x217678` loads a race over the menus' data; ours: the first tick of the player's race's wait, `RaceLoadHooks`): every set the painter holds goes (the one in place, a parked one,
+  // one on its way, one being built), its scene taken out of the recorder (`FrameRecorder::dropScene`) and freed on a thread of its own. The recorders stay (their targets and pipelines). The next picture whose
+  // plan names cars builds a set again, and the menus' car gate answers Waiting until it is in place (as at the menus' first entry). Fails, with everything released all the same, when a wait for the GPU finds
+  // the device lost.
+  core::Status dropSets();
 
   // For the tests: how many set builds the painter has started, and whether it keeps a parked set (the garage demo's view, `Parked`).
   std::uint32_t buildsStarted() const { return buildsStarted_; }
@@ -149,10 +164,17 @@ class MenuScenePainter final : public MenuCarGate {
   std::uint32_t buildsStarted_ = 0;
   unsigned sceneParts_ = 1;
   std::uint32_t minPartWeight_ = render::kMinWeightPerPart;
+  bool textureFiltering_ = false;   // `setTextureFiltering`
+  bool textureCompression_ = false;                 // `setTextureCompression`
+  render::TextureEncoder* textureEncoder_ = nullptr;
   render::RecordTimes lastScene_;   // `lastSceneTimes`
   bool drewScene_ = false;
   std::uint64_t lastDraws_ = 0, lastWeight_ = 0;
-  void adopt(render::FrameRecorder& recorder) const { recorder.setSceneParts(sceneParts_, minPartWeight_); }
+  std::shared_ptr<render::FrameTargetPool> targets_;   // `shareTargets` (none: each recorder its own part)
+  void adopt(render::FrameRecorder& recorder) const {
+    recorder.setSceneParts(sceneParts_, minPartWeight_);
+    if (targets_) recorder.shareTargets(targets_);
+  }
   std::vector<std::future<void>> freeing_;   // the sets swaps replaced, being freed on threads of their own (an async future waits for its task when it goes)
   std::optional<Building> building_;   // last: the worker is joined before anything it reads goes
 };

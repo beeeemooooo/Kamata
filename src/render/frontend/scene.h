@@ -4,6 +4,7 @@
 // the ascending order of their keys and the cars' after them, meshes by block, pass and part, materials by first use), never by a descriptor slot. The executor uploads the
 // tables and maps ids to resources; the frontend reads the draws a frame needs from the structure below and copies ids into the command stream.
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -42,10 +43,15 @@ struct MeshDraws {
 
 // A texture as the executor uploads it: RGBA8 words (red in the low byte, alpha in the high byte, 255 opaque) in mip levels, the first at the
 // texture's own size and each next half as wide and as high down to one texel (the game's own pictures, not filtered from the first).
+// A compressed texture's levels (`TextureStorage::Bc7`, render/texture_codec) hold no texels: their colour as BC7 blocks (row by row, ceil(width / 4) x ceil(height / 4) blocks of 16
+// bytes; each block's alpha 255) and their alpha exactly, one byte a texel (row by row). Made after everything that reads or changes the texels (crops, texture filtering's levels).
 struct SceneTextureLevel {
   std::uint32_t width = 0, height = 0;
-  std::vector<std::uint32_t> texels;
+  std::vector<std::uint32_t> texels;   // `TextureStorage::Rgba8`
+  std::vector<std::uint8_t> blocks;    // `TextureStorage::Bc7`: the colour
+  std::vector<std::uint8_t> alpha;     // `TextureStorage::Bc7`: the alpha plane
 };
+enum class TextureStorage : std::uint8_t { Rgba8, Bc7 };
 // A texture cut to the rectangle its draws sample (docs/status/k8/memory.md P1, `planTextureCrops`): the rectangle's corner and the whole texture's size, in the first level's texels; the levels hold the
 // rectangle's texels (each level's: the rectangle shifted right by the level). `fullWidth` 0: the texture is whole. The coordinates and the materials' region words stay in the whole texture's texel space.
 struct SceneTextureCrop {
@@ -57,7 +63,20 @@ struct SceneTextureCrop {
 struct SceneTexture {
   std::vector<SceneTextureLevel> levels;
   SceneTextureCrop crop;
+  TextureStorage storage = TextureStorage::Rgba8;
 };
+
+// Whether `level` of a texture of `storage` holds what its size needs (texels, or blocks and a plane): not released, not cut short.
+inline bool holdsLevel(TextureStorage storage, const SceneTextureLevel& level) {
+  const std::size_t texels = std::size_t{level.width} * level.height;
+  if (storage == TextureStorage::Rgba8) return level.texels.size() == texels;
+  return level.alpha.size() == texels && level.blocks.size() == std::size_t{(level.width + 3) / 4} * ((level.height + 3) / 4) * 16;
+}
+
+// The alpha of texel `index` (row by row) of `level`, whichever the storage: the texel's high byte, or the plane's byte. `holdsLevel` must be true.
+inline std::uint8_t texelAlpha(TextureStorage storage, const SceneTextureLevel& level, std::size_t index) {
+  return storage == TextureStorage::Rgba8 ? static_cast<std::uint8_t>(level.texels[index] >> 24) : level.alpha[index];
+}
 
 // One part a car draws: its place and its draws. The mesh is the model's part (shared by every car of the model); the materials are this car's, each with the texture
 // the car's paint and number made for the part at this level.

@@ -199,7 +199,7 @@ int run() {
       rhi::DeviceOptions options;
       options.adapter = std::to_string(a);
       options.debug = true;
-      device = rhi::Device::create(rhi::Backend::D3D12, options);
+      device = rhi::Device::create(rhi::builtBackend(), options);
     } catch (const rhi::Error& e) {
       std::printf("adapter %zu (%s): %s\n", a, adapters[a].c_str(), e.what());
       continue;
@@ -257,6 +257,13 @@ int run() {
         const std::uint32_t partIndex = 40;   // a rigid part (bone 3)
         const assets::CharacterPart& rigid = rig.character->parts[partIndex];
         const render::CharacterSkinPartData& layout = rig.data.parts[partIndex];
+        // Apple GPUs flush FP32 denormals: an operand that is one reads as zero and a denormal result is zero (measured with Metal source, fast math off: 0x00400000 * 256 = 0). The reciprocal itself is exact there
+        // (`render_reciprocal_sweep_gpu` passes), but the float multiplies flush: the blended w (`m3.w * 1`) of a denormal w becomes a signed zero, so the reciprocal is infinite, and for a finite w past 2^126 the reciprocal
+        // is a denormal that the multiply `p.x * inverse` reads as zero. On Metal the expected value is therefore the CPU's formula with every operand and product flushed to a signed zero (`flushed`); a converter that
+        // later preserves denormals, or a regression, then shows as a difference. D3D12 keeps the CPU's bits unchanged. Evidence on game data: the start-up check's 99,570 floats of real frames are bit-equal on the M3 Pro (its own
+        // frames only). (Debt row D2049.)
+        const bool flushesDenormals = device->backend() == rhi::Backend::Metal;
+        const auto flushed = [](float f) { return std::fpclassify(f) == FP_SUBNORMAL ? std::copysign(0.0f, f) : f; };
         for (const float w : values) {
           render::CharacterTick tick;
           core::Mat4 bone = core::identity();
@@ -274,10 +281,19 @@ int run() {
           vertices.positionScale = 1.0f / 16.0f;
           vertices.rigidBone = static_cast<std::uint16_t>(assets::kCharacterRigidBone);
           std::vector<core::Vec4> want;
-          ui::skinPositions(vertices, tick.matrices.skin, want);
+          std::vector<core::Mat4> operands = tick.matrices.skin;   // (on Metal the matrices' denormal entries read as zero before the blend: the shader's `m3.w * 1` reads a denormal w as zero)
+          if (flushesDenormals) {
+            for (core::Mat4& m : operands)
+              for (core::Vec4& row : m.row) row = {flushed(row.x), flushed(row.y), flushed(row.z), flushed(row.w)};
+          }
+          ui::skinPositions(vertices, operands, want);
           std::uint32_t bad = 0;
           for (std::uint32_t v = 0; v < layout.vertexCount; ++v) {
-            const core::Vec4 expected = ui::normalizeByW(want[v]);
+            core::Vec4 expected = ui::normalizeByW(want[v]);
+            if (flushesDenormals) {
+              const float inverse = flushed(1.0f / flushed(want[v].w));
+              expected = {flushed(flushed(want[v].x) * flushed(inverse)), flushed(flushed(want[v].y) * flushed(inverse)), flushed(flushed(want[v].z) * flushed(inverse)), expected.w};
+            }
             const float got[3] = {table.value[layout.slotBase + v].world[0], table.value[layout.slotBase + v].world[1], table.value[layout.slotBase + v].world[2]};
             const float exact[3] = {expected.x, expected.y, expected.z};
             for (int k = 0; k < 3; ++k) {

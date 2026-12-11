@@ -60,13 +60,14 @@ int runPausedRaceShot(const RaceStart& start, const RaceOptions& options, MenuSe
   const std::shared_ptr<rhi::Texture> target = device.value->createTexture(desc);
 
   RaceStage stage(std::move(prepared.value), nullptr, false);
-  const auto decided = chooseRayTracingFor(stage.frames(), device.value->caps().rayQuery, /*refuseDowngrade=*/true);   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
+  const std::unique_ptr<render::DeviceTextureEncoder> textureEncoder = textureEncoderFor(options.textureCompression, options.adapter);
+  const auto decided = decideSceneLoadFor(stage.frames(), device.value->caps().rayQuery, /*refuseDowngrade=*/true, textureCompressionOn(*device.value, textureEncoder.get()));   // K9: decided before the scene is uploaded (the reflections' mip levels are made by the decision and must be in the upload)
   if (!decided.ok()) return reportError(decided.error);
   const render::RtOptions rayTracing = decided.value;
   render::FrameRecorder recorder(*device.value, stage.frames().scene(), stage.frames().hudArt().sheets, options.width, options.height, clock, carriedAntiAliasing(options));
   recorder.setFixedPictureInterval(1.0f / static_cast<float>(render::kTicksPerSecond));   // as the deterministic run: the tick's time, not the wall clock's
   if (rayTracing.enabled) recorder.enableRayTracing(stage.frames().scene(), rayTracing, stage.frames().rayTracingTable());   // K9: a pause shot with --ray-shadows is ray traced, as the race is
-  checkReflectionMipsUploaded(recorder, stage.frames(), rayTracing);
+  checkSceneMipsUploaded(recorder, stage.frames(), rayTracing);
   stage.frames().releaseTexels();   // the recorder has uploaded them, as the window's run does
   render::MenuRecorder menuRecorder(*device.value, setup.data->art.sheets, 1);
   FlushOnExit flush(*device.value);   // after the recorders: the GPU is idle before they are released

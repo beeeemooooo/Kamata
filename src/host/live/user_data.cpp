@@ -38,15 +38,24 @@ fs::path oldUserFolder() {
   CoTaskMemFree(roaming);
   return folder;
 #else
-  char* pref = SDL_GetPrefPath("Kamata", "Kamata");
+  // The Mac: ~/Library/Application Support/Kamata (SDL's preference path of no organisation); the Windows folder's two levels are the vendor's and the program's. SDL makes the folder when it
+  // is missing (its Cocoa SDL_GetPrefPath calls mkdir), so on the Mac it exists after every start, bundled or not.
+  char* pref = SDL_GetPrefPath(nullptr, "Kamata");
   if (pref == nullptr) return {};
-  fs::path folder = pathFromUtf8(pref).parent_path();
+  fs::path folder = pathFromUtf8(pref);
+  if (!folder.has_filename()) folder = folder.parent_path();   // SDL ends the path with a separator
   SDL_free(pref);
   return folder;
 #endif
 }
 
-DataRoot userDataRoot() { return chooseDataRoot(exeFolder(), oldUserFolder()); }
+DataRoot userDataRoot() {
+  const fs::path exe = exeFolder();
+#ifdef __APPLE__
+  if (insideAppBundle(exe)) return bundledDataRoot(oldUserFolder());   // Kamata.app on the Mac: ~/Library/Application Support/Kamata, never inside the signed bundle (Windows never asks)
+#endif
+  return chooseDataRoot(exe, oldUserFolder());
+}
 
 std::string logFilePath(const DataRoot& root, bool logFile) {
   const char* named = SDL_getenv("KAMATA_LOG_FILE");

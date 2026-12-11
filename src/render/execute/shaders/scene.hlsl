@@ -223,9 +223,48 @@ VSOut main_vs(VSIn v)
 // rectangle at the end: (texel - corner) / the rectangle's size. The rectangle's size and the whole's are powers of two and its corner whole texels, so the move is exact in float. The level of detail is
 // read on the declared coordinate scaled by the whole's size over the rectangle's (a power of two: exact), with no corner: a derivative ignores a constant offset, and the raw coordinate (on a region
 // clamp's axis, or in a helper lane) may be far from the rectangle, where subtracting the corner would round. Selects, not branches (the Deck's SPIR-V, PLAN K11 "Shaders").
+// A scene texture's read (execute_layout.h, SCENE_TEXTURE_ALPHA): its colour times (1, 1, 1, its alpha entry's red), the two read by the same sampler at the same place. A compressed texture's colour
+// decodes to an alpha of exactly 1 and its plane holds the alpha; an RGBA8 texture's alpha entry is a texel of 1 everywhere. The product is exact either way: an RGBA8 texture reads as before.
+float4 tapGrad(Texture2D<float4> colour, Texture2D<float4> alpha, SamplerState s, float2 coord, float2 gradX, float2 gradY)
+{
+    return colour.SampleGrad(s, coord, gradX, gradY) * float4(1.0, 1.0, 1.0, alpha.SampleGrad(s, coord, gradX, gradY).r);
+}
+float4 tapLevel(Texture2D<float4> colour, Texture2D<float4> alpha, SamplerState s, float2 coord, float lod)
+{
+    return colour.SampleLevel(s, coord, lod) * float4(1.0, 1.0, 1.0, alpha.SampleLevel(s, coord, lod).r);
+}
+
 float4 sampleTexture(MaterialGpu m, float2 uv)
 {
-    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + m.texture);
+    Texture2D<float4> t = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_TEXTURE_COLOUR(m.texture));
+    Texture2D<float4> a = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_TEXTURE_ALPHA(m.texture));
+#ifdef KAMATA_SIMPLE_WRAP
+    // The build for the materials whose two axes both repeat or both clamp (`simpleWraps`, pipelines.cpp): what the code below does for them, with nothing else in the program.
+    // Neither wrap is done by hand and no region is read, so the coordinate is the declared one, moved to the rectangle of a cut texture by the same expressions, and the sampler wraps or clamps both axes.
+    {
+        float2 lodUv = uv, coord = uv;
+        if (m.fullSize != 0u) {
+            uint width, height, levels;
+            t.GetDimensions(0, width, height, levels);
+            const float2 stored = float2(width, height);
+            const float2 size = float2(m.fullSize & 0xFFFFu, m.fullSize >> 16);
+            const float2 corner = float2(m.cropOrigin & 0xFFFFu, m.cropOrigin >> 16);
+            lodUv = uv * (size / stored);
+            coord = (uv * size - corner) / stored;
+        }
+        float lod = 0.0;
+        if (m.flags & MAT_MIPMAPPED) lod = clamp(t.CalculateLevelOfDetail(gLinearClamp, lodUv) + m.lodBias, 0.0, float(m.maxMip));
+        const bool repeats = m.wrapU == 0;   // (and `wrapV`: the two are equal)
+        // The player's texture filtering (`MAT_ANISO`): the hardware's own level of detail and anisotropy, from the gradients of the unwrapped coordinate (the same `lodUv`: the cropped texture's scale is in the gradient, its corner is not),
+        // taken in uniform control flow; the game's filter, bias and cap are not read. The sampler's 16x is the device's (`DeviceOptions::anisotropy`).
+        const float2 gradX = ddx(lodUv), gradY = ddy(lodUv);
+        if ((m.flags & MAT_ANISO) != 0) return repeats ? tapGrad(t, a, gAnisoWrap, coord, gradX, gradY) : tapGrad(t, a, gAnisoClamp, coord, gradX, gradY);
+        if ((m.flags & MAT_MAG_LINEAR) != 0 || (m.flags & MAT_MIN_LINEAR) != 0) {
+            return repeats ? tapLevel(t, a, gLinearWrap, coord, lod) : tapLevel(t, a, gLinearClamp, coord, lod);
+        }
+        return repeats ? tapLevel(t, a, gPointWrap, coord, lod) : tapLevel(t, a, gPointClamp, coord, lod);
+    }
+#else
     uint width, height, levels;
     t.GetDimensions(0, width, height, levels);
     const float2 stored = float2(width, height);
@@ -236,10 +275,9 @@ float4 sampleTexture(MaterialGpu m, float2 uv)
     const uint regions[2] = {m.regionU, m.regionV};
     const bool allRepeat = m.wrapU == 0 && m.wrapV == 0;
     float lod = 0.0;
-    if (m.flags & MAT_MIPMAPPED) {
-        const float2 lodUv = cropped ? uv * (size / stored) : uv;
-        lod = clamp(t.CalculateLevelOfDetail(gLinearClamp, lodUv) + m.lodBias, 0.0, float(m.maxMip));
-    }
+    const float2 lodUv = cropped ? uv * (size / stored) : uv;
+    if (m.flags & MAT_MIPMAPPED) lod = clamp(t.CalculateLevelOfDetail(gLinearClamp, lodUv) + m.lodBias, 0.0, float(m.maxMip));
+    const float2 gradX = ddx(lodUv), gradY = ddy(lodUv);   // (`MAT_ANISO`, as above: taken before the wraps, in uniform control flow)
     float2 coord = uv;
     for (uint axis = 0; axis < 2; ++axis) {
         const uint wrapMode = wraps[axis];
@@ -256,11 +294,13 @@ float4 sampleTexture(MaterialGpu m, float2 uv)
         }
     }
     coord = cropped ? (coord * size - corner) / stored : coord;
+    if ((m.flags & MAT_ANISO) != 0) return allRepeat ? tapGrad(t, a, gAnisoWrap, coord, gradX, gradY) : tapGrad(t, a, gAnisoClamp, coord, gradX, gradY);
     const bool linearFilter = (m.flags & MAT_MAG_LINEAR) != 0 || (m.flags & MAT_MIN_LINEAR) != 0;
     if (linearFilter) {
-        return allRepeat ? t.SampleLevel(gLinearWrap, coord, lod) : t.SampleLevel(gLinearClamp, coord, lod);
+        return allRepeat ? tapLevel(t, a, gLinearWrap, coord, lod) : tapLevel(t, a, gLinearClamp, coord, lod);
     }
-    return allRepeat ? t.SampleLevel(gPointWrap, coord, lod) : t.SampleLevel(gPointClamp, coord, lod);
+    return allRepeat ? tapLevel(t, a, gPointWrap, coord, lod) : tapLevel(t, a, gPointClamp, coord, lod);
+#endif
 }
 
 // The cars' reflection map read at the map pixel of a reflected direction (docs/formats/ENV_MAP.md; docs/status/k3b-cars.md 8). The game draws the map into a 256 x 256 picture: mode 2
@@ -276,7 +316,7 @@ float3 environmentMap(LitGpu e, float2 xy)
     const float fade = e.map.y;
     float3 colour = float3(0, 0, 0);
     if (e.mode == ENV_MODE_OPEN || e.mode == ENV_MODE_SKY_ONLY) {
-        Texture2D<float4> sky = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + e.skyTexture);
+        Texture2D<float4> sky = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_TEXTURE_COLOUR(e.skyTexture));   // (its colour only: the alpha is not read)
         colour = sky.SampleLevel(gLinearClamp, p / 256.0, 0).rgb * fade;
         // The scenery objects read the sky picture as it is (docs/behaviour/scenery-objects.md 6: the game's environment list for them is the picture at block 0x1180 itself, not a car's map).
         if (e.mode == ENV_MODE_SKY_ONLY) return colour;
@@ -286,12 +326,13 @@ float3 environmentMap(LitGpu e, float2 xy)
         const float sinLat = sqrt(max(1.0 - cosLat * cosLat, 1e-6));
         const float cosLon = clamp(-q.x / 126.0 / sinLat, -1.0, 1.0);
         const float lat = acos(clamp(cosLat, -1.0, 1.0)), lon = acos(cosLon);
-        Texture2D<float4> strips = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_FIRST_TEXTURE + e.stripTexture);
+        Texture2D<float4> strips = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_TEXTURE_COLOUR(e.stripTexture));
+        Texture2D<float4> stripAlpha = KAMATA_HEAP(Tex2DFloat4, gHeapBase + SCENE_TEXTURE_ALPHA(e.stripTexture));
         uint width, height, levels;
         strips.GetDimensions(0, width, height, levels);
         const float u = 128.0 * lon / 3.14159265 + e.map.w;
         const float v = clamp(128.0 * lat / 3.14159265 + (e.map.z - 128.0), 0.5, float(height) - 0.5);
-        const float4 strip = strips.SampleLevel(gLinearWrap, float2(u / float(width), v / float(height)), 0);
+        const float4 strip = tapLevel(strips, stripAlpha, gLinearWrap, float2(u / float(width), v / float(height)), 0);
         // The strips go over by source-over (ALPHA 0x44): their texels are black and the picture's alpha mask (its lower rows, docs/formats/ENV_MAP.md 5) decides how much of the sky they cover.
         colour = lerp(colour, strip.rgb * fade, strip.a);
     }
@@ -418,15 +459,34 @@ float3 rtShoulder(float3 c, float knee, float ceiling)
 }
 #endif
 
+// The lamps' halos and glares are drawn with entry points of their own, and the plain steps' builds of the scene shader have `KAMATA_NO_OVERLAY`: the code of the halo (a bilinear read of a twelve-sided disc) and of the
+// glare (with its discard) is then not in the program every scene draw runs. The other variants (stencil reference, ray tracing, RT lighting) keep the dispatch below, which they never reach.
+PSOut halo_ps(VSOut i) { return haloPixel(i); }
+PSOut glare_ps(VSOut i) { return glarePixel(i); }
+
+// `KAMATA_WORLD_MODE` (the plain steps' second build): the shader of the draws that are not a car's body, environment or shadow (the course, the sky, the sweep, the character, the menus' floor), with the mode tests of the three
+// that are not known at compile time: no light constants, no reflection, no shadow. The arithmetic of what is left is the car-capable build's.
+#ifdef KAMATA_WORLD_MODE
+#define PS_IS_CAR false
+#define PS_IS_ENV false
+#define PS_IS_SHADOW false
+#else
+#define PS_IS_CAR (gMode == MODE_CAR || gMode == MODE_ENV)
+#define PS_IS_ENV (gMode == MODE_ENV)
+#define PS_IS_SHADOW (gMode == MODE_SHADOW)
+#endif
+
 PSOut main_ps(VSOut i)
 {
+#ifndef KAMATA_NO_OVERLAY
     if (gMode == MODE_HALO) return haloPixel(i);
     if (gMode == MODE_GLARE) return glarePixel(i);
+#endif
     ByteAddressBuffer fc = KAMATA_HEAP(ByteBuffer, gHeapBase + SCENE_SLOT_FRAME);
     StructuredBuffer<MaterialGpu> materials = KAMATA_HEAP(MaterialGpu, gHeapBase + SCENE_SLOT_MATERIALS);
     const MaterialGpu m = materials[gMaterial];
 
-    const bool isCar = gMode == MODE_CAR || gMode == MODE_ENV;
+    const bool isCar = PS_IS_CAR;
 #if defined(KAMATA_RT_LIGHTING) || defined(KAMATA_RT_OBJECTS)
     // (RT lighting L4: what the light target takes from this pixel: an opaque pixel the variant does not light stores zero, so the dynamic light's pass leaves it alone; a blended draw and the environment passes keep what is there)
     float4 rtLight = float4(0.0, 0.0, 0.0, ((materials[gMaterial].flags & MAT_BLENDED) != 0 || gMode == MODE_ENV) ? 0.0 : 1.0);
@@ -482,7 +542,7 @@ PSOut main_ps(VSOut i)
     float3 rgb;
     float alpha;
     bool rtHit = false;   // (the reflection variant: this pixel's mirror ray hit something; the reactive mask)
-    if (gMode == MODE_ENV) {
+    if (PS_IS_ENV) {
         // The environment pass: the reflection map read by the car's matrix applied to the normal, modulating the lit colour (or replacing it). Its alpha is one.
         // The reflected direction is the normal as a row times the matrix, per vertex (the original's VU0 program does it so: verified per vertex against the capture's S/Q and T/Q, docs/formats/ENV_MAP.md 6), and
         // interpolated as it is.
@@ -542,15 +602,19 @@ PSOut main_ps(VSOut i)
     // The alpha test and what a failing pixel still writes: the pipelines of the two variants say which writes; the shader takes the pixels that pass or the ones that fail.
     const bool passes = alphaTestPasses(m.passTest, alpha);
     const uint side = gVariant & 3u;
+#ifndef KAMATA_NO_DISCARD   // (the variant of a draw that takes every pixel, `PASS_VARIANT_ALL`: with `KAMATA_NO_OVERLAY` too, no discard in the shader at all, so a tile-based GPU may use its hidden-surface removal for the draw)
     if (side == PASS_VARIANT_PASSING && !passes) discard;
     if (side == PASS_VARIANT_FAILING && passes) discard;
+#endif
     // The stencil mark mirrors the top bit of the alpha written (0x80 is one): where that depends on the pixel the draw is made once for each side of one, the pipeline's reference being constant.
     const bool high = alpha >= 127.5 / 128.0;
+#ifndef KAMATA_NO_DISCARD
     if ((gVariant & PASS_VARIANT_BAND_HIGH) != 0 && !high) discard;
     if ((gVariant & PASS_VARIANT_BAND_LOW) != 0 && high) discard;
+#endif
     if ((m.passShade & PASS_FACTOR_FIXED) != 0) rgb *= float((m.passShade >> PASS_FIXED_SHIFT) & 0xFFu) / 128.0;   // the blend's fixed factor: the pipeline then adds (Cs x factor + Cd)
 
-    if (gMode == MODE_SHADOW) {
+    if (PS_IS_SHADOW) {
         // The game's shadow darkens with flat black of alpha 0x40 under the blend (Cs - Cd) As/128 + Cd (docs/behaviour/car-draw-passes.md 4): the draw's tint alpha is that strength, and the
         // pipeline's blend is source over on the colour.
         rgb = float3(0, 0, 0);

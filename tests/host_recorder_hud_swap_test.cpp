@@ -171,7 +171,57 @@ void checkWarmOfTheShownRecorder(rhi::Device& device) {
   rhi::installUpscalerForTest(device, rhi::UpscalerKind::Fsr, nullptr);
 }
 
+bool anyByte(const std::vector<std::uint8_t>& bytes) {
+  for (const std::uint8_t b : bytes)
+    if (b != 0) return true;
+  return false;
+}
+
+// D (memory audit 2026-12-10, `render::FrameTargetPool`): two recorders of one pool and one size draw into one part (the HUD target the first drew is the second's), a recorder of another size or of no pool has
+// its own, and a recorder made after both is given the same part.
+render::CommandStream whiteQuad() {
+  render::CommandStream stream = streamNaming(0);
+  stream.layer.quads[0].texture = render::kNoTexture;   // (untextured: the empty frames hold no sheet)
+  return stream;
+}
+
+void checkSharedTargets(rhi::Device& device) {
+  const core::CounterClock clock;
+  auto frames = emptyFrames();
+  if (!frames) return;
+  rhi::TextureDesc desc;
+  desc.fmt = rhi::Format::RGBA8Unorm;
+  desc.w = desc.h = kSize;
+  desc.usage = rhi::UseRenderTarget | rhi::UseCopySrc;
+  desc.name = "shared targets' output";
+  const std::shared_ptr<rhi::Texture> target = device.createTexture(desc);
+  const auto pool = render::makeFrameTargetPool();
+  const auto make = [&](std::uint32_t size, std::shared_ptr<render::FrameTargetPool> with) {
+    return std::make_unique<render::FrameRecorder>(device, frames->scene(), frames->hudArt().sheets, size, size, clock, render::AntiAliasing::Taa, 2u, std::move(with));
+  };
+  auto a = make(kSize, pool), b = make(kSize, pool), own = make(kSize, nullptr), big = make(2 * kSize, pool);
+  CHECK(drawn(device, *a, *target, whiteQuad()));
+  const render::PictureInputs drawnByA = a->readInputs();
+  CHECK(anyByte(drawnByA.hud));
+  CHECK(b->readInputs().hud == drawnByA.hud);   // one part
+  CHECK(!anyByte(own->readInputs().hud));        // its own part, never drawn
+  const render::PictureInputs other = big->readInputs();
+  CHECK(other.width == 2 * kSize && !anyByte(other.hud));   // another size: another part
+  auto later = make(kSize, pool);
+  CHECK(later->readInputs().hud == drawnByA.hud);   // made after: the pool's part, none of its own
+  own->shareTargets(pool);                          // a recorder that has drawn nothing joins the pool
+  CHECK(own->readInputs().hud == drawnByA.hud);
+  // The second draws a frame of nothing: the part changes hands, so the HUD target is cleared (not taken as already blank: `hudBlank` is the last drawer's).
+  render::CommandStream nothing;
+  nothing.frame.renderWidth = nothing.frame.renderHeight = kSize;
+  CHECK(drawn(device, *a, *target, nothing));   // A's empty layer: its target blank, A's `hudBlank` set
+  CHECK(drawn(device, *b, *target, whiteQuad()));
+  CHECK(drawn(device, *a, *target, nothing));   // back to A: a blank layer over B's quad must still be drawn
+  CHECK(!anyByte(a->readInputs().hud));
+}
+
 void run(rhi::Device& device) {
+  checkSharedTargets(device);
   checkFallback(device);
   checkWarmOfTheShownRecorder(device);
   CHECK(!host::dlss::streamlineLoaded());   // a TAA recorder, a FSR one and the fallbacks above: no NVIDIA DLL was ever loaded
@@ -191,7 +241,7 @@ void run(rhi::Device& device) {
     render::FrameRecorder asked(device, first->scene(), first->hudArt().sheets, kSize, kSize, clock, render::AntiAliasing::Dlaa);
     CHECK(asked.antiAliasing() == render::AntiAliasing::Taa);
   }
-  host::live::RecorderSceneGpu gpu(device, recorder, &first->hudArt());
+  host::live::RecorderSceneGpu gpu(device, recorder, &first->hudArt(), nullptr);   // (no texture compression)
   rhi::TextureDesc desc;
   desc.fmt = rhi::Format::RGBA8Unorm;
   desc.w = desc.h = kSize;
@@ -228,7 +278,7 @@ int main() {
   options.debug = true;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     std::printf("no device: %s\n", e.what());
     return e.code == rhi::kUnsupportedAdapter ? 77 : 1;

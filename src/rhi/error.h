@@ -14,7 +14,8 @@ namespace kamata::rhi {
 constexpr long kLimitExceeded = static_cast<long>(0x80004005L);
 
 // The code of a failure of Device::create that says this adapter cannot do what the renderer needs (shader model 6.5 and resource
-// binding tier 3): a test may skip an adapter for it, and for no other failure. (DXGI_ERROR_UNSUPPORTED.)
+// binding tier 3), or that the program has no backend for the device asked for (rhi/device_factory.cpp): a test may skip an adapter for it, and
+// for no other failure. (DXGI_ERROR_UNSUPPORTED.)
 constexpr long kUnsupportedAdapter = static_cast<long>(0x887A0004L);
 
 // The code of a failure that is the debug layer's own report (Device::create with DeviceOptions::debug): an invalid call it found, thrown by

@@ -16,6 +16,8 @@
 #include "host/cinematic_plan.h"
 #include "host/cinematic_scene.h"
 #include "host/live/cinematic_pictures.h"
+#include "host/live/device_support.h"
+#include "host/options.h"
 #include "host/steady_clock.h"
 #include "render/frame/frame_recorder.h"
 #include "rhi/error.h"
@@ -25,8 +27,9 @@ namespace kamata::tool {
 namespace {
 
 void printUsage() {
-  std::fputs("usage: kamatatool cinematic-frame <disc: CHD or folder> --tick N --out <file.png> [--from F] [--out-dir <dir>] [--size WxH] [--adapter name] [--no-debug] [--fill] [--scene-parts N] [--scene-part-weight N]\n", stderr);
+  std::fputs("usage: kamatatool cinematic-frame <disc: CHD or folder> --tick N --out <file.png> [--from F] [--out-dir <dir>] [--size WxH] [--adapter name] [--no-debug] [--fill] [--scene-parts N] [--scene-part-weight N] [--dev-car-split on|off] [--texture-compression]\n", stderr);
   std::fputs(kSceneOptionsUsage, stderr);
+  std::fputs(kCarSplitUsage, stderr);
 }
 constexpr std::uint32_t kFirstTick = 360;   // the game's tick of the set-up's first case
 
@@ -45,7 +48,9 @@ struct FrameArgs {
   ShotOptions options;
   std::string outDir;
   bool fill = false;   // `--fill`: the band fills a wide picture, as in the window (host::live::CinematicPictures)
+  std::optional<bool> carSplit;   // `--dev-car-split on|off`: the developer's switch of the device (`rhi::DeviceOptions::carSplit`), as the window's; not given, the backend's default
   SceneChoice scene;   // `--scene-parts N`, `--scene-part-weight N` (as the race's options): one list unless asked
+  bool textureCompression = false;   // `--texture-compression`: the city's textures as BC7 with an exact alpha (render/texture_codec), as the window's switch
 };
 
 // The option is `--tick N`, the game's tick; the shared shot options take it as the field they call it.
@@ -61,8 +66,15 @@ bool parseFrameArgs(std::span<const std::string_view> args, FrameArgs& parsed) {
         printUsage();
         return false;
       }
+    } else if (const SceneOptionRead split = readCarSplit(args, i, parsed.carSplit); split != SceneOptionRead::NotOne) {
+      if (split == SceneOptionRead::Refused) {
+        printUsage();
+        return false;
+      }
     } else if (args[i] == "--fill") {
       parsed.fill = true;
+    } else if (args[i] == "--texture-compression") {
+      parsed.textureCompression = true;
     } else if (args[i] == "--out-dir" && i + 1 < args.size()) {
       parsed.outDir = std::string(args[++i]);
       own.emplace_back("--out");
@@ -167,8 +179,9 @@ int runCinematicFrame(std::span<const std::string_view> args) {
   settings.renderHeight = options.height;
   settings.temporal = false;
   settings.jitter = false;
+  settings.textureCompression = parsed.textureCompression;
   const auto cityBegan = std::chrono::steady_clock::now();
-  auto scene = host::CinematicScene::load(*game.value, loaded.value, settings, 8);
+  auto scene = host::CinematicScene::load(*game.value, loaded.value, settings, 8, std::nullopt);   // (compressed below, once the device is made)
   if (!scene.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", scene.error.c_str());
     return kExitError;
@@ -183,7 +196,11 @@ int runCinematicFrame(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    device.carSplit = parsed.carSplit;
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
+    // The window compresses on the loader's thread, with the city's load (`loadCinematicScene`); here the device is made after the load, so the same last step comes now, before the upload.
+    const auto textureEncoder = host::live::textureEncoderFor(parsed.textureCompression, options.adapter);
+    scene.value->frames().compressTextures({gpu->supports(rhi::Format::BC7, rhi::FormatSample), textureEncoder.get()});
     const host::SteadyClock clock;
     const auto gpuBegan = std::chrono::steady_clock::now();
     const auto policy = host::characterSkinPolicyOf(std::getenv("KAMATA_CHARACTER_SKIN"));   // the window's setting, for the comparisons with it

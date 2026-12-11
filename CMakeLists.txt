@@ -5,8 +5,31 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if(NOT WIN32)
-  message(FATAL_ERROR "Kamata's first version is Windows PC only (plan, section 8, Later ports).")
+# Windows (Direct3D 12) is the shipped platform. macOS is the K13 port (plan, section 8; docs/status/k13/phase1.md): phase 1 builds the libraries, tools and
+# tests with no graphics backend (rhi/device_factory.cpp refuses a device, so GPU tests skip) and no host shell; the Metal backend and the Mac shell follow.
+# KAMATA_RHI_BACKEND is the one answer to "which graphics backend is built": it picks src/rhi's sources and the define the backend dispatch tests (KAMATA_RHI_D3D12,
+# KAMATA_RHI_METAL). Metal (macOS, K13 phase 2: docs/status/k13/phase1.md) is written in Objective-C++ (src/rhi/metal/*.mm).
+# KAMATA_SHADER_FORMAT is what cmake/Shaders.cmake bakes each entry point into: DXIL for D3D12. On the Mac, DXIL too when DXC is found (built from source into
+# local/deps, K13; third_party/PROVENANCE.md), which checks every shader against the Mac's DXC; the Metal backend makes no pipeline from DXIL until Apple's Metal Shader
+# Converter turns it into metallibs (the next step). Without DXC: Placeholder, a one-byte blob no pipeline is made from.
+if(WIN32)
+  set(KAMATA_PLATFORM_WINDOWS ON)
+  set(KAMATA_PLATFORM_MAC OFF)
+  set(KAMATA_RHI_BACKEND D3D12)
+  set(KAMATA_SHADER_FORMAT DXIL)
+elseif(APPLE)
+  set(KAMATA_PLATFORM_WINDOWS OFF)
+  set(KAMATA_PLATFORM_MAC ON)
+  set(KAMATA_RHI_BACKEND Metal)
+  find_program(KAMATA_DXC dxc HINTS "${CMAKE_SOURCE_DIR}/local/deps/src/dxc/build/bin" DOC "DXC shader compiler (built from source on the Mac)")
+  if(KAMATA_DXC)
+    set(KAMATA_SHADER_FORMAT DXIL)
+  else()
+    set(KAMATA_SHADER_FORMAT Placeholder)
+  endif()
+  enable_language(OBJCXX)   # OBJCXX_STANDARD follows CMAKE_CXX_STANDARD; only src/rhi/metal has .mm sources
+else()
+  message(FATAL_ERROR "Kamata builds on Windows and, from K13, macOS (plan, section 8, Later ports).")
 endif()
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake")
@@ -64,9 +87,13 @@ add_subdirectory(src/assets)
 add_subdirectory(src/load)
 add_subdirectory(src/audio)
 add_subdirectory(src/flow)
-add_subdirectory(third_party/fsr2)
+if(KAMATA_PLATFORM_WINDOWS)
+  add_subdirectory(third_party/fsr2)   # FSR 2's Direct3D 12 backend; the Mac's upscaler is K13's (MetalFX)
+endif()
 add_subdirectory(src/rhi)
 add_subdirectory(src/render/frontend)
+add_subdirectory(third_party/bc7enc)   # the BC7 encoder (MIT); only src/render/texture_codec links it
+add_subdirectory(src/render/texture_codec)
 add_subdirectory(src/render/hud)
 add_subdirectory(src/render/menu)
 add_subdirectory(src/render/hud_pass)

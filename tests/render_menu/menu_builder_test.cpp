@@ -1090,6 +1090,14 @@ void testRaceSends() {
       CHECK(q.y == 44.0f && std::fabs(q.colour.red - 100.0f / 255.0f) < 1e-6f && std::fabs(q.colour.green - 132.0f / 255.0f) < 1e-6f && std::fabs(q.colour.blue - 121.0f / 255.0f) < 1e-6f && q.colour.alpha == 1.0f);
     }
   }
+  {   // a helper recorded in the wrong shape (the arguments in `extra`, no integers after the address: the status report's glow once was) draws nothing and counts as not drawn
+    view::MenuCallFrame frame;
+    view::MenuCall wrong = helperCall(0x25A110, {});
+    wrong.extra = {0x104, 0x8C, 0x140, 0xB0};
+    frame.calls = {wrong};
+    const MenuLayerResult r = buildMenuLayer(frame, art, text, 853.0f);
+    CHECK(r.layer.triangles.empty() && r.layer.quads.empty() && r.stats.notDrawn.size() == 1);
+  }
   {   // playtest 3.2: the oval closed (a = b = 0, the pick panel's first tick) is drawn, as the game draws it: the outer band closes on the centre, opaque, so the 4:3 screen is black (it drew nothing before)
     view::MenuCallFrame frame;
     frame.calls = {helperCall(0x25A110, {0, 0, 0x1A3, 0xCE})};

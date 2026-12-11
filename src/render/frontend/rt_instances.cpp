@@ -8,6 +8,7 @@
 #include "render/frontend/rt_frame.h"
 #include "render/frontend/rt_lighting.h"
 #include "render/frontend/rt_occluder.h"
+#include "render/frontend/texture_filtering.h"
 
 namespace kamata::render {
 
@@ -104,7 +105,7 @@ RtChoice chooseRayTracing(const Settings& settings, Scene& scene, bool deviceHas
     for (const SceneBlockLamps& block : scene.courseLamps) choice.state.litCourse = choice.state.litCourse || !block.lamps.empty();
   }
   if (asked.rtLighting) choice.options.bake = makeLightingBake(scene, startLight, choice.state, textureClasses, tunnelNodes);   // (L2a: the course's normals are written into the scene here and only here, before it is uploaded; it needs the lit course's kind above)
-  if (asked.reflections) choice.reflectionMipBytes = addReflectionMips(scene);   // (RT3: the course's pictures get their mips here and only here, before anything is uploaded)
+  if (asked.reflections) choice.mipBytes = extendTextureMips(scene);   // (RT3: the course's pictures get their mips here and only here, before anything is uploaded; the pass adds nothing to a scene texture filtering already extended)
   return choice;
 }
 

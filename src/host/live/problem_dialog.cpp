@@ -12,6 +12,9 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <sys/sysctl.h>
 #endif
 
 namespace kamata::host::live {
@@ -23,6 +26,19 @@ std::string systemMemoryText() {
   if (!GlobalMemoryStatusEx(&status)) return {};
   const auto mib = [](unsigned long long bytes) { return std::to_string(bytes >> 20) + " MiB"; };
   return mib(status.ullAvailPhys) + " of " + mib(status.ullTotalPhys) + " of the memory is free, " + mib(status.ullAvailPageFile) + " of " + mib(status.ullTotalPageFile) + " of the commit limit.";
+#elif defined(__APPLE__)
+  std::uint64_t total = 0;
+  std::size_t size = sizeof total;
+  vm_statistics64_data_t vm{};
+  mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+  vm_size_t page = 0;
+  if (sysctlbyname("hw.memsize", &total, &size, nullptr, 0) != 0 || host_page_size(mach_host_self(), &page) != KERN_SUCCESS ||
+      host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &count) != KERN_SUCCESS) {
+    return {};
+  }
+  const auto mib = [](std::uint64_t bytes) { return std::to_string(bytes >> 20) + " MiB"; };
+  const std::uint64_t available = (static_cast<std::uint64_t>(vm.free_count) + vm.inactive_count + vm.purgeable_count) * page;   // what the system can give without paging
+  return mib(available) + " of " + mib(total) + " of the memory is free.";
 #else
   return {};
 #endif
@@ -38,6 +54,7 @@ FailureEnd concludeFailure(const std::optional<FailureReport>& report, bool show
 }
 
 void DialogProblemSink::tell(const std::string& what, const std::string& detail) {
+  ++told_;
   const std::string memory = systemMemoryText();
   std::fprintf(stderr, "kamata: %s %s %s\n", what.c_str(), detail.c_str(), memory.c_str());
   if (!showDialogs_) return;

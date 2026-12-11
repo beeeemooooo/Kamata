@@ -3,6 +3,7 @@
 // shell and its footprint) is drawn through buildFrame and the executor, read back, and compared with what the arithmetic of the shader says. Exit
 // codes: 0 every adapter that could run passed, 1 a check failed or the device was lost, 77 nothing could run (no adapter with what the renderer
 // needs), as the RHI's smoke test.
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -477,6 +478,178 @@ void checkTurntableSweep(rhi::Device& device, const Scene& base, const CommandSt
 // One adapter: three frames (still, moved, fogged) through the frontend and the executor, and the pictures and targets checked.
 // `stencilRef`: what the device says of the pixel shader's stencil reference (K10 draw steps): Auto is the adapter's report; On makes the executor try the one-step band pairs whatever the adapter says, which a driver that
 // refuses the pipeline (the NVIDIA one) must meet with the fallback to the pairs, the picture the same.
+// The scene with two more window facades under the first two (K13 performance round 6, `makeItemSteps`), their picture two texels, opaque on the left and of alpha 0.5 on the right, read nearest:
+//   - one quad (x -5.5 to -4.5): its left half is of the high band and its right half of the low one, so the item's steps draw it whole and then clear the mark of the low pixels (`PlannedStep::markOnly`);
+//   - (a strip of an opaque material that writes no alpha is under them: the solid draw)
+//   - two quads over each other in one plane, one item (x -4.5 to -3.5): the first grey with the picture mirrored (low on the left), the second white (high on the left). The left pixels are a low pixel under a high
+//     one at the same depth: the band pair leaves the grey low pixel and no mark, and the item's steps keep its pair (`itemOverlapsItselfInPlane`).
+// Each is drawn again with the reflection picture, which shows where the mark is clear.
+Scene makeMarkScene() {
+  Scene scene = makeScene();
+  SceneTexture mixed;
+  mixed.levels.push_back({2, 1, {0xFF00FF00u /* green, opaque */, 0x8000FF00u /* green, alpha 0.5 */}});
+  const auto mixedTexture = static_cast<std::uint32_t>(scene.textures.size());
+  scene.textures.push_back(mixed);
+  kamata::assets::geometry::Material facade;
+  facade.primitive.textured = true;
+  Material base = convertRedrawnCourseMaterial(facade, {TextureId{mixedTexture}, false}).value;
+  base.magnify = base.minify = Filter::Nearest;
+  const auto baseMaterial = static_cast<std::uint32_t>(scene.materials.size());
+  scene.materials.push_back(base);
+  SceneMesh& wall = scene.meshes[0];
+  const float white[4] = {1, 1, 1, 1}, grey[4] = {0.5f, 0.5f, 0.5f, 1};
+  const auto firstIndex = [&wall] { return static_cast<std::uint32_t>(wall.indices.size()); };
+  std::vector<MeshItem>& items = scene.courseBlocks[0][0].items;
+  const std::uint32_t single = firstIndex();
+  addQuad(wall, -5.5f, 0.7f, -4.5f, 1.7f, 10, white);
+  const std::uint32_t pair = firstIndex();
+  const std::uint32_t mirrored = addQuad(wall, -4.5f, 0.7f, -3.5f, 1.7f, 10, grey);
+  for (std::uint32_t k = 0; k < 4; ++k) wall.vertices[mirrored + k].uv[0] = 1.0f - wall.vertices[mirrored + k].uv[0];
+  addQuad(wall, -4.5f, 0.7f, -3.5f, 1.7f, 10, white);
+  const std::uint32_t redraws = firstIndex();
+  addQuad(wall, -5.5f, 0.7f, -4.5f, 1.7f, 10, white);
+  addQuad(wall, -4.5f, 0.7f, -3.5f, 1.7f, 10, white);
+  items.push_back({single, 6, MaterialId{baseMaterial}});
+  items.push_back({pair, 12, MaterialId{baseMaterial}});
+  for (const std::uint32_t first : {redraws, redraws + 6}) {
+    MeshItem redraw{first, 6, MaterialId{kGlassMaterial}};
+    redraw.glass = true;
+    redraw.glassPoint[2] = 100.0f;
+    items.push_back(redraw);
+  }
+  // A strip under them of a material that leaves the picture's alpha alone, its picture opaque: its item's steps draw it with all four channels written (`makeStatePipeline`'s `solid`), the alpha the picture had.
+  Material strip = textured(1);
+  strip.state.output.write.alpha = false;
+  const std::uint32_t stripIndex = firstIndex();
+  addQuad(wall, -5.5f, 1.9f, -3.5f, 2.4f, 10, white);
+  items.push_back({stripIndex, 6, MaterialId{static_cast<std::uint32_t>(scene.materials.size())}});
+  scene.materials.push_back(strip);
+  return scene;
+}
+
+// The picture of `makeMarkScene` on `device`. Empty when it could not be drawn.
+std::vector<std::uint8_t> markPicture(rhi::Device& device) {
+  const Scene scene = makeMarkScene();
+  Settings settings;
+  settings.renderWidth = settings.renderHeight = kSize;
+  settings.jitter = false;
+  Executor executor(device, scene, 2);
+  const SceneTargets targets = makeSceneTargets(device, kSize, kSize);
+  Layer2d layer;
+  const auto still = makeFacts(0.0f, false);
+  const auto frame = built({*still, *still, 1.0f, 0, layer}, {}, settings, scene);
+  if (!frame->ok() || !draw(device, executor, frame->value.stream, targets, 0)) return {};
+  return readColourRgba8(device, *targets.colour);
+}
+
+// The items' own steps (`makeItemSteps`) leave the picture the materials' steps leave, the picture's alpha but for what a solid item writes over a window batch (none here), and the marks: a pixel of the low band has
+// no mark after the item drawn whole and then marked (the glass shows), a pixel of the high band keeps it (no glass), and an item that overlaps itself in one plane ends as its band pair does. Until 2026-12-09 the
+// picture was compared byte for byte with the general steps' (gone with the general shaders, the PC's A/B): it is now held by its hash on the two adapters it was equal on, every channel of every pixel.
+void checkItemSteps(rhi::Device& device) {
+  const std::vector<std::uint8_t> image = markPicture(device);
+  CHECK(image.size() == std::size_t{4} * kSize * kSize);
+  if (image.size() != std::size_t{4} * kSize * kSize) return;
+  checkStillPicture(image);                                    // the rest of the scene is as it was
+  CHECK(nearColour(pixel(image, 1, 39), 0, 255, 0));           // the single quad's high half: the mark kept, no glass
+  CHECK(nearColour(pixel(image, 4, 39), 0, 128, 128, 4));      // its low half: the mark cleared by the mark step, the glass (blue at half) over the green
+  CHECK(nearColour(pixel(image, 7, 39), 128, 64, 0, 4));       // the pair's left: the grey low pixel under the white high one is what is left, with no mark: the glass (red at half) over half the green
+  CHECK(nearColour(pixel(image, 10, 39), 0, 128, 128, 4));     // the pair's right: the white low pixel drawn last, the glass over it
+  CHECK(nearColour(pixel(image, 1, 45), 255, 0, 0) && pixel(image, 1, 45)[3] == 255);   // the strip: its first texel, the picture's alpha as it was
+  const std::uint64_t hash = kamata::core::fnv1a64(image.data(), image.size());
+  // Held on the adapters it was taken on; any other prints that it is not compared (the per-adapter pins' convention: host_menu_pixel_pins.cmake, character_skin_pins.cmake) and is checked by the pixels above alone.
+  if (device.adapterName() == "NVIDIA GeForce RTX 5070 Ti") {
+    std::printf("    the items' steps: picture hash %016llx\n", static_cast<unsigned long long>(hash));
+    CHECK(hash == 0x20bd91bace6feec6ULL);
+  } else if (device.adapterName() == "Apple M3 Pro") {
+    std::printf("    the items' steps: picture hash %016llx\n", static_cast<unsigned long long>(hash));
+    CHECK(hash == 0x71e669b48b1cb82eULL);
+  } else {
+    std::printf("    the items' steps: unpinned on %s: %016llx (not compared)\n", device.adapterName().c_str(), static_cast<unsigned long long>(hash));
+  }
+}
+
+// The scene with a car body part of three runs of eight triangles each in the car's own plane, drawn after the shell (K13 round 9, `makeCarSplits`): red of alpha one (x -1.5 to 0.25), green of alpha 0.75
+// (-0.75 to 0.75) and blue of alpha one (-0.25 to 1.5), each over the one before at the same depth. Its material is the race's (source over, the race test, the alpha written): the passing high band draws the
+// red and the blue, the low band then the green over both. A device that splits car items draws the red and the blue solid in the high band's step and must leave the same picture.
+Scene makeSplitScene() {
+  Scene scene = makeScene();
+  SceneMesh body;
+  const auto run = [&body](float x0, float x1, float r, float g, float b, float alpha) {
+    for (int slice = 0; slice < 4; ++slice) {   // four quads along z: eight triangles
+      const float z0 = -3.0f + 0.75f * static_cast<float>(slice), z1 = z0 + 0.75f;
+      const auto base = static_cast<std::uint32_t>(body.vertices.size());
+      for (const auto& c : {std::array<float, 2>{x0, z0}, std::array<float, 2>{x1, z0}, std::array<float, 2>{x0, z1}, std::array<float, 2>{x1, z1}}) {
+        SceneVertex v;
+        v.position[0] = c[0];
+        v.position[2] = c[1];
+        v.normal[1] = -1.0f;
+        v.colour[0] = r;
+        v.colour[1] = g;
+        v.colour[2] = b;
+        v.colour[3] = alpha;
+        body.vertices.push_back(v);
+      }
+      for (const std::uint32_t i : {0u, 1u, 2u, 2u, 1u, 3u}) body.indices.push_back(base + i);
+    }
+  };
+  run(-1.5f, 0.25f, 1.0f, 0.0f, 0.0f, 1.0f);
+  run(-0.75f, 0.75f, 0.0f, 1.0f, 0.0f, 0.75f);
+  run(-0.25f, 1.5f, 0.0f, 0.0f, 1.0f, 1.0f);
+  const auto mesh = MeshId{static_cast<std::uint32_t>(scene.meshes.size())};
+  scene.meshes.push_back(body);
+  Material paint;
+  paint.state.output.blend = behaviour::kSourceOver;
+  paint.state.output.alphaTest = behaviour::kRaceTest;
+  const auto material = MaterialId{static_cast<std::uint32_t>(scene.materials.size())};
+  scene.materials.push_back(paint);
+  MeshDraws draws;
+  draws.mesh = mesh;
+  draws.items = {{0, 72, material}};
+  scene.cars[0].levels[4].push_back({CarFrame::Car, 0, draws, SceneCarPartKind::Plain, {}});
+  return scene;
+}
+
+// The picture of `makeSplitScene` on the built backend's device, splitting car items or not (`DeviceOptions::carSplit`: either backend does when asked). `split`: the device did, `pipelines` the executor's count.
+std::vector<std::uint8_t> splitPicture(std::size_t adapter, bool carSplit, bool& split, std::size_t& pipelines) {
+  rhi::DeviceOptions options;
+  options.adapter = std::to_string(adapter);
+  options.debug = true;
+  options.carSplit = carSplit;
+  const std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::builtBackend(), options);
+  split = device->caps().splitCarItems;
+  const Scene scene = makeSplitScene();
+  Settings settings;
+  settings.renderWidth = settings.renderHeight = kSize;
+  settings.jitter = false;
+  Executor executor(*device, scene, 2);
+  pipelines = executor.pipelineCount();
+  const SceneTargets targets = makeSceneTargets(*device, kSize, kSize);
+  Layer2d layer;
+  const auto still = makeFacts(0.0f, false);
+  const auto frame = built({*still, *still, 1.0f, 0, layer}, {}, settings, scene);
+  if (!frame->ok() || !draw(*device, executor, frame->value.stream, targets, 0)) return {};
+  return readColourRgba8(*device, *targets.colour);
+}
+
+// The car bodies split by triangle (`makeCarSplits`, `forEachSplitDraw`, docs/behaviour/render-execute.md 2.3) leave the picture the material's steps leave, every channel of every pixel; the split device made the
+// solid runs' pipeline (one more), so the item was split; and the green run shows over the red and the blue.
+void checkCarSplit(std::size_t adapter) {
+  bool split = false, plainSplit = false;
+  std::size_t pipelines = 0, plainPipelines = 0;
+  const std::vector<std::uint8_t> plain = splitPicture(adapter, false, plainSplit, plainPipelines);
+  CHECK(plain.size() == std::size_t{4} * kSize * kSize && !plainSplit);
+  if (plain.size() != std::size_t{4} * kSize * kSize) return;
+  std::size_t green = 0;
+  for (std::size_t i = 0; i < plain.size(); i += 4) green += plain[i + 1] > 96 && plain[i] < 96 && plain[i + 2] < 96 ? 1 : 0;
+  CHECK(green > 0);   // the low band's run is seen
+  const std::vector<std::uint8_t> image = splitPicture(adapter, true, split, pipelines);
+  CHECK(split);   // asked for: every backend splits (Direct3D 12 too, though not by default)
+  if (!split) return;
+  CHECK(pipelines == plainPipelines + 1);   // the solid runs' pipeline: the item was split
+  CHECK(image == plain);
+  std::printf("    the car split: the picture is the unsplit one's %s\n", image == plain ? "byte for byte" : "NOT");
+}
+
 int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
   rhi::DeviceOptions options;
   options.adapter = std::to_string(adapter);
@@ -484,7 +657,7 @@ int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
   options.shaderStencilRef = stencilRef;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     const bool unsupported = e.code == rhi::kUnsupportedAdapter;
     std::printf("  %s: %s\n", unsupported ? "SKIP" : "ERROR", e.what());
@@ -501,7 +674,11 @@ int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
     std::printf("    the adapter says %s, the scene is drawn %s\n", device->caps().shaderStencilRef ? "yes" : "no", executor.stencilFromShader() ? "with the reference from the shader" : "with the band pairs");
     CHECK(!executor.stencilFromShader() || device->caps().shaderStencilRef);   // never without the device's word
     const SceneTargets targets = makeSceneTargets(*device, kSize, kSize);
-    CHECK(executor.pipelineCount() == 13 && executor.frameSlots() == 2);   // the halos' and glares' one (additive, no depth attached), the shadows' three (front faces, back faces, darkening), the window glass's (the facades' state is the plain one's), the character shadow's and the materials' distinct states: plain, the course's blend (passing and failing), the car layer's (the same two, writing the alpha), the added layer, the sky's added piece
+    // 13 + 1 (the halos' and the glares' steps have a pixel shader each: two pipelines where the general shader, gone 2026-12-09, had one) + 9 (the world's build of the materials' nine states: this scene's
+    // materials are all drawn by world passes) + 1 (the plain state is drawn by the world's two builds: the one for a material whose two axes both repeat or both clamp, `simpleWraps`, and the other)
+    // + 3 (the items' own, `makeItemSteps`: the plain state's one band with no discard, in each of the two builds (every item here is of one band), and the window glass's redraw with its test settled (its texels are all above zero))
+    const std::size_t expectedPipelines = 13 + 1 + 9 + 1 + 3;
+    CHECK(executor.pipelineCount() == expectedPipelines && executor.frameSlots() == 2);   // the halos' and glares' one (additive, no depth attached), the shadows' three (front faces, back faces, darkening), the window glass's (the facades' state is the plain one's), the character shadow's and the materials' distinct states: plain, the course's blend (passing and failing), the car layer's (the same two, writing the alpha), the added layer, the sky's added piece
 
     Layer2d layer;
     const auto still = makeFacts(0.0f, false);
@@ -515,6 +692,8 @@ int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
     // The stored hash of the still frame (BASELINES "K3 R3 slice 3", re-measured for K9 on main 3f10ee67 and on k9/gate): K9's "off is byte-identical" check. It is the rasteriser of this adapter's, not an
     // adapter-neutral value, so it is held only on the adapter it was taken on; other adapters print theirs and are checked by checkStillPicture's arithmetic alone.
     if (device->adapterName() == "NVIDIA GeForce RTX 5070 Ti") CHECK(imageHash == 0x23d11b6e7408227cULL);
+    // The Apple M3 Pro (K13 slice 7): the hash this test prints on the Mac for both of its draws; the Mac draws the band-pair path (no `SV_StencilRef`) and the hash equals the band-pair picture printed on 2026-11-12 (likely the AMD iGPU's; the owner confirms on Windows) (BASELINES, 2026-11-12 row). Held on this adapter only.
+    if (device->adapterName() == "Apple M3 Pro") CHECK(imageHash == 0x99ecf204c88e68a4ULL);
     checkStillPicture(image);
     for (const unsigned wanted : {2u, 3u, 5u, 64u}) checkPartsMatch(*device, executor, first->value.stream, targets, 1, wanted);   // K10: the same picture in more lists (the slot the next draw does not use)
     CHECK(draw(*device, executor, first->value.stream, targets, 0));
@@ -549,7 +728,7 @@ int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
     {
       StagedScene staged(*device, scene);
       executor.replaceScene(staged);
-      CHECK(executor.frameSlots() == 2 && executor.pipelineCount() == 13);
+      CHECK(executor.frameSlots() == 2 && executor.pipelineCount() == expectedPipelines);
       CHECK(draw(*device, executor, first->value.stream, targets, 1));
       CHECK(readColourRgba8(*device, *targets.colour) == image);
       CHECK(draw(*device, executor, first->value.stream, targets, 0));   // a frame later: the old scene is released by now
@@ -787,6 +966,8 @@ int runOn(std::size_t adapter, rhi::ShaderStencilRef stencilRef) {
     bad.transforms.resize(1000);
     CHECK(refused(bad, 0));
     checkRecorderParts(*device, scene, first->value.stream, second->value.stream);
+    if (stencilRef == rhi::ShaderStencilRef::Auto) checkItemSteps(*device);
+    if (stencilRef == rhi::ShaderStencilRef::Auto) checkCarSplit(adapter);
     device->flush();
     for (const rhi::DebugMessage& m : device->takeDebugMessages()) CHECK(!m.clearValueMismatch());   // every pass clears to its target's creation value
   } catch (const rhi::Error& e) {

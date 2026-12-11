@@ -204,7 +204,7 @@ int runResultsShot(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     render::MenuRecorder recorder(*gpu, setup.value->data->art.sheets, 1);
     const auto output = gpu->createTexture(shotOutputDesc(options, "results-shot output"));
     const ShotRun shotRun{parsed, *gpu, recorder, *output, results, stem, last};

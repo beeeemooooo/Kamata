@@ -32,6 +32,10 @@ class ScreenPass {
   // Fails, touching nothing, for a draw the encoding refuses (`buildScreenQuads`) or an output that is not RGBA8. `fill` enlarges the shown picture (`PictureResolve`, screen_fill.h); none shows it 4:3.
   core::Status record(rhi::CommandList& cl, const ScreenDraw& draw, rhi::Texture& output, std::uint32_t slot, const ScreenFill& fill = {});
 
+  // The picture and its copy go (retired: a frame in flight may still read them) until the next `record` makes them again (memory audit 2026-12-10, C: a race holds none of the screens' pictures). A screen
+  // is drawn whole every picture, so nothing is lost.
+  void releasePicture();
+
  private:
   ScreenPass(rhi::Device& device, PreparedPictures&& images, std::uint32_t framesInFlight, bool wait);
   struct Impl;

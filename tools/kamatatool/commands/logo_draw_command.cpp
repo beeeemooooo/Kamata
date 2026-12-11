@@ -55,7 +55,7 @@ int runLogoDraw(std::span<const std::string_view> args) {
     rhi::DeviceOptions device;
     device.adapter = options.adapter;
     device.debug = options.debug;
-    const auto gpu = rhi::Device::create(rhi::Backend::D3D12, device);
+    const auto gpu = rhi::Device::create(rhi::builtBackend(), device);
     render::LogoRecorder recorder(*gpu, *art.value, 1);   // the recorder the windowed run draws the logo with
     const auto output = gpu->createTexture(shotOutputDesc(options, "logo-draw output"));
     std::uint64_t hash = 0;

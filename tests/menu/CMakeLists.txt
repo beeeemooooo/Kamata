@@ -42,6 +42,9 @@ kamata_add_test(menu_card_unit kamata_menu_card_tests SOURCES card_test.cpp LIBS
 # The status report's lifted inline rules over made-up values (U1a, ledger-rules part 2; header-only, so the test needs no screen code).
 kamata_add_test(menu_status_rules_unit kamata_menu_status_rules_tests SOURCES status_rules_test.cpp LIBS kamata_core kamata_ui_menus)
 
+# The status report's page records its glow as the oval race helper with its arguments (the glitch of a light wedge ending at the 4:3 edge of a wide window).
+kamata_add_test(menu_status_report_page_unit kamata_menu_status_report_page_tests SOURCES status_report_page_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
+
 # The registry against the ledger (a list generated into ledger_rows.h): every screen of the ledger has its row and says it is not ported.
 kamata_add_test(menu_registry_unit kamata_menu_registry_tests SOURCES registry_test.cpp LIBS kamata_core kamata_view kamata_ui_menus)
 

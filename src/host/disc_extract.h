@@ -45,7 +45,7 @@ std::filesystem::path unfinishedUnpackOf(const std::filesystem::path& folder);
 // - Removed: a killed unpack (its lock not held), removed.
 // - InProgress: another start's live unpack (its lock held), left alone.
 // - NotOurs: no lock, a link or not a folder; left alone, never deleted.
-// - CouldNotRemove: a killed unpack that could not be removed.
+// - CouldNotRemove: a killed unpack that could not be removed (its lock file or its folder).
 enum class UnfinishedUnpack : std::uint8_t { None, Removed, InProgress, NotOurs, CouldNotRemove };
 UnfinishedUnpack clearUnfinishedUnpack(const std::filesystem::path& folder);
 

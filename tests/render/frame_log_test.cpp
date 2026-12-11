@@ -152,11 +152,12 @@ void checkText() {
 // K9 C0: the header's version. The new header adds the GPU time of the passes K9 adds and the video memory; the old header (four passes) still reads, its missing columns 0, and `analyzeFrameLog` makes
 // no figure of what a log lacks.
 void checkVersions() {
-  CHECK(kFrameLogVersion == 5 && frameLogHeader() == frameLogHeader(5) && frameLogHeader() != frameLogHeader(4) && frameLogHeader() != frameLogHeader(3) && frameLogHeader() != frameLogHeader(2) && frameLogHeader() != frameLogHeader(1));
-  const std::string v1 = frameLogHeader(1), v2 = frameLogHeader(2), v3 = frameLogHeader(3), v4 = frameLogHeader(4), v5 = frameLogHeader(5);
+  CHECK(kFrameLogVersion == 6 && frameLogHeader() == frameLogHeader(6) && frameLogHeader() != frameLogHeader(5) && frameLogHeader() != frameLogHeader(4) && frameLogHeader() != frameLogHeader(3) && frameLogHeader() != frameLogHeader(2) && frameLogHeader() != frameLogHeader(1));
+  const std::string v1 = frameLogHeader(1), v2 = frameLogHeader(2), v3 = frameLogHeader(3), v4 = frameLogHeader(4), v5 = frameLogHeader(5), v6 = frameLogHeader(6);
   CHECK(v3 == v2 + ",gpu_frame_span_ns" && frameLogVersionOf(v3) == 3);   // version 3 is version 2 and the GPU span of the frame's list
   CHECK(v4 == v3 + ",gpu_end_from_start_ns" && frameLogVersionOf(v4) == 4);   // version 4 is version 3 and the time from the picture's start to the GPU's end of it
   CHECK(v5 == v4 + ",gpu_post_ns" && frameLogVersionOf(v5) == 5);   // version 5 is version 4 and the GPU time of the post passes
+  CHECK(v6 == v5 + ",picture_period_ns" && frameLogVersionOf(v6) == 6);   // version 6 is version 5 and the pacing's picture period (the rate ladder's level)
   CHECK(v1.find("tlas") == std::string::npos && v1.back() == 's' && v2.find(v1) == 0);   // version 2 is version 1 and more columns at the end
   CHECK(v2.substr(v1.size()) == ",gpu_tlas_build_ns,gpu_rt_shadows_ns,gpu_rt_reflections_ns,gpu_anti_aliasing_ns,vram_mib");
   CHECK(frameLogVersionOf(v1) == 1 && frameLogVersionOf(v2) == 2 && frameLogVersionOf("frame,ticks") == 0 && frameLogVersionOf("") == 0);
@@ -168,15 +169,23 @@ void checkVersions() {
     run[k].gpuFrameSpanNs = 1'500'000 + static_cast<std::int64_t>(k);
     run[k].gpuEndFromStartNs = 9'000'000 + static_cast<std::int64_t>(k);
     run[k].gpuPostNs = k % 2 == 0 ? 2'200'000 + static_cast<std::int64_t>(k) : 0;
+    run[k].picturePeriodNs = k < 4 ? 8'333'333 : 16'666'667;
   }
   // The new header round-trips every column.
   const auto parsed2 = parseFrameLog(textOf(run));
-  CHECK(parsed2.ok() && parsed2.value.version == 5 && parsed2.value.records.size() == run.size());
+  CHECK(parsed2.ok() && parsed2.value.version == 6 && parsed2.value.records.size() == run.size());
   bool same = parsed2.ok();
   for (std::size_t k = 0; same && k < run.size(); ++k)
     same = parsed2.value.records[k].gpuExtraNs == run[k].gpuExtraNs && parsed2.value.records[k].vramMiB == run[k].vramMiB && parsed2.value.records[k].gpuFrameSpanNs == run[k].gpuFrameSpanNs &&
-           parsed2.value.records[k].gpuEndFromStartNs == run[k].gpuEndFromStartNs && parsed2.value.records[k].gpuPostNs == run[k].gpuPostNs && formatFrameLogRow(parsed2.value.records[k]) == formatFrameLogRow(run[k]);
+           parsed2.value.records[k].gpuEndFromStartNs == run[k].gpuEndFromStartNs && parsed2.value.records[k].gpuPostNs == run[k].gpuPostNs &&
+           parsed2.value.records[k].picturePeriodNs == run[k].picturePeriodNs && formatFrameLogRow(parsed2.value.records[k]) == formatFrameLogRow(run[k]);
   CHECK(same);
+  // A version 5 log reads with the picture period 0 and writes back as version 5.
+  std::string v5Text = v5 + "\n";
+  for (const FrameLogRecord& r : run) v5Text += formatFrameLogRow(r, 5) + "\n";
+  const auto parsedV5 = parseFrameLog(v5Text);
+  CHECK(parsedV5.ok() && parsedV5.value.version == 5 && parsedV5.value.records.size() == run.size() && parsedV5.value.records[0].picturePeriodNs == 0 && parsedV5.value.records[0].gpuPostNs == run[0].gpuPostNs);
+  CHECK(parsedV5.ok() && formatFrameLogRow(parsedV5.value.records[2], 5) == formatFrameLogRow(run[2], 5));
   // A version 4 log reads with the new column 0 and writes back as version 4.
   std::string v4Text = v4 + "\n";
   for (const FrameLogRecord& r : run) v4Text += formatFrameLogRow(r, 4) + "\n";

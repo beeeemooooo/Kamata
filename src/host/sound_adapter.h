@@ -20,7 +20,6 @@ namespace kamata::host {
 // What the adapter did not turn into a command, by cause (the register rows D654 and D655 say which end when).
 struct SoundAdapterCounts {
   std::uint64_t memoryClips = 0;        // `sim::StreamMemoryClip`: a clip in the game's own memory, which this program has none of (streams.md 4): the slot goes silent
-  std::uint64_t pairWhilePlaying = 0;   // `sim::StreamDiscPair` for a music that already plays: the mixer has no change of pair, the music keeps its pair (audio-host.md 8.5)
   std::uint64_t badStream = 0;          // a stream event that names a slot outside 0 to 2
   std::uint64_t badVoice = 0;           // an event that names a voice outside 0 to 47
   std::uint64_t badHalf = 0;            // an event that names a half other than 0 and 1
@@ -30,7 +29,6 @@ struct SoundAdapterCounts {
   // Adds `o`'s counts to these (a field added above is added here too).
   SoundAdapterCounts& operator+=(const SoundAdapterCounts& o) {
     memoryClips += o.memoryClips;
-    pairWhilePlaying += o.pairWhilePlaying;
     badStream += o.badStream;
     badVoice += o.badVoice;
     badHalf += o.badHalf;
@@ -39,7 +37,7 @@ struct SoundAdapterCounts {
     return *this;
   }
 };
-static_assert(sizeof(SoundAdapterCounts) == 7 * sizeof(std::uint64_t), "a field added to SoundAdapterCounts must be added to its operator+=");
+static_assert(sizeof(SoundAdapterCounts) == 6 * sizeof(std::uint64_t), "a field added to SoundAdapterCounts must be added to its operator+=");
 
 // What the game reads back after a tick's block: the voices' report and the streams' progress, taken together from the one read of the mixer (audio-host.md 2 and 8.5).
 struct SoundReadBack {

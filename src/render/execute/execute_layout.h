@@ -20,7 +20,11 @@
 #define LG_OWNER_CAR 1
 #define SCENE_SLOT_DEPTH 4       // Texture2D<float>: the scene's depth (read by the halos and the glares, which are drawn without the depth attached)
 #define SCENE_SLOT_CHARACTER 5   // StructuredBuffer<CharacterVertexGpu>: the tick's table of the opening cinematic's character, a slot an entry (CHARACTER_VERTEX_BYTES, CharacterVertexGpu of the command stream)
-#define SCENE_FIRST_TEXTURE 6    // texture id i is entry SCENE_FIRST_TEXTURE + i
+#define SCENE_FIRST_TEXTURE 6    // texture id i is two entries: its colour at SCENE_TEXTURE_COLOUR(i) and its alpha at SCENE_TEXTURE_ALPHA(i)
+// A texture's two entries (render/texture_codec): a compressed texture's colour is BC7 decoding to an alpha of exactly 1 and its alpha is an R8 plane of every level; an RGBA8 texture's
+// alpha entry is the scene's one-texel picture of 1 (`GpuScene::opaqueAlpha`). A read multiplies the colour by (1, 1, 1, alpha): exact either way, so every texture is read the same way.
+#define SCENE_TEXTURE_COLOUR(id) (SCENE_FIRST_TEXTURE + 2u * (id))
+#define SCENE_TEXTURE_ALPHA(id) (SCENE_FIRST_TEXTURE + 2u * (id) + 1u)
 #define CHARACTER_VERTEX_BYTES 40
 // What a character row's flags say the table gives (`render::kCharacterRowColour` and `kCharacterRowUv`; executor.cpp checks them): the row's slot and flags are in its normal's first two floats.
 #define CHARACTER_ROW_COLOUR 1u
@@ -70,6 +74,7 @@
 #define MAT_FRONT_ONLY 512u   // an environment surface of types 6 and 7: a triangle with a vertex facing away from the map reflects the map's corner over its whole extent
 #define MAT_BLENDED 1024u     // the state blends (the executor reads it for the reactive mask)
 #define MAT_BILLBOARD 2048u   // a billboard: the vertex shader turns each corner's offset to face the camera and blends the two colours by the frame's weight
+#define MAT_ANISO 4096u       // the player's texture filtering (`Material::aniso`): the read is the 16x anisotropic sampler's at the hardware's gradient level of detail, over every level of the texture; the game's filter, bias and cap are ignored
 
 // MaterialGpu::passTest (the pass state's alpha test, docs/behaviour/car-draw-passes.md 2, course-draw-passes.md 4): enabled in bit 0, the compare from PASS_TEST_COMPARE_SHIFT (3 bits, the PASS_COMPARE_* values), the
 // reference from PASS_TEST_REF_SHIFT (8 bits). gpu_scene.cpp asserts the compare values against `render::Compare`.

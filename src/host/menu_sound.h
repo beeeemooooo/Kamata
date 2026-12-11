@@ -120,7 +120,7 @@ class MenuSound final : public ScreenSound {
   std::int32_t optionLevelOf(std::int32_t ramp);                                // 0x299388
   std::int32_t rampTableLevel(std::int32_t ramp, std::int32_t step);            // the word 0x1E37468 + step * 4 + ramp * 0x40
   std::int32_t pairPlaying();                                                   // 0x2A0580: the pair's first sound plays
-  void reverbDepth(std::int32_t half, std::int32_t first, std::int32_t second, std::int32_t mode);   // 0x295C58
+  void reverbDepth(std::int32_t half, std::int32_t first, std::int32_t second, std::int32_t mode) override;   // 0x295C58
   void streamsSetUp();                                                          // 0x2A0E48 (the slots are reopened when every one is idle; else they are left as they are)
   // The music player's banks (`0x2A00D8(entry, 4, 0)` in the preview's load, `0x29FE60(4)` at its end): `bankSetIn` is `bankIn` noted under the load's set; `bankSetOut` takes every bank of the set out.
   void bankSetIn(std::int32_t entry, std::int32_t set);

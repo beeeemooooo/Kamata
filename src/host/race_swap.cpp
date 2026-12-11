@@ -60,7 +60,7 @@ void RaceSwap::launch(Loader loader) {
       Loaded loaded;
       loaded.race = std::move(made.value);
       // the race's one ray-tracing decision (K9): here, before either half is made, by the helper every path uses; the frames carry the record and the scene's GPU side builds the structures by it
-      if (const auto decided = chooseRayTracingFor(*loaded.race->frames, gpu.rayQuery(), refuse); !decided.ok()) return Result::failure(decided.error, decided.kind);
+      if (const auto decided = decideSceneLoadFor(*loaded.race->frames, gpu.rayQuery(), refuse, gpu.textureCompression()); !decided.ok()) return Result::failure(decided.error, decided.kind);
       loaded.gpu = gpu.prepare(*loaded.race->frames);   // (its copies read the race's texels slice by slice: released at the swap)
       if (dropped.load()) return Result::failure("dropped");   // (the staged scene submitted nothing: it goes to the retire queue, the race is freed here)
       return Result::success(std::move(loaded));

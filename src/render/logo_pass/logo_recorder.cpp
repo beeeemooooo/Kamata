@@ -12,7 +12,7 @@ core::Outcome<std::uint64_t> LogoRecorder::drawField(const view::LogoFrame& fram
 }
 
 core::Outcome<std::uint64_t> LogoRecorder::repeatField(const view::LogoFrame& frame, rhi::Texture& output, std::uint32_t finalUse) {
-  if (slots_.pictures() == 0) return drawField(frame, output, finalUse);
+  if (slots_.pictures() == 0 || !pass_.holdsField()) return drawField(frame, output, finalUse);   // (no field yet, or the pictures were released)
   // A repeat reads the pass's pictures and no primitive buffer: it takes no slot.
   return submitPicture(device_, output, finalUse, [&](rhi::CommandList& cl) { return pass_.show(cl, output); });
 }

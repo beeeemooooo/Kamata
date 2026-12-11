@@ -182,9 +182,9 @@ std::optional<audio::Command> commandOf(std::string_view name, Reader& r, SoundS
   }
   if (name == "reverb") {
     audio::SetReverb reverb;
-    reverb.preset = static_cast<std::uint32_t>(r.get("preset", 0, 0xFFFF));
-    reverb.depthLeft = level(r, "left");
-    reverb.depthRight = level(r, "right");
+    if (const auto mode = r.optional("mode", 0, 0xFFFF)) reverb.mode = static_cast<std::uint32_t>(*mode);
+    reverb.depthLeft = static_cast<std::int16_t>(r.get("left", -0x8000, 0x7FFF));
+    reverb.depthRight = static_cast<std::int16_t>(r.get("right", -0x8000, 0x7FFF));
     reverb.half = static_cast<std::uint32_t>(r.get("half", 0, 0xFFFF, 0));
     return reverb;
   }

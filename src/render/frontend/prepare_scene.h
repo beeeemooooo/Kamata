@@ -22,9 +22,9 @@ struct PreparedScene {
 // `rule`: which level the course's pictures are read at (mip_rule.h): the race passes `Lifted`, the opening cinematic `FirstLevel`. `menuFloor`: the scene also holds the material of the menus' floor tiles
 // (`Scene::menus.floor`); only a menu set asks for it, and a scene without it is what it was. `character`: the opening cinematic's parts, lent for the call (the scene's static rows of the character are made from
 // them, `buildCharacterGeometry`); null in every race and menu set.
-core::Outcome<PreparedScene> prepareSceneAndCrops(const assets::RenderAssets& assets, MipRule rule = MipRule::Lifted, bool menuFloor = false, const assets::CinematicCharacter* character = nullptr);
+core::Outcome<PreparedScene> prepareSceneAndCrops(const assets::RenderAssets& assets, MipRule rule = MipRule::Lifted, bool menuFloor = false, const assets::CinematicCharacter* character = nullptr, CropOptions crop = {});
 
 // The same scene, without the crop's account.
-core::Outcome<Scene> prepareScene(const assets::RenderAssets& assets, MipRule rule = MipRule::Lifted, bool menuFloor = false, const assets::CinematicCharacter* character = nullptr);
+core::Outcome<Scene> prepareScene(const assets::RenderAssets& assets, MipRule rule = MipRule::Lifted, bool menuFloor = false, const assets::CinematicCharacter* character = nullptr, CropOptions crop = {});
 
 }  // namespace kamata::render

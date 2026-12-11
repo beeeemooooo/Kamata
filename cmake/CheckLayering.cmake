@@ -11,8 +11,9 @@ endif()
 
 # Only these directories may see the OS, SDL or a graphics API.
 set(_sdl_re "#[ \t]*include[ \t]*[<\"](SDL3/[A-Za-z_]+\\.h)[>\"]")
-# Matched against the lower-cased text (Windows.h and windows.h are one file on the platform this ships on), so the names here are lower case.
-set(_platform_re "#[ \t]*include[ \t]*[<\"](((windows[a-z]*|winsock2|d3d1[0-9][a-z_]*|d3dcommon|dxgi[0-9a-z_]*|d3dcompiler|dxcapi|dwmapi|dcomp|wrl|wrl/[a-z_]+|pix3?|vulkan/[a-z_.]+|sdl3/[a-z_]+|sdl)\\.h)|(tracy/tracy(d3d1[0-9]|vulkan|opengl|opencl)\\.hpp))[>\"]")
+# Matched against the lower-cased text (Windows.h and windows.h are one file on the platform this ships on), so the names here are lower case. Apple's frameworks (Metal, AppKit, ...)
+# in a nested folder or as C++ headers (metal-cpp's Metal/Metal.hpp) and the POSIX / Darwin system headers count too (K13).
+set(_platform_re "#[ \t]*include[ \t]*[<\"](((windows[a-z]*|winsock2|d3d1[0-9][a-z_]*|d3dcommon|dxgi[0-9a-z_]*|d3dcompiler|dxcapi|dwmapi|dcomp|wrl|wrl/[a-z_]+|pix3?|vulkan/[a-z_.]+|sdl3/[a-z_]+|sdl|unistd|fcntl|pthread|dlfcn|(metal|metalfx|metalkit|quartzcore|appkit|cocoa|foundation|corefoundation|coregraphics|corevideo|iokit|gamecontroller|avfoundation|audiotoolbox|coreaudio|objc|mach|dispatch|sys)/[a-z_/]+)\\.h(pp)?)|(tracy/tracy(d3d1[0-9]|vulkan|opengl|opencl)\\.hpp))[>\"]")
 # An include that climbs out of the including file's directory ties it to the tree's layout: every include is spelled from src/ (or tests/).
 set(_relative_up_re "#[ \t]*include[ \t]*\"\\.\\./")
 # No x86 intrinsics in the simulation or its core.
@@ -58,17 +59,19 @@ set(_audio_include_re "#[ \t]*include[ \t]*[<\"](audio/[A-Za-z0-9_./]+)[>\"]")
 set(_ffx_re "#[ \t]*include[ \t]*[<\"](ffx_[A-Za-z0-9_./]*|dx12/[A-Za-z0-9_./]*)[>\"]")
 # libchdr is the CHD reader's own dependency: no other file reads a disc image.
 set(_chdr_re "#[ \t]*include[ \t]*[<\"](libchdr/[A-Za-z0-9_./]+)[>\"]")
+# bc7enc is the texture codec's own dependency: no other file encodes or decodes a block.
+set(_bc7enc_re "#[ \t]*include[ \t]*[<\"](bc7enc\\.h|bc7decomp\\.h)[>\"]")
 
 # Outside src/rhi, only these RHI headers may be included: the interface, the layout description and the error type. Everything else under rhi/ is internal.
 set(_rhi_public "rhi/gpu.h" "rhi/layout.h" "rhi/error.h" "rhi/present/swapchain.h")
 # The hooks of the RHI's tests (the `kamata_rhi_test_hooks` library, which the shipped program does not link): only tests/ and tools/ include them.
-set(_rhi_test_only "rhi/test_hooks.h")
+set(_rhi_test_only "rhi/test_hooks.h" "rhi/metal/metal_test_hooks.h")   # (the Metal backend's, from slice 7: a tool reads a frame's GPU time through it)
 
 file(GLOB_RECURSE _files RELATIVE ${KAMATA_SOURCE_DIR}
   ${KAMATA_SOURCE_DIR}/src/*.h ${KAMATA_SOURCE_DIR}/src/*.hpp ${KAMATA_SOURCE_DIR}/src/*.cpp
-  ${KAMATA_SOURCE_DIR}/src/*.c ${KAMATA_SOURCE_DIR}/src/*.inl
-  ${KAMATA_SOURCE_DIR}/tests/*.h ${KAMATA_SOURCE_DIR}/tests/*.cpp
-  ${KAMATA_SOURCE_DIR}/tools/*.h ${KAMATA_SOURCE_DIR}/tools/*.cpp)
+  ${KAMATA_SOURCE_DIR}/src/*.c ${KAMATA_SOURCE_DIR}/src/*.inl ${KAMATA_SOURCE_DIR}/src/*.mm ${KAMATA_SOURCE_DIR}/src/*.m
+  ${KAMATA_SOURCE_DIR}/tests/*.h ${KAMATA_SOURCE_DIR}/tests/*.cpp ${KAMATA_SOURCE_DIR}/tests/*.mm
+  ${KAMATA_SOURCE_DIR}/tools/*.h ${KAMATA_SOURCE_DIR}/tools/*.cpp ${KAMATA_SOURCE_DIR}/tools/*.mm)
 
 # Research scripts and their helpers are not built into the program.
 list(FILTER _files EXCLUDE REGEX "^tools/study/")
@@ -76,6 +79,9 @@ list(FILTER _files EXCLUDE REGEX "^tools/study/")
 set(_bad "")
 foreach(f IN LISTS _files)
   file(READ ${KAMATA_SOURCE_DIR}/${f} _text)
+  # Objective-C (.mm, .m) spells an include `#import <X/Y.h>` and a framework `@import X;`: both are read as the #include they stand for, so every rule below sees them.
+  string(REGEX REPLACE "#([ \t]*)import" "#\\1include" _text "${_text}")
+  string(REGEX REPLACE "@import[ \t]+([A-Za-z0-9_]+)" "#include <\\1/\\1.h>" _text "${_text}")
   string(TOLOWER "${_text}" _text_lc)
   if(_text MATCHES "${_relative_up_re}")
     list(APPEND _bad "${f}: includes a header by a relative `../` path; spell it from src/ (or tests/)")
@@ -147,6 +153,9 @@ foreach(f IN LISTS _files)
   endif()
   if(NOT f MATCHES "^src/assets/chd_sector_reader\\.cpp$" AND _text MATCHES "${_chdr_re}")
     list(APPEND _bad "${f}: includes ${CMAKE_MATCH_1}; only src/assets/chd_sector_reader.cpp reads a disc image")
+  endif()
+  if(NOT f MATCHES "^src/render/texture_codec/texture_codec\\.cpp$" AND _text MATCHES "${_bc7enc_re}")
+    list(APPEND _bad "${f}: includes ${CMAKE_MATCH_1}; only src/render/texture_codec/texture_codec.cpp uses the BC7 encoder")
   endif()
   if(f MATCHES "^src/(render|audio|ui)/" AND _text MATCHES "${_flow_include_re}")
     list(APPEND _bad "${f}: only the host includes the mode machine, not ${CMAKE_MATCH_1}")
@@ -259,17 +268,18 @@ foreach(f IN LISTS _files)
   # The host's own libraries (the adapter, the frame log's sink, the race's composition) link no SDL, no device and no platform header, so that tests link them and `--headless`
   # runs with no window: only the entry point `main.cpp` and the windowed run's subdirectory `src/host/live/` (the window, K3 G slice 2) are platform code.
   # One file is the exception for the platform header alone (K10 S1, D1244): file_bytes.cpp, the one home of the atomic write, calls MoveFileExW (write-through) and FlushFileBuffers, which the C library has no spelling for.
+  # And one more (K13 phase 1): lock_file.cpp, the one home of the lock between starts (CreateFileW with no delete sharing; flock, fstat), which the C++ library has no spelling for.
   if(f MATCHES "^src/host/" AND NOT f STREQUAL "src/host/main.cpp" AND NOT f MATCHES "^src/host/live/")
-    if(_text_lc MATCHES "${_platform_re}" AND NOT f STREQUAL "src/host/file_bytes.cpp")
+    if(_text_lc MATCHES "${_platform_re}" AND NOT f STREQUAL "src/host/file_bytes.cpp" AND NOT f STREQUAL "src/host/lock_file.cpp")
       list(APPEND _bad "${f}: the host's libraries link no SDL and see no platform header (${CMAKE_MATCH_1}); only main.cpp and src/host/live/ do")
     endif()
     if(_text MATCHES "${_frontend_rhi_re}")
       list(APPEND _bad "${f}: the host's libraries make no device (${CMAKE_MATCH_1}); only main.cpp and src/host/live/ include the RHI")
     endif()
   endif()
-  set(_sdl_files_re "window|sound_device|user_data")   # the one list of the files that may call SDL
-  set(_sdl_files_text "src/host/live/window.cpp, sound_device.cpp and user_data.cpp")
-  # SDL is called from three files: the window, the audio device (K4 H) and the user's data folder (K5 B). The rest of the windowed run sees the window through live/window.h, the device through live/sound_device.h, the folder through live/user_data.h and the RHI through its interface.
+  set(_sdl_files_re "window|sound_device|user_data|launch_dialogs_mac|console_mac")   # the one list of the files that may call SDL
+  set(_sdl_files_text "src/host/live/window.cpp, sound_device.cpp, user_data.cpp and the Mac's launch_dialogs_mac.cpp and console_mac.cpp (SDL3's dialogs)")
+  # SDL is called from three files: the window, the audio device (K4 H) and the user's data folder (K5 B); the Mac adds the two that show its dialogs through SDL3 (K13 phase 3). The rest of the windowed run sees the window through live/window.h, the device through live/sound_device.h, the folder through live/user_data.h and the RHI through its interface.
   if(f MATCHES "^src/host/live/" AND NOT f MATCHES "^src/host/live/(${_sdl_files_re})\\.cpp$" AND _text MATCHES "${_sdl_re}")
     list(APPEND _bad "${f}: SDL is called from ${_sdl_files_text} only (${CMAKE_MATCH_1})")
   endif()

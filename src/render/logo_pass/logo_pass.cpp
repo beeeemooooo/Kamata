@@ -139,6 +139,22 @@ LogoPass::~LogoPass() = default;
 
 void LogoPass::restart() { impl_->havePrevious = false; }
 
+void LogoPass::releasePictures() {
+  Impl& m = *impl_;
+  for (auto& picture : m.pictures) {
+    if (picture) m.device->retire(picture);
+    picture.reset();
+  }
+  if (m.depth) m.device->retire(m.depth);
+  if (m.set) m.device->retire(m.set);
+  m.depth.reset();
+  m.set.reset();
+  m.scale = 0;   // (the next field makes the pair: `ensurePictures`)
+  m.havePrevious = false;
+}
+
+bool LogoPass::holdsField() const { return impl_->havePrevious; }
+
 core::Status LogoPass::record(rhi::CommandList& cl, const LogoDraw& draw, rhi::Texture& output, std::uint32_t slot) {
   Impl& m = *impl_;
   if (output.desc().fmt != rhi::Format::RGBA8Unorm) return core::failed("logo pass: the output is not RGBA8");

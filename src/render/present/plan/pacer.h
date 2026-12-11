@@ -81,11 +81,14 @@ enum class PacingEventKind : std::uint8_t {
   MultipleBelieved,  // the pictures are shown every whole number of reported periods for a long time: believed (a GPU-bound run, or a compositor that reports a multiple)
   SteppedDown,       // the pictures kept missing flips: the presenter went to the next even rate below (`RateStepper`); `reported` and `measured` are the picture period before and after
   SteppedUp,         // the GPU has room again: the presenter went back to the next even rate above; `reported` and `measured` are the picture period before and after
+  ProbedUp,          // the probe policy (the Mac's, `RatePolicy`): the presenter went up to try the next even rate above; kept if a judged window holds it, else a SteppedDown follows; periods as SteppedUp
 };
 struct PacingEvent {
   PacingEventKind kind = PacingEventKind::None;
   core::Nanoseconds reported = 0;     // the compositor's period
   core::Nanoseconds measured = 0;     // the period the pictures were really shown at
+  core::Nanoseconds fallbackPeriod = 0;   // RefreshRejected: the picture period the presenter fell back to
+  bool tookExpectedRate = false;         // RefreshRejected: that period is the host's expected rate (`RefreshFallback::ifMeasured`), not the generic fallback's
 };
 
 struct FrameTiming {
@@ -95,6 +98,7 @@ struct FrameTiming {
   std::uint32_t dropped = 0;          // pictures the display time says were skipped since the last (a late flip): they are not drawn; no tick is lost for them unless `Pacing::catchUp` owes them
   core::Nanoseconds display = 0;      // the time the picture is predicted to appear
   std::uint64_t frame = 0;            // the picture's number
+  core::Nanoseconds picturePeriod = 0;   // the pacing's picture period in force for this picture (`Pacing::framePeriod`: the rate ladder's level on a stepped run; the frame log's `picture_period_ns`)
 };
 
 struct PacerStep {

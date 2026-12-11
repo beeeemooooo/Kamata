@@ -4,6 +4,7 @@
 //   --race  the player's race screen with the pause over the designed default race: a scripted player pauses, walks the cursor, opens and leaves the sound page, resumes; the simulation advances exactly the
 //           race ticks the unpaused run advances; the state the pause leaves is what the same pad samples and choices make with no screen; a retire reaches the flow's `Restart` through the unported page. Needs the disc.
 // No window, no device.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +26,7 @@
 #include "host/prepared_race.h"
 #include "host/race_failure.h"
 #include "core/replay.h"
+#include "host/race_modes.h"
 #include "host/race_stage.h"
 #include "host/start_mask.h"
 #include "menu/trace_reader.h"
@@ -408,6 +410,39 @@ int raceRun(const host::RaceOptions& options) {
     if (exit.want == flow::ScreenExit::Restart) CHECK(racesD.reloadedWith == (exit.pickTrack ? 7 : startedWith) && musicD.get() == racesD.reloadedWith);
     else CHECK(racesD.reloadedWith == -100);
     std::printf("host_game_pause --race: %s ended the race screen at step %llu with exit %d (wanted %d)\n", exit.name, static_cast<unsigned long long>(endedAt), static_cast<int>(screenD.exit()), static_cast<int>(exit.want));
+  }
+
+  // Kamata#20: a Free Run retired from the pause (Down twice to EXIT, Cross) runs its results page in the pause (state 2, `0x270910`), which draws the information line. The pause is a race-side handler, so
+  // each such frame also records the send of the line's glyph sheet (`0x21F980`, slot gp - 0x5668), from which the layer builder draws the glyphs; without it they took the course backdrop's upload.
+  {
+    host::RaceOptions freeRun = options;
+    freeRun.mode = host::raceModeIndexOf("free-run");
+    auto preparedF = host::prepareRace(freeRun, host::discPath(freeRun), clock);
+    CHECK(preparedF.ok());
+    if (!preparedF.ok()) return 1;
+    host::RaceStage stageF(std::move(preparedF.value), nullptr, false);
+    host::MusicWord musicF;
+    musicF.set(stageF.session().state().race.trackChoice);
+    ReloadingRace racesF(stageF, musicF);
+    host::RaceFailure failureF;
+    host::GamePause pauseF({.tables = *setup.data->tables, .layers = *setup.data->pauseLayers, .colours = setup.data->art.colours.words, .record = setup.record, .music = musicF, .quiet = true});
+    host::PlayerRaceFlowScreen screenF(racesF, controls, failureF, pauseF);
+    const std::vector<Tap> retire = {{900, start}, {1010, down}, {1030, down}, {1050, confirm}};
+    std::uint32_t infoFrames = 0, sentFrames = 0;
+    flow::ScreenStatus status = flow::ScreenStatus::Running;
+    for (std::uint64_t t = 0; t < 1500 && status == flow::ScreenStatus::Running; ++t) {
+      host::ControlState c = t < 5 ? entering : host::ControlState{};
+      for (const Tap& tap : retire)
+        if (tap.tick == t) c = tap.controls;
+      controls.now = c;
+      status = screenF.step({}, context);
+      const auto& calls = pauseF.frame().calls;
+      if (!std::any_of(calls.begin(), calls.end(), [](const auto& call) { return call.primitive == view::MenuPrimitive::InfoLine; })) continue;
+      ++infoFrames;
+      if (std::any_of(calls.begin(), calls.end(), [](const auto& call) { return call.primitive == view::MenuPrimitive::DirectPacket && call.ints[0] == 0x21F980u && call.ints[1] == 0xFFFFA998u; })) ++sentFrames;
+    }
+    CHECK(infoFrames >= 400 && sentFrames == infoFrames);   // (417 frames of the page in this script: a floor, so that a page that stops drawing the line fails too)
+    std::printf("host_game_pause --race: the Free Run's results page drew the information line in %u frames, its glyph sheet sent in %u\n", infoFrames, sentFrames);
   }
   return g_failures == 0 ? 0 : 1;
 }

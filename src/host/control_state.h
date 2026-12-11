@@ -52,6 +52,7 @@ struct ControlState {
   std::uint8_t wheelSteering = 0x80, wheelThrottle = 0, wheelBrake = 0;   // scheme 3's bytes: 0x80 centre, pedals 0..255
   bool wheelPedals = false; // the throttle and the brake are the wheel's own pedals, not the keyboard's or the gamepad's
   float wheelPosition = 0.0f;   // the wheel's own angle after calibration, -1..1 with 0 at centre, independent of the keyboard/gamepad fallback above: the force feedback's centring spring reads it
+  bool operator==(const ControlState&) const = default;   // (the flow's recording keeps a tick's controls only when they change)
 };
 
 }  // namespace kamata::host

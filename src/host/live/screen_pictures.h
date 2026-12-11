@@ -63,6 +63,10 @@ class ScreenPictures {
   // history and are drawn whole every time. Returns the fence value the GPU reaches after the picture.
   core::Outcome<std::uint64_t> draw(const ScreenPicture& picture, bool newTick, rhi::Texture& output, std::uint32_t finalUse);
 
+  // The screens' output-sized pictures go: the logo's, the title's and the loading screen's, and the game's menus' (the recorder given to `useMenuArt`) (memory audit 2026-12-10, C: called when a race begins,
+  // which draws none of them). The next picture of each makes its own again; the logo begins again.
+  void releasePictures();
+
  private:
   ScreenPictures(rhi::Device& device, std::unique_ptr<const render::LogoArt> logoArt, std::unique_ptr<const render::TitlePictures> titlePictures, std::unique_ptr<const render::LoadingPictures> loadingPictures);
 

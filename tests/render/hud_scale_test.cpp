@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "check.h"
+#include "render/hud_pass/scale/hud_bands.h"
 #include "render/hud_pass/scale/hud_scale.h"
 
 using namespace kamata;
@@ -125,6 +126,27 @@ void aNarrowOutputKeepsTheWholeLayerAndLetterboxesIt() {
   }
 }
 
+// A layer built for the output's aspect is whole units wide, a fraction of a unit short of the output (853 for the 853.33 of 1920 x 1080: the layer was 1919.25 pixels wide and the output's first and last
+// columns showed 37 % of the picture under it): it is shown at the output's width. Anything else keeps its width.
+void aLayerBuiltForTheOutputCoversItsWholeWidth() {
+  CHECK(hudShownWidth(1920.0f, 1080.0f, 853.0f) == 1920.0f);          // the owner's window: the layer's 853 units are stretched by 0.039 %
+  CHECK(hudShownWidth(1920.0f, 1080.0f, 640.0f) == 1440.0f);          // the 4:3 layer in the middle of a 16:9 output: far short, so it stays
+  CHECK(hudShownWidth(1280.0f, 960.0f, 640.0f) == 1280.0f);           // exactly 4:3: nothing to do
+  CHECK(near(hudShownWidth(597.0f, 448.0f, 640.0f), 597.0f + 1.0f / 3.0f));   // the game's own 597 x 448 frame: 640 units are 597.33 pixels, it overhangs by a third of a pixel and stays
+  CHECK(near(hudShownWidth(2560.0f, 1080.0f, 1138.0f), 2560.5f));      // rounded up: it overhangs by half a pixel and covers the output without help
+  CHECK(near(hudShownWidth(720.0f, hudShownHeight(720.0f, 1280.0f, 640.0f), 640.0f), 720.0f));   // a portrait window (720 x 1280): the 640 layer is letterboxed at 540 rows and is as wide as the output
+  CHECK(hudShownWidth(1366.0f, 1024.0f, 640.0f) == 1366.0f);           // a near-4:3 output (1366 x 1024, 2 / 3 of a pixel short): the 640 layer or picture is stretched to the full width too
+  const float unit = 1080.0f / 480.0f;                                  // one layer unit: 2.25 pixels
+  CHECK(hudShownWidth(1920.0f, 1080.0f, 853.0f - 1.0f) == 852.0f * unit);   // a unit short of the output or more: shown as built
+  for (float aspect = 4.0f / 3.0f; aspect <= 6.5f; aspect += 0.0137f) {   // every output the producers build a wider layer for (before the layer's cap, 3200 units): covered whole, never stretched by more than a layer unit
+    const float height = 1080.0f, width = std::round(height * aspect);
+    const float layer = std::fmin(std::round(480.0f * width / height), 3200.0f);
+    const float shown = hudShownWidth(width, height, layer);
+    CHECK(shown >= width - 1e-3f);
+    CHECK(shown <= layer * (height / 480.0f) + (height / 480.0f));
+  }
+}
+
 // The layer's picture scale follows the limiting dimension (K10 B6): a tall narrow window is not drawn for its height, a wide one is as before.
 void theLayerScaleFollowsTheShownHeight() {
   CHECK(hudLayerScaleFor(1080, 1920, 640.0f) == 2);    // portrait 1080 x 1920: shown 810 rows, not 1920 (k = 5)
@@ -142,9 +164,106 @@ void theLayerScaleFollowsTheShownHeight() {
 
 }  // namespace
 
+// The rows `hudShownRows` leaves out take nothing from the quad: for every output row outside them, the resample's footprint (`hudBoxTaps`, as the shader's) holds no source row of the snapped quad.
+void theRowsLeftOutReadNothingOfTheQuad() {
+  const float sizes[][2] = {{1920, 1080}, {3840, 2160}, {3024, 1964}, {640, 448}, {597, 448}, {720, 1280}, {1000, 1000}, {2560, 1080}, {853, 480}, {100, 60}};
+  const float quads[][2] = {{-36.1346f, 53.1202f}, {432.709f, 48.501f}, {0.0f, 448.0f}, {100.25f, 0.3f}, {223.5f, 1.0f}, {447.6f, 5.0f}, {-80.0f, 20.0f}, {460.0f, 30.0f}, {200.0f, -64.7f}, {0.49f, 0.02f}};
+  for (const auto& size : sizes) {
+    for (const float layerWidth : {640.0f, 739.063f, 853.333f}) {
+      const float width = size[0], height = size[1];
+      const float shown = hudShownHeight(width, height, layerWidth);
+      const auto scale = static_cast<float>(hudLayerScaleFor(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), layerWidth));
+      const float pictureHeight = scale * static_cast<float>(kHudLayerRows), step = pictureHeight / shown, offset = (height - shown) * 0.5f;
+      for (const auto& quad : quads) {
+        const HudRect snapped = hudSnapRect({0.0f, quad[0], 10.0f, quad[1]});
+        const float top = std::fmin(snapped.y, snapped.y + snapped.height) * scale, bottom = std::fmax(snapped.y, snapped.y + snapped.height) * scale;   // the quad's source rows [top, bottom)
+        const HudRows rows = hudShownRows(std::fmin(quad[0], quad[0] + quad[1]), std::fmax(quad[0], quad[0] + quad[1]), width, height, layerWidth);
+        CHECK(rows.first <= rows.end && static_cast<float>(rows.end) <= height);
+        for (std::uint32_t row = 0; row < static_cast<std::uint32_t>(height); ++row) {
+          if (row >= rows.first && row < rows.end) continue;
+          const BoxTaps taps = hudBoxTaps((static_cast<float>(row) - offset) * step, step, pictureHeight);
+          const float first = static_cast<float>(taps.first), end = static_cast<float>(taps.first) + static_cast<float>(taps.count);
+          CHECK(taps.count == 0 || end <= top || first >= bottom);
+        }
+      }
+    }
+  }
+  // A quad wholly above or below the layer's shown rows reaches no row; the whole layer reaches every row of a 4:3 output.
+  CHECK(hudShownRows(-500.0f, -400.0f, 1920.0f, 1080.0f, 640.0f).end == hudShownRows(-500.0f, -400.0f, 1920.0f, 1080.0f, 640.0f).first);
+  const HudRows whole = hudShownRows(0.0f, 448.0f, 1280.0f, 960.0f, 640.0f);
+  CHECK(whole.first == 0 && whole.end == 960);
+  const HudRows bar = hudShownRows(-36.1346f, 16.9856f, 3024.0f, 1964.0f, 739.063f);   // the demo's upper bar at the native size: under a twentieth of the rows
+  CHECK(bar.first == 0 && bar.end > 60 && bar.end < 100);
+}
+
+// The resample's bands (`hudResolveBands`): an empty layer and a layer whose quads reach no row draw nothing; the demo's two bars give two bands, each `hudShownRows` of its bar; overlapping or touching rows merge;
+// a triangle, a turned quad, more than 16 quads, more than four bands or bands over half the target draw the whole target.
+void theResampleBandsMergeAndKeepToTheirLimits() {
+  const auto bar = [](float y, float height) {
+    Quad2d q;
+    q.x = 0.0f;
+    q.y = y;
+    q.width = 640.0f;
+    q.height = height;
+    return q;
+  };
+  HudBands bands;
+  Layer2d empty;
+  CHECK(hudResolveBands(empty, 1920, 1080, bands) && bands.count == 0);
+  Layer2d away;
+  away.quads.push_back(bar(-500.0f, 100.0f));
+  CHECK(hudResolveBands(away, 1920, 1080, bands) && bands.count == 0);
+
+  Layer2d bars;                                       // the demo's bars at the native size (layer 739.063 wide)
+  bars.width = 739.063f;
+  bars.quads.push_back(bar(432.709f, 48.501f));       // given bottom first: the bands come out in rising order
+  bars.quads.push_back(bar(-36.1346f, 53.1202f));
+  CHECK(hudResolveBands(bars, 3024, 1964, bands) && bands.count == 2);
+  const HudRows top = hudShownRows(-36.1346f, 16.9856f, 3024.0f, 1964.0f, 739.063f), bottom = hudShownRows(432.709f, 481.21f, 3024.0f, 1964.0f, 739.063f);
+  CHECK(bands.rows[0].first == top.first && bands.rows[0].end == top.end && bands.rows[1].first == bottom.first && bands.rows[1].end == bottom.end);
+  CHECK(bands.rows[0].end < bands.rows[1].first);
+
+  Layer2d overlapping;                                // two thin quads three layer rows apart: their padded rows overlap, one band from the first's start to the second's end
+  overlapping.quads.push_back(bar(100.0f, 2.0f));
+  overlapping.quads.push_back(bar(105.0f, -2.0f));    // a negative height extends up (103 to 105)
+  overlapping.quads.push_back(bar(-300.0f, 10.0f));   // reaches no row: no band
+  CHECK(hudResolveBands(overlapping, 1920, 1080, bands) && bands.count == 1);
+  CHECK(bands.rows[0].first == hudShownRows(100.0f, 102.0f, 1920.0f, 1080.0f, 640.0f).first && bands.rows[0].end == hudShownRows(103.0f, 105.0f, 1920.0f, 1080.0f, 640.0f).end);
+
+  Layer2d four;                                       // four bands are taken, a fifth is not
+  for (int i = 0; i < 4; ++i) four.quads.push_back(bar(20.0f + 100.0f * static_cast<float>(i), 2.0f));
+  CHECK(hudResolveBands(four, 1920, 1080, bands) && bands.count == 4);
+  four.quads.push_back(bar(430.0f, 2.0f));
+  CHECK(!hudResolveBands(four, 1920, 1080, bands));
+
+  Layer2d sixteen;                                    // sixteen quads on one band are taken, seventeen are not
+  for (int i = 0; i < 16; ++i) sixteen.quads.push_back(bar(10.0f, 2.0f));
+  CHECK(hudResolveBands(sixteen, 1920, 1080, bands) && bands.count == 1);
+  sixteen.quads.push_back(bar(10.0f, 2.0f));
+  CHECK(!hudResolveBands(sixteen, 1920, 1080, bands));
+
+  Layer2d half;                                       // more than half the rows: the whole target
+  half.quads.push_back(bar(0.0f, 230.0f));
+  CHECK(!hudResolveBands(half, 1920, 1080, bands));
+  half.quads[0].height = 200.0f;
+  CHECK(hudResolveBands(half, 1920, 1080, bands) && bands.count == 1);
+
+  Layer2d turned;
+  turned.quads.push_back(bar(10.0f, 2.0f));
+  turned.quads[0].angle = 0.25f;
+  CHECK(!hudResolveBands(turned, 1920, 1080, bands));
+  Layer2d triangle;
+  triangle.quads.push_back(bar(10.0f, 2.0f));
+  triangle.triangles.emplace_back();
+  CHECK(!hudResolveBands(triangle, 1920, 1080, bands));
+}
+
 int main() {
+  theResampleBandsMergeAndKeepToTheirLimits();
+  theRowsLeftOutReadNothingOfTheQuad();
   theLayerScaleFollowsTheShownHeight();
   aNarrowOutputKeepsTheWholeLayerAndLetterboxesIt();
+  aLayerBuiltForTheOutputCoversItsWholeWidth();
   theScaleIsTheWholeMultipleThatOnlyReduces();
   thePictureIsAsWideAsTheLayerTimesK();
   anEdgeSnapsToTheNearestLayerPixelAndAHalfGoesDown();

@@ -18,7 +18,6 @@ void addCount(std::string& out, const char* name, std::uint64_t value) {
 std::string notHandled(const SoundAdapterCounts& c) {
   std::string out;
   addCount(out, "memory clips", c.memoryClips);
-  addCount(out, "pair changes of a playing music", c.pairWhilePlaying);
   addCount(out, "bad stream slot", c.badStream);
   addCount(out, "bad voice", c.badVoice);
   addCount(out, "bad half", c.badHalf);
@@ -32,7 +31,7 @@ std::string ignoredBy(const IgnoredCommands& i) {
   addCount(out, "bad voice", i.badVoice);
   addCount(out, "missing sample", i.missingSample);
   addCount(out, "bad half", i.badHalf);
-  addCount(out, "unknown preset", i.unknownPreset);
+  addCount(out, "unknown reverb mode", i.unknownMode);
   addCount(out, "bad stream", i.badStream);
   addCount(out, "missing stream", i.missingStream);
   addCount(out, "stream failed", i.streamFailed);
@@ -43,7 +42,7 @@ std::string ignoredBy(const IgnoredCommands& i) {
 std::string commandsLine(const EngineCounts& c) {
   return "commands: " + std::to_string(c.startVoice) + " voice starts, " + std::to_string(c.changeVoice) + " changes, " + std::to_string(c.releaseVoice) + " releases, " + std::to_string(c.stopVoice) +
          " stops, " + std::to_string(c.master) + " master, " + std::to_string(c.voiceReverb) + " voice reverbs, " + std::to_string(c.reverb) + " reverbs, " + std::to_string(c.startStream) +
-         " stream starts, " + std::to_string(c.stopStream) + " stream stops, " + std::to_string(c.streamLevel) + " stream levels; up to " + std::to_string(c.mostVoices) +
+         " stream starts, " + std::to_string(c.stopStream) + " stream stops, " + std::to_string(c.streamLevel) + " stream levels, " + std::to_string(c.streamPair) + " stream pairs; up to " + std::to_string(c.mostVoices) +
          " voices at once, a stream playing in " + std::to_string(c.blocksWithStream) + " blocks";
 }
 

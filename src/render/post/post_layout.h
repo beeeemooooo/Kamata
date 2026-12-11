@@ -15,13 +15,6 @@
 #define COMPOSE_PICTURE_MASK 0xFFu
 #define COMPOSE_FLAG_MIRRORED 0x100u
 
-// The depth of field's set: the scene colour (the pass grades and blurs it in place), the scene's depth, the picture on the original's grid and that grid blurred (dof_grid.h).
-#define DOF_SLOT_COLOUR 0
-#define DOF_SLOT_DEPTH 1
-#define DOF_SLOT_GRID 2
-#define DOF_SLOT_BLURRED 3
-#define DOF_SLOT_COUNT 4
-
 // The colour grade's set: the scene colour (read) and the scratch picture the graded colour is drawn into before it is copied back.
 #define GRADE_SLOT_COLOUR 0
 #define GRADE_SLOT_SCRATCH 1

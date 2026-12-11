@@ -14,6 +14,7 @@ Kamata was built by its author with AI coding agents (Anthropic's Claude) workin
 
 - [System Requirements](#system-requirements)
 - [How to Install](#how-to-install)
+- [Mac (Apple Silicon)](#mac-apple-silicon)
 - [Features](#features)
   - [Plug and Play](#plug-and-play)
   - [Settings Menu](#settings-menu)
@@ -51,6 +52,15 @@ Keep your graphics driver up to date: most startup problems come from old driver
 4. Kamata asks for your `.chd` once (or drop it onto `kamata.exe`). It checks the image and unpacks it into a `disc` folder beside the exe. You can delete the `.chd` afterwards.
 
 > **Note:** only the USA release is supported. A modified or damaged image is refused with a message saying which file is wrong.
+
+## Mac (Apple Silicon)
+
+A native Mac version, `Kamata.app`, draws with Metal. It is in preparation: no Mac download is published yet, and this section describes it as it is built and checked today.
+
+- **Requirements:** a Mac with Apple silicon (M1 or later) and macOS 26 or later. Intel Macs are not supported. Ray tracing, DLAA and FSR are Windows only.
+- **Disc setup:** at the first start Kamata asks for your `.chd` once, checks it and unpacks it (about 700 MB). To use a disc you have already unpacked, or a `.chd` kept elsewhere, set `disc = /full/path/to/the/folder` (or to the `.chd`) under `[game]` in `kamata.ini`.
+- **Your files:** `kamata.ini`, `career.kcar`, `last_race.krpl`, `kamata.log` and the unpacked `disc` folder are in `~/Library/Application Support/Kamata` (in the Finder: **Go**, **Go to Folder**). Nothing is written inside `Kamata.app`, so a newer app replaces the old one and keeps your settings and progress.
+- **First open (Gatekeeper):** the app is signed ad hoc, not notarised by Apple, so macOS refuses the first double-click. The expected steps, **not yet observed on a downloaded copy**: click **Done**, open **System Settings**, **Privacy & Security**, click **Open Anyway** beside the message about Kamata and confirm. From the Terminal the same is `xattr -dr com.apple.quarantine /Applications/Kamata.app`.
 
 ## Features
 
@@ -186,4 +196,4 @@ You don't need to build Kamata to play it: download a [release](https://github.c
 - The private reference Kamata was checked against was built with [PS2Recomp](https://github.com/ran-j/PS2Recomp); it is not part of Kamata.
 - Third-party components and their licences: [third_party/PROVENANCE.md](third_party/PROVENANCE.md).
 
-Kamata is free software under the GNU General Public License version 3, with an additional permission under its section 7 for loading NVIDIA's Streamline and DLSS libraries at run time (see [LICENSE](LICENSE)). Kamata is not affiliated with or endorsed by Bandai Namco. Ridge Racer is a trademark of Bandai Namco Entertainment Inc.
+Kamata is free software under the GNU General Public License version 3, with additional permissions under its section 7 for loading NVIDIA's Streamline and DLSS libraries at run time and for conveying the Mac version with Apple's Metal Shader Converter library (see [LICENSE](LICENSE)). Kamata is not affiliated with or endorsed by Bandai Namco. Ridge Racer is a trademark of Bandai Namco Entertainment Inc.

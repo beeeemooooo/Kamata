@@ -98,6 +98,17 @@ ScreenPass::ScreenPass(rhi::Device& device, PreparedPictures&& images, std::uint
 
 ScreenPass::~ScreenPass() = default;
 
+void ScreenPass::releasePicture() {
+  Impl& m = *impl_;
+  if (m.picture) m.device->retire(m.picture);
+  if (m.drawn) m.device->retire(m.drawn);
+  if (m.set) m.device->retire(m.set);
+  m.picture.reset();
+  m.drawn.reset();
+  m.set.reset();
+  m.scale = 0;   // (the next record makes them: `ensurePicture`)
+}
+
 core::Status ScreenPass::record(rhi::CommandList& cl, const ScreenDraw& draw, rhi::Texture& output, std::uint32_t slot, const ScreenFill& fill) {
   Impl& m = *impl_;
   if (output.desc().fmt != rhi::Format::RGBA8Unorm) return core::failed("screen pass: the output is not RGBA8");

@@ -10,6 +10,7 @@
 #include "assets/sound/sound_envelope.h"
 #include "check.h"
 #include "host/sound_adapter.h"
+#include "host/sound_start_reverb.h"
 #include "host/stream_keys.h"
 
 using namespace kamata;
@@ -133,16 +134,36 @@ void aKeyOffReleasesAndAKeyOnWithoutFieldsIsCounted() {
 
 void theReverbAndTheMasterKeepWhatTheyWereGiven() {
   SoundAdapter adapter;
-  const Commands out = translate(adapter, {sim::ReverbMode{1, 4, 100, 200}, sim::ReverbDepth{1, 2048, 4096}, sim::MasterVolume{0, 1, 1000, 0}, sim::MasterVolume{1, 2, 0, 2000}});
-  CHECK(out.size() == 4);
+  // The game's mode word has the clear bit (0x100) set; -1 is no mode (depths only).
+  const Commands out = translate(adapter, {sim::ReverbMode{1, 0x104, 100, 200}, sim::ReverbDepth{1, 2048, 4096}, sim::ReverbMode{1, -1, 0, 0}, sim::MasterVolume{0, 1, 1000, 0}, sim::MasterVolume{1, 2, 0, 2000}});
+  CHECK(out.size() == 5);
   const auto* mode = at<audio::SetReverb>(out, 0);
-  CHECK(mode != nullptr && mode->half == 1 && mode->preset == 4 && mode->depthLeft == 0);
+  CHECK(mode != nullptr && mode->half == 1 && mode->mode == 4u && mode->depthLeft == 0);
   const auto* depth = at<audio::SetReverb>(out, 1);
-  CHECK(depth != nullptr && depth->half == 1 && depth->preset == 4 && depth->depthLeft == 2048 && depth->depthRight == 4096);   // the room is the one the half has
-  const auto* left = at<audio::SetMasterVolume>(out, 2);
+  CHECK(depth != nullptr && depth->half == 1 && !depth->mode && depth->depthLeft == 2048 && depth->depthRight == 4096);   // depths only: the mixer's half keeps its mode and its tail
+  const auto* none = at<audio::SetReverb>(out, 2);
+  CHECK(none != nullptr && !none->mode && none->depthLeft == 2048);
+  const auto* left = at<audio::SetMasterVolume>(out, 3);
   CHECK(left != nullptr && left->left == 1000 && left->right == audio::kFullLevel);
-  const auto* right = at<audio::SetMasterVolume>(out, 3);
+  const auto* right = at<audio::SetMasterVolume>(out, 4);
   CHECK(right != nullptr && right->left == 1000 && right->right == 2000);
+}
+
+// Only the clear bit (0x100) is the game's own: any other bit stays in the number, so the mixer does not know the mode and counts it (it is not read as mode 4).
+void aStrayBitInTheModeWordMakesAnUnknownMode() {
+  SoundAdapter adapter;
+  const Commands out = translate(adapter, {sim::ReverbMode{0, 0x204, 0, 0}, sim::ReverbMode{0, 0x1104, 0, 0}});
+  const auto* stray = at<audio::SetReverb>(out, 0);
+  CHECK(stray != nullptr && stray->mode == 0x204u);   // not 4
+  const auto* high = at<audio::SetReverb>(out, 1);
+  CHECK(high != nullptr && high->mode == 0x1004u);    // the clear bit goes, the other stays
+}
+
+// The game starts its sound with mode 2 on the first half and 3 on the second (0x295AF8): the one place the numbers are written.
+void theGamesSoundStartIsModeTwoAndThree() {
+  CHECK(host::kSoundStartReverbModes[0] == 2 && host::kSoundStartReverbModes[1] == 3);
+  const auto start = host::soundStartReverb();
+  CHECK(std::get<audio::SetReverb>(start[0]) == (audio::SetReverb{2, 0, 0, 0}) && std::get<audio::SetReverb>(start[1]) == (audio::SetReverb{3, 0, 0, 1}));
 }
 
 void whatIsNotHandledIsCounted() {
@@ -217,7 +238,8 @@ void aMusicStartsAtItsGoWithTheLevelsOfItsTwoVoices() {
   CHECK(first != nullptr && first->slot == 0 && first->left == 4500 && first->right == 8000);
   const auto* second = at<audio::SetStreamLevel>(out, 1);
   CHECK(second != nullptr && second->left == 4500 && second->right == 4000);
-  CHECK(translate(adapter, {sim::StreamDiscPair{0}}).empty() && adapter.counts().pairWhilePlaying == 1);   // a playing music keeps its pair
+  out = translate(adapter, {sim::StreamDiscPair{0}});   // a playing music switches its pair (Kamata#23)
+  CHECK((out.size() == 1 && at<audio::SetStreamPair>(out, 0) != nullptr && *at<audio::SetStreamPair>(out, 0) == audio::SetStreamPair{0, 0}));
   out = translate(adapter, {sim::StreamDiscStop{}});
   CHECK(out.size() == 1 && at<audio::StopStream>(out, 0) != nullptr && at<audio::StopStream>(out, 0)->slot == 0);
   CHECK(translate(adapter, {sim::StreamDiscStop{}}).empty());   // already silent
@@ -346,6 +368,8 @@ int main() {
   aSameTickOffAndOnIsARestart();
   aKeyOffReleasesAndAKeyOnWithoutFieldsIsCounted();
   theReverbAndTheMasterKeepWhatTheyWereGiven();
+  aStrayBitInTheModeWordMakesAnUnknownMode();
+  theGamesSoundStartIsModeTwoAndThree();
   whatIsNotHandledIsCounted();
   aBoundPackagesClipPlays();
   aMusicStartsAtItsGoWithTheLevelsOfItsTwoVoices();

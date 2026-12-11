@@ -5,7 +5,9 @@
 #include <string>
 #include <utility>
 
+#include "assets/file_system.h"
 #include "assets/r5_pack.h"
+#include "assets/sound/reverb_modes.h"
 #include "assets/sound/sound_bank.h"
 #include "host/archive_stream_reader.h"
 
@@ -30,9 +32,24 @@ std::unique_ptr<audio::StreamFeed> MixerStreams::open(std::uint32_t key, std::ui
   return audio::openStreamedEntry(reader_, streamKeyToEntry(key), channels);
 }
 
+core::Outcome<assets::ReverbModes> loadReverbModes(assets::GameFiles& game) {
+  using Result = core::Outcome<assets::ReverbModes>;
+  const assets::SoundRelease& release = game.release().sound;
+  auto driver = assets::readWholeFile(game.files(), release.driverFile);
+  if (!driver.ok()) return Result::failure("the sound driver's reverb modes: " + driver.error);
+  auto modes = assets::readReverbModes(driver.value, release);
+  if (!modes.ok()) return Result::failure("the sound driver's reverb modes: " + modes.error);
+  return modes;
+}
+
 core::Outcome<SoundAssets> loadSoundAssets(assets::GameFiles& game, const SoundWants& wants) {
   using Result = core::Outcome<SoundAssets>;
   SoundAssets out;
+  if (wants.reverbModes) {
+    auto modes = loadReverbModes(game);
+    if (!modes.ok()) return Result::failure(modes.error);
+    out.reverbModes = std::move(modes.value);
+  }
   for (const std::uint32_t entry : wants.banks) {
     const std::string name = "sound bank " + std::to_string(entry) + ": ";
     auto bytes = game.archive().readUnpacked(entry);

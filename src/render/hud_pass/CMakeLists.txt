@@ -1,7 +1,7 @@
 # The pass that draws the 2D layer into the HUD target (K3 R5): records to the RHI, so it is a target of its own beside the pure layout (src/render/hud).
 include(Shaders)
 # The scale and snap rules the pass follows: pure (no graphics API), so they are tested on the CPU.
-add_library(kamata_render_hud_scale STATIC scale/hud_scale.cpp)
+add_library(kamata_render_hud_scale STATIC scale/hud_scale.cpp scale/hud_bands.cpp)
 target_include_directories(kamata_render_hud_scale PUBLIC ${CMAKE_SOURCE_DIR}/src)
 kamata_warnings(kamata_render_hud_scale)
 kamata_sanitize(kamata_render_hud_scale)
@@ -25,4 +25,4 @@ kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hu
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_add ps_6_5 g_hud_ps_add)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_triangle_add ps_6_5 g_hud_ps_triangle_add)
 kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_vs_resolve vs_6_5 g_hud_vs_resolve)
-kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_resolve ps_6_5 g_hud_ps_resolve)
+kamata_bake_shader(kamata_render_hud_pass ${CMAKE_CURRENT_SOURCE_DIR}/shaders/hud.hlsl main_ps_resolve_lean ps_6_5 g_hud_ps_resolve_lean)

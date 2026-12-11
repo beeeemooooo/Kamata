@@ -36,6 +36,7 @@ std::atomic<int> g_afterDeath{0};
 
 class FakeGpu final : public host::SceneGpu {
  public:
+  host::TextureCompressionLoad textureCompression() const override { return {}; }   // (no device)
   FakeGpu() {
     std::lock_guard<std::mutex> lock(g_liveMutex);
     g_live.insert(this);
@@ -195,6 +196,7 @@ int main() {
   // (a copy ring with no room says "not all submitted"), and once the animation is over (the black tick held) the copies go a couple of the ring's rounds a tick (`upload` with 0 slices, which waits for the ring's room).
   {
     struct FullRing final : host::SceneGpu {
+      host::TextureCompressionLoad textureCompression() const override { return {}; }
       std::unique_ptr<host::PreparedScene> prepare(const host::FrameBuilder&) override { return std::make_unique<host::PreparedScene>(); }
       bool upload(host::PreparedScene&, std::uint32_t slices) override {
         lastSlices = slices;

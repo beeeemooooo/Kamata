@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/clock.h"
 #include "core/outcome.h"
 #include "host/control_state.h"
 #include "host/display_event.h"
@@ -23,8 +24,7 @@ namespace kamata::host::live {
 
 class Window {
  public:
-  // Starts SDL's video system and makes a window of `width` x `height` (pixels: the window is not made density-scaled, so the points SDL says are the pixels the swap chain
-  // has), hidden; `fullScreen`: covering the display, borderless, at the desktop's size (`width` x `height` is then the size it takes when switched to a window). Alt+Enter or F11 switches between the two while it runs
+  // Starts SDL's video system and makes a window of `width` x `height` (pixels; on the Mac the window is density-scaled and SDL's points are converted, so the swap chain has the native pixels), hidden; `fullScreen`: covering the display, borderless, at the desktop's size (`width` x `height` is then the size it takes when switched to a window). Alt+Enter or F11 switches between the two while it runs
   // (`pump`), and the pointer is hidden in full screen. `mode` other than the desktop's: whenever the window is full screen, the display is switched to the mode it has nearest that size (the same or the next larger, at
   // the desktop's refresh rate), and the full-screen window is that size; a display with no such mode keeps the desktop's (`fullScreenModeReport` says which). Fails with SDL's message.
   // `wheelForce`: the wheel's haptic device and torque thread are made (a run played by hand); false leaves the wheel
@@ -48,6 +48,13 @@ class Window {
   // Asks for a client area of `width` x `height` pixels and waits for the system to make it so (a hidden window too).
   void resize(std::uint32_t width, std::uint32_t height);
 
+  // One line for the log: the window's size in points and pixels, its density scale, the display's size and refresh rate, and whether it is full screen.
+  std::string geometryReport() const;
+
+  // The refresh period of the display mode the window's display is in now, as the system lists it (SDL's current mode, from its exact numerator and denominator, not the rounded rate), in nanoseconds; 0 when
+  // SDL gives none. Read afresh each time: a change of the display's mode is when it moves (`DisplayEvent::ModeChanged`). The host's pacing choice checks the compositor's period against it (`CompositorTiming::modePeriod`).
+  core::Nanoseconds displayModePeriod() const;
+
   // One line on the full-screen mode `create` was asked for and what the display gave (the mode switched to, or why the desktop's is kept); empty when the desktop's was asked for.
   const std::string& fullScreenModeReport() const;
 
@@ -59,7 +66,7 @@ class Window {
   // The sizes the window's display offers in full screen (SDL's list, largest first, each size once): the settings menu's Resolution values.
   std::vector<std::pair<std::uint32_t, std::uint32_t>> fullScreenSizes() const;
 
-  // The operating system's handle of the window, opaque (`rhi::SwapchainDesc::nativeWindow`); null when SDL has none.
+  // The operating system's handle of the window, opaque (`rhi::SwapchainDesc::nativeWindow`): the HWND on Windows, the window's CAMetalLayer on macOS (its Metal view is made with the window and lives as long as it); null when SDL has none.
   void* nativeHandle() const;
 
   // Handles what the system has queued for the window (a gamepad plugged in or out too); true while the run goes on, false once the user closed the window or, when `escapeQuits`, pressed Escape.

@@ -17,6 +17,8 @@ namespace kamata::host::live {
 
 namespace {
 
+constexpr unsigned kFrameSlots = 2;   // the recorders' frames in flight (`render::FrameRecorder`'s default)
+
 bool sameCars(const MenuCarPlan& a, const MenuCarPlan& b) { return menuSameCars(a, b); }
 bool covers(const MenuCarPlan& have, const MenuCarPlan& want) { return menuPlanCovers(have, want); }
 
@@ -39,7 +41,7 @@ std::unique_ptr<render::FrameRecorder> MenuScenePainter::newRecorder(std::uint32
   auto empty = makeEmptyMenuFrames(settings);   // the recorder first holds a scene of nothing (cheap to make), so that a set's scene is staged by the worker and swapped in, never uploaded on the drawing thread
   if (!empty.ok()) return nullptr;
   try {
-    auto recorder = std::make_unique<render::FrameRecorder>(device_, empty.value->scene(), empty.value->hudArt().sheets, width, height, clock_, aa_);
+    auto recorder = std::make_unique<render::FrameRecorder>(device_, empty.value->scene(), empty.value->hudArt().sheets, width, height, clock_, aa_, kFrameSlots, targets_);
     adopt(*recorder);
     return recorder;
   } catch (const std::exception& e) {
@@ -56,6 +58,13 @@ MenuScenePainter::MenuScenePainter(rhi::Device& device, MenuData& data, render::
 void MenuScenePainter::setSceneParts(unsigned parts, std::uint32_t minWeight) {
   sceneParts_ = parts;
   minPartWeight_ = minWeight;
+  for (render::FrameRecorder* recorder : {recorder_.get(), pendingRecorder_.get()})
+    if (recorder != nullptr) adopt(*recorder);
+  if (parked_ && parked_->recorder) adopt(*parked_->recorder);
+}
+
+void MenuScenePainter::shareTargets(std::shared_ptr<render::FrameTargetPool> pool) {
+  targets_ = std::move(pool);
   for (render::FrameRecorder* recorder : {recorder_.get(), pendingRecorder_.get()})
     if (recorder != nullptr) adopt(*recorder);
   if (parked_ && parked_->recorder) adopt(*parked_->recorder);
@@ -94,18 +103,21 @@ void MenuScenePainter::startBuild(const MenuCarPlan& plan, std::uint32_t width, 
   render::Settings settings;
   settings.renderWidth = width;
   settings.renderHeight = height;
+  settings.textureFiltering = textureFiltering_;
+  settings.textureCompression = textureCompression_;
+  const TextureCompressionLoad compression{device_.supports(rhi::Format::BC7, rhi::FormatSample), textureEncoder_};
   if (!recorder_) recorder_ = newRecorder(width, height);   // (a painter made without a size makes it here, on the first list picture)
   // K8 U5: the garage demo's turntable over a list's set: its scene goes to a recorder of its own, made now (about 25 ms, while the demo's NOW LOADING shows), so that its copies are sliced while the list's
   // recorder still draws and the list's set and recorder can be kept whole at the install (`Parked`).
   const bool park = recorder_ != nullptr && menuParksSet(plan, set_ ? std::optional<MenuCarPlan>(set_->plan()) : std::nullopt);
   if (park && !pendingRecorder_) pendingRecorder_ = newRecorder(width, height);
   const bool stage = recorder_ != nullptr;   // a recorder in place takes the scene staged away from the frames; without one the set's own scene makes it (the first set, when the empty one failed)
-  auto work = [device = &device_, data = &data_, plan, settings, threads = threads_, stage]() -> core::Outcome<Built> {
+  auto work = [device = &device_, data = &data_, plan, settings, threads = threads_, stage, compression]() -> core::Outcome<Built> {
     using Result = core::Outcome<Built>;
     try {
       auto game = assets::GameFiles::open(data->disc);   // a game is not shared between threads
       if (!game.ok()) return Result::failure("the game for the cars: " + game.error);
-      auto made = MenuCarSet::make(*game.value, data->image, data->art.colours.words, plan, settings, threads);
+      auto made = MenuCarSet::make(*game.value, data->image, data->art.colours.words, plan, settings, threads, compression);
       if (!made.ok()) return Result::failure(made.error);
       Built built;
       built.set = std::move(made.value);
@@ -152,7 +164,7 @@ core::Status MenuScenePainter::installReady(bool allAtOnce, std::uint32_t width,
       target->replaceScene(*ready_->built.staged);
       ready_->built.set->frames().releaseTexels();   // every copy is submitted: the texels are not read any more (docs/status/k8/memory.md)
     } else {
-      target = std::make_unique<render::FrameRecorder>(device_, ready_->built.set->frames().scene(), ready_->built.set->frames().hudArt().sheets, width, height, clock_, aa_);
+      target = std::make_unique<render::FrameRecorder>(device_, ready_->built.set->frames().scene(), ready_->built.set->frames().hudArt().sheets, width, height, clock_, aa_, kFrameSlots, targets_);
       adopt(*target);
       ready_->built.set->frames().releaseTexels();   // the recorder has uploaded them
     }
@@ -235,6 +247,36 @@ core::Status MenuScenePainter::dropParked() {
     if (status.ok()) status = noted;
   }
   retire(std::move(kept.set), std::move(kept.recorder));   // both on a thread of their own, the recorder first
+  return status;
+}
+
+core::Status MenuScenePainter::dropSets() {
+  core::Status status = dropParked();
+  if (building_) {   // a worker still building: its result is freed by a task of its own when it is done (a staged scene freed off the drawing thread gives its GPU objects to the device's retire queue)
+    auto abandoned = std::make_shared<std::future<core::Outcome<Built>>>(std::move(building_->result));
+    building_.reset();
+    std::erase_if(freeing_, [](const std::future<void>& f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+    try {
+      freeing_.push_back(std::async(std::launch::async, [abandoned]() { abandoned->get(); }));
+    } catch (...) {   // no thread to be had: waited for here
+      abandoned->get();
+    }
+  }
+  if (ready_) {   // a set on its way: its staged scene goes to the device's retire queue (some of its slices may still be copying), the set to a freeing task
+    retire(std::move(ready_->built.set));
+    ready_.reset();
+  }
+  if (pendingRecorder_) {   // the recorder a parking set was being staged into
+    const core::Status released = releaseRecorder(std::move(pendingRecorder_), device_.mark());
+    if (status.ok()) status = released;
+  }
+  if (set_) {
+    if (recorder_) recorder_->dropScene();   // (the executor's scene of nothing in its place; the old scene's GPU objects retire past their lists)
+    retire(std::move(set_));
+    ++generation_;   // the next set is a cut
+  }
+  failedPlan_.reset();   // a build tried again after the race is a new load
+  publishReady(std::nullopt);   // the gate answers Waiting until a set is in place again
   return status;
 }
 

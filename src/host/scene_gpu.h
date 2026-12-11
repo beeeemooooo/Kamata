@@ -20,9 +20,12 @@ class PreparedScene {
 class SceneGpu {
  public:
   virtual ~SceneGpu() = default;
-  // Whether the device has inline ray queries (DXR 1.1): what the race's load needs for its one ray-tracing decision (`RaceSwap::launch` calls `chooseRayTracingFor` (host/ray_tracing_load.h) with it, K9), made before `prepare`. A scene
+  // Whether the device has inline ray queries (DXR 1.1): what the race's load needs for its one ray-tracing decision (`RaceSwap::launch` calls `decideSceneLoadFor` (host/ray_tracing_load.h) with it, K9), made before `prepare`. A scene
   // GPU with no device says no.
   virtual bool rayQuery() const { return false; }
+  // What the scene's texture compression needs (`FrameBuilder::compressTextures`, called by `decideSceneLoadFor`): the device's BC7 support and the store of compressed textures. Every scene GPU says
+  // (one with no device: neither), so that none forgets the store.
+  virtual TextureCompressionLoad textureCompression() const = 0;
   // Any thread. Reads the race's ray-tracing decision (`FrameBuilder::rayTracing()`, made once by the race's load before this call): the scene's GPU side builds the structures exactly when the frames carry the record.
   virtual std::unique_ptr<PreparedScene> prepare(const FrameBuilder& frames) = 0;
   // The thread that draws the frames: submits the next slice of the scene's copies now, with no wait (the old scene is still the one drawn); the slice is the scene's bytes over `slices` (less when the copy ring

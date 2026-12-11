@@ -6,10 +6,14 @@
 #include <string>
 #include <vector>
 
+#include "assets/file_system.h"
 #include "assets/game_files.h"
+#include "assets/sound/reverb_modes.h"
 #include "assets/sound/sound_bank.h"
 #include "audio/bank_samples.h"
 #include "audio/mixer.h"
+#include "host/sound_assets.h"
+#include "host/sound_start_reverb.h"
 #include "audio/stream_player.h"
 #include "audio/output_hash.h"
 #include "audio/stream_source.h"
@@ -60,9 +64,10 @@ struct Rendered {
   std::array<audio::StreamStatus, audio::kStreamSlotCount> streams;
 };
 
-// Runs the script's ticks through a mixer: the commands of each tick, then 800 frames.
-Rendered renderScript(const SoundScript& script, const audio::SampleSource& source, const audio::StreamSource& streams) {
-  audio::Mixer mixer(source, &streams, audio::MixerOutput::Game);
+// Runs the script's ticks through a mixer that starts as the game's sound does (the driver's reverb modes, set as 0x295AF8 sets them): the commands of each tick, then 800 frames.
+Rendered renderScript(const SoundScript& script, const audio::SampleSource& source, const audio::StreamSource& streams, const assets::ReverbModes& reverbModes) {
+  audio::Mixer mixer(source, &streams, audio::MixerOutput::Game, &reverbModes);
+  mixer.apply(host::soundStartReverb());
   Rendered rendered;
   for (std::uint32_t tick = 0; tick < script.ticks; ++tick) {
     const auto commands = script.commandsByTick.find(tick);
@@ -107,7 +112,13 @@ int runSoundRender(std::span<const std::string_view> args) {
     return kExitError;
   }
 
-  const Rendered rendered = renderScript(script.value, samples, ArchiveStreams(*game.value));
+  const auto reverbModes = host::loadReverbModes(*game.value);
+  if (!reverbModes.ok()) {
+    std::fprintf(stderr, "kamatatool: %s\n", reverbModes.error.c_str());
+    return kExitError;
+  }
+
+  const Rendered rendered = renderScript(script.value, samples, ArchiveStreams(*game.value), reverbModes.value);
   const auto written = writeFile(std::string(args[2]), core::wavBytes(rendered.samples, 2, audio::kSampleRate));
   if (!written.ok()) {
     std::fprintf(stderr, "kamatatool: %s\n", written.error.c_str());
@@ -115,8 +126,8 @@ int runSoundRender(std::span<const std::string_view> args) {
   }
   std::printf("ticks      %u (%zu frames)\n", script.value.ticks, rendered.samples.size() / 2);
   const audio::Mixer::Ignored& ignored = rendered.ignored;
-  std::printf("ignored    %llu bad voice, %llu missing sample, %llu bad half, %llu unknown preset, %llu bad stream, %llu missing stream, %llu stream failed\n", wide(ignored.badVoice),
-              wide(ignored.missingSample), wide(ignored.badHalf), wide(ignored.unknownPreset), wide(ignored.badStream), wide(ignored.missingStream), wide(ignored.streamFailed));
+  std::printf("ignored    %llu bad voice, %llu missing sample, %llu bad half, %llu unknown reverb mode, %llu bad stream, %llu missing stream, %llu stream failed\n", wide(ignored.badVoice),
+              wide(ignored.missingSample), wide(ignored.badHalf), wide(ignored.unknownMode), wide(ignored.badStream), wide(ignored.missingStream), wide(ignored.streamFailed));
   for (std::uint32_t slot = 0; slot < audio::kStreamSlotCount; ++slot) {
     const audio::StreamStatus& status = rendered.streams[slot];
     const char* state = status.state == audio::StreamState::Playing ? "playing" : status.state == audio::StreamState::Ended ? "ended" : "idle";

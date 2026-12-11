@@ -32,7 +32,7 @@ int main() {
   render::Settings settings;
   settings.renderWidth = 160;
   settings.renderHeight = 120;
-  auto scene = host::CinematicScene::load(*game.value, loaded.value, settings, 8);
+  auto scene = host::CinematicScene::load(*game.value, loaded.value, settings, 8, std::nullopt);
   if (!scene.ok()) {
     std::fprintf(stderr, "%s\n", scene.error.c_str());
     return 1;

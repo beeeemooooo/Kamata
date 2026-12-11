@@ -13,6 +13,7 @@
 #include "flow/flow.h"
 #include "host/control_script.h"
 #include "host/control_state.h"
+#include "host/flow_track.h"
 #include "host/menu_pad_driver.h"
 #include "host/race_controls.h"
 #include "host/race_failure.h"
@@ -36,9 +37,19 @@ using LeadSounds = std::array<bool, flow::kModeCount>;
 class LeadIn final : public RaceControls {
  public:
   // `script` (ours, `--press`) is the controls of a run that has none of its own: it outlives the lead-in. `failure`, when given, is where a race screen says it failed (`failed`): it outlives the lead-in.
+  // `play` (ours, `--play-flow`) is the recorded controls of a run played by hand: every tick is given them, as a played run is given its own, and the flow's mode changes are checked against the recording's (the run fails,
+  // saying where, when it drifts); `record` (ours, `--record-flow`) is where the controls of every tick and the mode changes are noted. Both outlive the lead-in; a run has one at most.
   LeadIn(flow::Flow& flow, std::optional<std::uint64_t> startAtTick, const LeadPictures& pictures = {}, const LeadRaces& races = {}, std::span<const ScriptedPress> script = {},
-         const RaceFailure* failure = nullptr, const LeadSounds& sounds = {})
-      : flow_(flow), startAtTick_(startAtTick), pictures_(pictures), races_(races), script_(script), failure_(failure), sounds_(sounds) {}
+         const RaceFailure* failure = nullptr, const LeadSounds& sounds = {}, const FlowTrack* play = nullptr, FlowTrackWriter* record = nullptr)
+      : flow_(flow), startAtTick_(startAtTick), pictures_(pictures), races_(races), script_(script), failure_(failure), sounds_(sounds), play_(play), record_(record) {}
+
+  // A replay that ran the recording to its end must have met every checkpoint (one at the very last tick included); says which it did not, else empty. Not for a replay that was stopped early (the last picture asked for).
+  std::string replayUnfinished() const {
+    if (play_ == nullptr || !diverged_.empty() || nextCheckpoint_ >= play_->checkpoints.size()) return {};
+    const FlowCheckpoint& missed = play_->checkpoints[nextCheckpoint_];
+    return "the replay ended at flow tick " + std::to_string(flow_.ticks()) + " without the recording's change to mode " + std::to_string(missed.mode) + " at tick " + std::to_string(missed.tick) + " (" +
+           std::to_string(play_->checkpoints.size() - nextCheckpoint_) + " checkpoints not met)";
+  }
 
   // True while a screen is in front: the next tick is a screen's, not the race's.
   bool stepping() const { return !flow_.hostRunsRace(); }
@@ -53,8 +64,8 @@ class LeadIn final : public RaceControls {
   bool rendersSound(flow::Mode mode) const { return sounds_[static_cast<std::size_t>(mode)]; }   // the same of any mode, in front or not
   std::uint64_t raceTicks() const { return raceTicks_; }
   // A race of the flow failed (a refused tick, a race that cannot start or be restarted): the run ends, and `failure` says why.
-  bool failed() const { return failure_ != nullptr && failure_->any(); }
-  const std::string& failure() const { return failure_->message(); }
+  bool failed() const { return !diverged_.empty() || (failure_ != nullptr && failure_->any()); }
+  const std::string& failure() const { return !diverged_.empty() ? diverged_ : failure_->message(); }
 
   // The picture of the screen in front: its last tick (before its first tick, a frame that draws nothing); none in the race and for a mode whose screen was given no picture.
   std::optional<ScreenPicture> picture() const {
@@ -83,12 +94,15 @@ class LeadIn final : public RaceControls {
       }
     }
     std::optional<ControlState> controls = given;
-    if (!controls.has_value() && (!script_.empty() || startAtTick_.has_value())) {
+    if (play_ != nullptr) {
+      controls = play_->at(flow_.ticks());   // the recording's controls, always with a value as a played run's are (the menus' pad driver and the race's idle pads tell the two apart)
+    } else if (!controls.has_value() && (!script_.empty() || startAtTick_.has_value())) {
       controls = scriptedControls(script_, flow_.ticks());
       if (!raceInFront()) controls->start = controls->start || scripted;   // the scripted Start walks the screens in every mode but the race, where it would pause it
       else if (script_.empty()) controls.reset();                          // a race of a run scripted by its Start only: idle pads
     }
     controls_ = controls;
+    if (record_ != nullptr && controls.has_value()) record_->sample(flow_.ticks(), *controls);   // what the flow is given, after the script's own presses: the one place every screen's controls come from
     flow::ScreenInput input;
     input.start = (controls.has_value() && controls->start) || scripted;
     if (controls.has_value()) {   // the shoulder buttons are the player's alone: a run with no controls has none
@@ -97,7 +111,9 @@ class LeadIn final : public RaceControls {
     }
     // The game's menus read the pad's words (K8 H0): the pad driver runs over the controls of the tick while they, the game's results (K8 H4, the same words) or the music player (its row is the menus') are in front.
     if (flow_.mode() == flow::Mode::Menus || flow_.mode() == flow::Mode::Results || flow_.mode() == flow::Mode::MusicPlayer) input.pads = menuPads_.step(controls);
+    const flow::Mode before = flow_.mode();
     flow_.step(input);
+    if (record_ != nullptr || play_ != nullptr) checkpoint(before);
   }
 
   // The controls of the tick being stepped, for a screen that reads more than Start (the race, the menus); none in a run that must be reproducible.
@@ -116,6 +132,26 @@ class LeadIn final : public RaceControls {
   core::Status handOver(RaceSession& race) const { return race.handOverLibraryRandom(flow_.libraryRandom()); }
 
  private:
+  // A change of mode is a checkpoint: the flow's tick count, the mode now in front and the library's random state. Recording notes it; a replay checks it against the recording's and fails the run, saying where it
+  // drifted (a run that cannot be reproduced is an error, never a different picture).
+  void checkpoint(flow::Mode before) {
+    const std::uint64_t ticks = flow_.ticks();
+    const bool changed = flow_.mode() != before;
+    const FlowCheckpoint now{ticks, static_cast<std::uint8_t>(flow_.mode()), flow_.libraryRandom()};
+    if (record_ != nullptr) {
+      if (changed) record_->checkpoint(now);
+      return;
+    }
+    if (!diverged_.empty() || nextCheckpoint_ >= play_->checkpoints.size()) return;   // (past the last one the recording has, the replay is on its own)
+    const FlowCheckpoint& expected = play_->checkpoints[nextCheckpoint_];
+    if (changed && now == expected) {
+      ++nextCheckpoint_;
+    } else if (changed || ticks > expected.tick) {
+      diverged_ = "the replay diverged from the recording at flow tick " + std::to_string(ticks) + ": the recording changes to mode " + std::to_string(expected.mode) + " at tick " + std::to_string(expected.tick) +
+                  " with random state " + std::to_string(expected.random) + ", the run " + (changed ? "changed to mode " + std::to_string(now.mode) + " with random state " + std::to_string(now.random) : "has not changed mode");
+    }
+  }
+
   flow::Flow& flow_;
   std::optional<std::uint64_t> startAtTick_;
   LeadPictures pictures_;
@@ -123,6 +159,10 @@ class LeadIn final : public RaceControls {
   std::span<const ScriptedPress> script_;
   const RaceFailure* failure_;
   LeadSounds sounds_;
+  const FlowTrack* play_;
+  FlowTrackWriter* record_;
+  std::size_t nextCheckpoint_ = 0;   // the replay's next checkpoint to meet
+  std::string diverged_;             // why the replay failed (empty: it has not)
   std::uint64_t raceTicks_ = 0;
   MenuPadDriver menuPads_;                 // the menus' pad records: one for each port for the life of the program (the unchanged counter is state)
   std::optional<ControlState> controls_;   // the last tick's

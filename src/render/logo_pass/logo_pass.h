@@ -39,6 +39,11 @@ class LogoPass {
   // The logo begins again: the next field's feedback reads black.
   void restart();
 
+  // The pictures and their depth go (retired: a frame in flight may still read them) until the next field makes them again; the logo begins again, as `restart` (memory audit 2026-12-10, C: a race holds none
+  // of the screens' pictures). `holdsField` is false until a field is drawn after it.
+  void releasePictures();
+  bool holdsField() const;
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

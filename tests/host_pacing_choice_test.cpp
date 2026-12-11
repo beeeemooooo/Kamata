@@ -10,6 +10,7 @@
 #include "check.h"
 #include "core/clock.h"
 #include "host/frame_latency_choice.h"
+#include "host/live/device_support.h"
 #include "host/pacing_choice.h"
 #include "host/rate_choice.h"
 #include "render/present/plan/pacer.h"
@@ -293,13 +294,20 @@ static void theFrameLatencyIsDecidedByWhereTheProgramRuns() {
   using host::FrameLatencySource;
   const FrameLatencyRequest automatic;
   CHECK(automatic.setting == FrameLatencySetting::Auto && automatic.source == FrameLatencySource::Default);
-  CHECK(host::frameLatencyFor(automatic, true).pictures == 2 && host::frameLatencyFor(automatic, false).pictures == 1);
-  CHECK(host::frameLatencyFor(automatic, true).description == "frame latency 2 (auto: under Wine or Proton)" && host::frameLatencyFor(automatic, false).description == "frame latency 1 (auto)");
+  using rhi::Backend;
+  CHECK(host::live::frameLatencyFor(automatic, true, Backend::D3D12).pictures == 2 && host::live::frameLatencyFor(automatic, false, Backend::D3D12).pictures == 1);
+  CHECK(host::live::frameLatencyFor(automatic, true, Backend::D3D12).description == "frame latency 2 (auto: under Wine or Proton)" && host::live::frameLatencyFor(automatic, false, Backend::D3D12).description == "frame latency 1 (auto)");
+  CHECK(host::live::frameLatencyFor(automatic, false, Backend::Metal).pictures == 2 && host::live::frameLatencyFor(automatic, true, Backend::Metal).pictures == 2);   // the Mac (Metal): 2
+  CHECK(host::live::frameLatencyFor(automatic, false, Backend::Metal).description == "frame latency 2 (auto: the Apple GPU's clock governor)");
+  CHECK(host::live::frameLatencyFor(automatic, false, Backend::D3D12).pictures == 1);   // Windows (D3D12) is unchanged
+  CHECK(host::live::ladderProbesFor(Backend::Metal) && !host::live::ladderProbesFor(Backend::D3D12));   // the rate ladder probes its way up on the Mac only (render-present.md 5g)
+  CHECK(host::live::frameLatencyFor({FrameLatencySetting::One, FrameLatencySource::Ini}, false, Backend::Metal).pictures == 1);   // the ini's 1 still wins on the Mac
+  CHECK(host::live::frameLatencyFor({FrameLatencySetting::Two, FrameLatencySource::CommandLine}, false, Backend::D3D12).pictures == 2);
   for (const bool underWine : {false, true}) {   // an explicit request is the same wherever the program runs
-    const host::FrameLatencyChoice ini1 = host::frameLatencyFor({FrameLatencySetting::One, FrameLatencySource::Ini}, underWine);
-    const host::FrameLatencyChoice ini2 = host::frameLatencyFor({FrameLatencySetting::Two, FrameLatencySource::Ini}, underWine);
-    const host::FrameLatencyChoice cli1 = host::frameLatencyFor({FrameLatencySetting::One, FrameLatencySource::CommandLine}, underWine);
-    const host::FrameLatencyChoice cli2 = host::frameLatencyFor({FrameLatencySetting::Two, FrameLatencySource::CommandLine}, underWine);
+    const host::FrameLatencyChoice ini1 = host::live::frameLatencyFor({FrameLatencySetting::One, FrameLatencySource::Ini}, underWine, Backend::D3D12);
+    const host::FrameLatencyChoice ini2 = host::live::frameLatencyFor({FrameLatencySetting::Two, FrameLatencySource::Ini}, underWine, Backend::D3D12);
+    const host::FrameLatencyChoice cli1 = host::live::frameLatencyFor({FrameLatencySetting::One, FrameLatencySource::CommandLine}, underWine, Backend::D3D12);
+    const host::FrameLatencyChoice cli2 = host::live::frameLatencyFor({FrameLatencySetting::Two, FrameLatencySource::CommandLine}, underWine, Backend::D3D12);
     CHECK(ini1.pictures == 1 && ini2.pictures == 2 && cli1.pictures == 1 && cli2.pictures == 2);
     CHECK(ini1.description == "frame latency 1 (kamata.ini)" && ini2.description == "frame latency 2 (kamata.ini)");
     CHECK(cli1.description == "frame latency 1 (--frame-latency)" && cli2.description == "frame latency 2 (--frame-latency)");

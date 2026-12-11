@@ -147,8 +147,8 @@ int main() {
   host::RaceOptions options;
   options.threads = 8;
   const char* r4 = std::getenv("KAMATA_R4_REPLAY");
-  if (host::discPath(options).empty() || r4 == nullptr || *r4 == 0) {
-    std::printf("no disc or no KAMATA_R4_REPLAY: skipped\n");
+  if (host::discPath(options).empty() || r4 == nullptr || *r4 == 0 || !std::filesystem::exists(r4)) {   // (the build's default names a file under KAMATA_RP_DIR, which may not be there)
+    std::printf("no disc or no KAMATA_R4_REPLAY file: skipped\n");
     return 77;
   }
   const std::string file = (std::filesystem::temp_directory_path() / "kamata_h4_results.krpl").string();

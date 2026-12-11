@@ -72,6 +72,10 @@ class FakeLive final : public LiveSettings {
     calls.push_back(on ? "rumble on" : "rumble off");
     return result("rumble");
   }
+  kamata::core::Status setGraphicsChoice(GraphicsChoice which, bool on) override {
+    calls.push_back(std::string("graphics ") + (which == GraphicsChoice::TextureFiltering ? "filtering" : which == GraphicsChoice::TextureCompression ? "compression" : which == GraphicsChoice::RayShadows ? "shadows" : which == GraphicsChoice::RayReflections ? "reflections" : "lighting") + (on ? " on" : " off"));
+    return result("graphics");
+  }
   kamata::core::Status setExtraChaseCamera(bool on) override {
     calls.push_back(on ? "extra chase on" : "extra chase off");
     return result("extrachase");
@@ -189,6 +193,17 @@ void testApplyChange() {
   CHECK(applyKey("pad_layout", "analog") == Applied::Now && live.calls.back() == "padlayout");
   CHECK(applyKey("rumble", "false") == Applied::Now && live.calls.back() == "rumble off");
   CHECK(applyKey("extra_chase_camera", "true") == Applied::Now && live.calls.back() == "extra chase on");   // the races loaded from now on
+  // The graphics choices made at a race's load are in force for the next race (the call reaches the player's next loads), each with its own value; the report says so.
+  CHECK(applyKey("texture_filtering", "off") == Applied::Now && live.calls.back() == "graphics filtering off" && report == "from the next race");
+  CHECK(applyKey("texture_filtering", "on") == Applied::Now && live.calls.back() == "graphics filtering on");
+  CHECK(applyKey("texture_compression", "off") == Applied::Now && live.calls.back() == "graphics compression off" && report == "from the next race");
+  CHECK(applyKey("texture_compression", "on") == Applied::Now && live.calls.back() == "graphics compression on");
+  CHECK(applyKey("ray_shadows", "on") == Applied::Now && live.calls.back() == "graphics shadows on");
+  CHECK(applyKey("ray_reflections", "on") == Applied::Now && live.calls.back() == "graphics reflections on");
+  CHECK(applyKey("lighting", "rt") == Applied::Now && live.calls.back() == "graphics lighting on" && applyKey("lighting", "game") == Applied::Now && live.calls.back() == "graphics lighting off");
+  live.refuse = "graphics";
+  CHECK(applyKey("texture_filtering", "off") == Applied::AfterRestart && report == "refused");   // a run with no player's races
+  live.refuse.clear();
   CHECK(applyKey("rate", "120") == Applied::Now && live.calls.back() == "pacing 120" && pacing.rate.hertz == 120);
   const std::size_t calls = live.calls.size();
   CHECK(applyKey("rate", "uncapped") == Applied::AfterRestart && live.calls.size() == calls && !report.empty());   // uncapped is saved and takes a restart: no call

@@ -51,6 +51,15 @@ bool StreamPlayer::setLevel(std::uint32_t number, std::int16_t left, std::int16_
   return true;
 }
 
+bool StreamPlayer::setPair(std::uint32_t number, std::uint32_t pair) {
+  if (number >= kStreamSlotCount) return false;
+  Slot& slot = slots_[number];
+  if (slot.state != StreamState::Playing || slot.feed == nullptr) return true;
+  if (slot.mono || pair * 2 + 1 >= slot.feed->channels()) return false;
+  slot.firstChannel = pair * 2;   // the next `pull` reads the pair; the frames already pulled are the old pair's and play out
+  return true;
+}
+
 bool StreamPlayer::pull(Slot& slot) {
   if (slot.feedDone) return false;
   auto pcm = slot.feed->next(kPullBlocks);

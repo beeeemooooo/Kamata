@@ -43,6 +43,8 @@ bool givenFor(std::string_view name, const GivenOnCommandLine& g) {
   if (name == "display.extra_chase_camera") return g.extraChaseCamera;
   if (name == "graphics.ray_shadows") return g.rayShadows;
   if (name == "graphics.ray_reflections") return g.rayReflections;
+  if (name == "graphics.texture_filtering") return g.textureFiltering;
+  if (name == "graphics.texture_compression") return g.textureCompression;
   if (name == "graphics.lighting") return g.lighting;
   if (name == "graphics.anti_aliasing") return g.antiAliasing || g.temporal;
   if (name == "sound.sound") return g.sound;

@@ -36,6 +36,7 @@ class FakeGpu final : public host::SceneGpu {
     ~Counted() override { --live; }
     std::atomic<int>& live;
   };
+  host::TextureCompressionLoad textureCompression() const override { return {}; }   // (no device)
   std::unique_ptr<host::PreparedScene> prepare(const host::FrameBuilder&) override {
     ++prepared;
     if (throwPrepare) throw std::runtime_error("prepare");

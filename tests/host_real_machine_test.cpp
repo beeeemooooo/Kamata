@@ -69,7 +69,7 @@ void theMemoryRunningOutInARaceLoad(rhi::Device& device) {
   CHECK(frames.ok());
   if (!frames.ok()) return;
   render::FrameRecorder recorder(device, frames.value->scene(), frames.value->hudArt().sheets, kSize, kSize, clock, render::AntiAliasing::Taa);
-  host::live::RecorderSceneGpu gpu(device, recorder, &frames.value->hudArt());
+  host::live::RecorderSceneGpu gpu(device, recorder, &frames.value->hudArt(), nullptr);   // (no texture compression)
   host::RaceSwap swap(gpu, /*holdLateLoad=*/true);
 
   // 1. The video memory is refused at the first allocation of the load's scene: the load fails, saying so in the words the loading wait reads.
@@ -131,7 +131,7 @@ void aCollectingDebugLayerListsItsErrors() {
   rhi::DeviceOptions options;
   options.debug = true;
   options.debugCollect = true;
-  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::Backend::D3D12, options);
+  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::builtBackend(), options);
   if (!device->debugLayerActive()) {
     std::printf("  no debug layer on this machine: the collect case is skipped\n");
     return;
@@ -159,7 +159,7 @@ void aCollectingDebugLayerListsItsErrors() {
 
 void aRemovedDeviceIsALostDevice() {
   rhi::DeviceOptions options;   // no debug layer: it has its own words for a removed device
-  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::Backend::D3D12, options);
+  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::builtBackend(), options);
   rhi::BufferDesc survivorDesc;
   survivorDesc.bytes = 4096;
   std::shared_ptr<rhi::Buffer> survivor = device->createBuffer(survivorDesc);   // (made before the loss: retired after it)
@@ -223,7 +223,7 @@ void aRunEndsAsALostDeviceWhicheverWayItIsThrown() {
 
 // A race loaded on a device that is removed: the load is no failure text for the loading wait (RaceSwap) but the end of the run, the RHI's error turned into `core::DeviceLostError` at the boundary (`RecorderSceneGpu`).
 void aRaceLoadOnALostDeviceEndsTheRun() {
-  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::Backend::D3D12, rhi::DeviceOptions{});
+  std::unique_ptr<rhi::Device> device = rhi::Device::create(rhi::builtBackend(), rhi::DeviceOptions{});
   const core::CounterClock clock;
   render::Settings settings;
   settings.renderWidth = settings.renderHeight = kSize;
@@ -231,7 +231,7 @@ void aRaceLoadOnALostDeviceEndsTheRun() {
   CHECK(frames.ok());
   if (!frames.ok()) return;
   render::FrameRecorder recorder(*device, frames.value->scene(), frames.value->hudArt().sheets, kSize, kSize, clock, render::AntiAliasing::Taa);
-  host::live::RecorderSceneGpu gpu(*device, recorder, &frames.value->hudArt());
+  host::live::RecorderSceneGpu gpu(*device, recorder, &frames.value->hudArt(), nullptr);   // (no texture compression)
   host::RaceSwap swap(gpu, /*holdLateLoad=*/true);
   rhi::removeDeviceForTest(*device);
   bool ended = false;
@@ -260,7 +260,7 @@ int main() {
   options.debug = true;
   std::unique_ptr<rhi::Device> device;
   try {
-    device = rhi::Device::create(rhi::Backend::D3D12, options);
+    device = rhi::Device::create(rhi::builtBackend(), options);
   } catch (const rhi::Error& e) {
     std::printf("no device: %s\n", e.what());
     return e.code == rhi::kUnsupportedAdapter ? 77 : 1;

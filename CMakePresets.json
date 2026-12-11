@@ -41,6 +41,12 @@
       "name": "msvc-asan",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl", "KAMATA_SANITIZE": "ON" }
+    },
+    {
+      "name": "mac-release",
+      "inherits": "base",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++", "CMAKE_OSX_ARCHITECTURES": "arm64", "CMAKE_OSX_DEPLOYMENT_TARGET": "26.0" }
     }
   ],
   "buildPresets": [
@@ -50,7 +56,8 @@
     { "name": "msvc-profile", "configurePreset": "msvc-profile" },
     { "name": "msvc-release-v0", "configurePreset": "msvc-release-v0" },
     { "name": "clangcl-release-v0", "configurePreset": "clangcl-release-v0" },
-    { "name": "msvc-asan", "configurePreset": "msvc-asan" }
+    { "name": "msvc-asan", "configurePreset": "msvc-asan" },
+    { "name": "mac-release", "configurePreset": "mac-release" }
   ],
   "testPresets": [
     { "name": "msvc-debug", "configurePreset": "msvc-debug", "output": { "outputOnFailure": true } },
@@ -59,6 +66,7 @@
     { "name": "msvc-profile", "configurePreset": "msvc-profile", "output": { "outputOnFailure": true } },
     { "name": "msvc-release-v0", "configurePreset": "msvc-release-v0", "output": { "outputOnFailure": true } },
     { "name": "clangcl-release-v0", "configurePreset": "clangcl-release-v0", "output": { "outputOnFailure": true } },
-    { "name": "msvc-asan", "configurePreset": "msvc-asan", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "timing|no-asan" } } }
+    { "name": "msvc-asan", "configurePreset": "msvc-asan", "output": { "outputOnFailure": true }, "filter": { "exclude": { "label": "timing|no-asan" } } },
+    { "name": "mac-release", "configurePreset": "mac-release", "output": { "outputOnFailure": true } }
   ]
 }

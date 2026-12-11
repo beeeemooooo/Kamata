@@ -26,7 +26,9 @@ struct GpuScene {
   std::shared_ptr<rhi::Buffer> vertices;
   std::shared_ptr<rhi::Buffer> indices;
   std::vector<MeshPlacement> meshes;                       // by MeshId
-  std::vector<std::shared_ptr<rhi::Texture>> textures;     // by TextureId
+  std::vector<std::shared_ptr<rhi::Texture>> textures;     // by TextureId: the colour (RGBA8, or BC7 for a compressed texture)
+  std::vector<std::shared_ptr<rhi::Texture>> alphaPlanes;  // by TextureId: a compressed texture's alpha (R8); null for an RGBA8 texture (its alpha entry is `opaqueAlpha`)
+  std::shared_ptr<rhi::Texture> opaqueAlpha;               // one R8 texel of 255: the alpha entry of every RGBA8 texture (execute_layout.h, SCENE_TEXTURE_ALPHA)
   std::shared_ptr<rhi::Buffer> materials;                  // MaterialGpu per MaterialId (execute_layout.h, scene.hlsl)
   std::uint32_t materialCount = 0;
   std::uint32_t characterSlots = 0;                        // the opening cinematic's character's slots (`SceneCharacterGeometry::slotCount`); 0 for every other scene
@@ -57,7 +59,8 @@ class StagedUpload {
   void submitted(std::uint64_t fence);
   // Whether every copy has been recorded.
   bool done() const;
-  // Whether the next `recordSlice` would record something: false only when the ring has no room for the next texture level yet (no list need be begun and submitted for nothing).
+  // Whether the next `recordSlice` would record something: false only when the ring has no room for the next texture level yet (no list need be begun and submitted for nothing). An empty ring always
+  // says true: a level that has no room even then is refused by that `recordSlice` (rhi::Error), since no wait would ever make room for it (issue #27).
   bool canRecord();
   // Blocks until the GPU has passed the oldest list that holds room of the ring (nothing when none does): for a caller that must finish the upload now (`uploadScene`, `Executor::replaceScene`).
   void waitForRoom();

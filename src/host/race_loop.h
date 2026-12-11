@@ -121,6 +121,8 @@ struct RaceLoop {
   RunHold* hold = nullptr;
   // The settings menu's page (`overlay_picture.h`; null: the run has none): asked for once a picture, after the picture is drawn by any path (a screen, a race in front, the loop's own race), and drawn over it.
   OverlaySource* overlay = nullptr;
+  // The flow's ticks to run (`--play-flow`: the recording's, or up to the last picture asked for); none: the run is ended by `limit`, the user or the flow. As the limit, the pictures of the last tick are drawn.
+  std::optional<std::uint64_t> flowLimit;
 };
 
 // Runs until `limit` ticks have run, the user ends the run, or the simulation refuses a tick. Fails for an input the source cannot give, a frame the builder refuses, a size the host

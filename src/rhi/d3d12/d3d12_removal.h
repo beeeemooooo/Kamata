@@ -17,4 +17,10 @@ void untrackDevice(ID3D12Device *device);
 // Sets the allocation test hook (rhi/test_hooks.h): the `afterAllocations`-th allocation from now on fails (0: the next; negative: off), once.
 void setAllocationFailure(long afterAllocations);
 
+// Sets the copy layout test hook (rhi/test_hooks.h): while on, the runtime's answer to a one-level `copyLayout` query is replaced by the
+// documented answer for a description it finds invalid (all ones), as an older runtime may give (issue #27).
+void setCopyLayoutRefusal(bool on);
+// Whether that hook is on (d3d12_copy_layout.cpp reads it).
+bool copyLayoutRefused();
+
 } // namespace kamata::rhi::d3d12

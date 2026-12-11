@@ -192,6 +192,11 @@ Outcome checkIndirectDraws(Harness &H, int requestedDraws)
 {
     Outcome out;
     Device &dev = H.device();
+    if (dev.backend() == Backend::Metal) // Metal refuses indirectSignature/executeIndirect: nothing in the game uses them (debt row D2048)
+    {
+        out.note = "the Metal backend has no indirect execution";
+        return out;
+    }
     const int draws = std::min(requestedDraws, CAPS_COLS * CAPS_ROWS);
 
     const std::vector<std::shared_ptr<Texture>> tex = uploadTextures(H);

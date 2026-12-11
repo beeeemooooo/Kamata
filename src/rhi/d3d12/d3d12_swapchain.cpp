@@ -43,7 +43,7 @@ public:
     bool tearingAvailable() const override { return tearing_; }
     bool waitForFrame(uint32_t timeoutMs) override;
     Texture *backBuffer() override { return buffers_[chain_->GetCurrentBackBufferIndex()].get(); }
-    PresentStatus present(PresentMode mode) override;
+    PresentStatus present(PresentMode mode, const PresentPlan *plan) override;
     void resize(uint32_t w, uint32_t h) override;
     DisplayTiming displayTiming() override;
 
@@ -138,7 +138,7 @@ bool D3D12Swapchain::waitForFrame(uint32_t timeoutMs)
     return r == WAIT_OBJECT_0; // else WAIT_TIMEOUT
 }
 
-PresentStatus D3D12Swapchain::present(PresentMode mode)
+PresentStatus D3D12Swapchain::present(PresentMode mode, const PresentPlan *)
 {
     if (mode == PresentMode::Tearing && !tearing_)
         refuse("Swapchain::present: Tearing needs tearingAvailable()");

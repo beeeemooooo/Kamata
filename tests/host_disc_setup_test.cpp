@@ -11,6 +11,7 @@
 #include "check.h"
 #include "host/disc_extract.h"
 #include "host/disc_setup.h"
+#include "host/lock_file.h"
 
 int g_failures = 0;
 
@@ -94,7 +95,7 @@ void testExtract(const fs::path& work) {
   CHECK(clearUnfinishedUnpack(later) == UnfinishedUnpack::NotOurs && fs::exists(unfinishedUnpackOf(later) / "R5.ALL"));
   CHECK(extractDisc(*source, later, nullptr).status == ExtractStatus::Failed && fs::exists(unfinishedUnpackOf(later) / "R5.ALL"));
   {
-    std::ofstream held(unfinishedUnpackOf(later) / kUnpackLockName);
+    const HeldLockFile held(unfinishedUnpackOf(later) / kUnpackLockName);   // what the unpacking start holds
     CHECK(clearUnfinishedUnpack(later) == UnfinishedUnpack::InProgress && fs::exists(unfinishedUnpackOf(later) / "R5.ALL"));
     CHECK(extractDisc(*source, later, nullptr).status == ExtractStatus::Failed);
   }
